@@ -55,7 +55,7 @@ class BehaviouralSourceSpike162Test {
     }
 
     /** Tof/Test files/Transformer coupling.asc (archive id 438), XFMR half: B1 I=I(V1)*ratio, B2 V=V(1,2)*ratio. */
-    static CircuitModel transformer(double dt) {
+    static CircuitModel transformer(double dt, double load) {
         double k = 0.995, l1 = 606e-6, l2 = 37.5e-6;
         double lf = l1 * (1 - k * k), lm = l1 * k * k, ratio = 1 / k * Math.sqrt(l2 / l1);
         var model = model(dt, 100e-6);
@@ -67,7 +67,7 @@ class BehaviouralSourceSpike162Test {
         model.addCircuitComponent(resistor("R2", 10e-3, "in", "n002"));  // IV1 (0 V sense) merged into node in
         model.addCircuitComponent(component(2, "Lf", new double[]{lf, 0}, new String[]{"n002"}, "n003"));
         model.addCircuitComponent(component(2, "Lm", new double[]{lm, 0}, new String[]{"n003"}, "0"));
-        model.addCircuitComponent(resistor("R1", 1e3, "out1", "0"));
+        model.addCircuitComponent(resistor("R1", load, "out1", "0"));  // authored 1k; 10 and 1 are derived loop-gain variants
         // X1 = XFMR(1=n003, 2=0, 3=out1, 4=0)
         model.addCircuitComponent(resistor("XR2", 1e6, "n003", "0"));
         model.addCircuitComponent(resistor("XR1", 1e-6, "s", "out1"));  // carries I(V1) of the subcircuit
@@ -92,7 +92,13 @@ class BehaviouralSourceSpike162Test {
         assumeTrue(out != null, "set SPIKE162_OUT to run the spike");
         for (double dt : STEPS) {
             write(run(comparator(dt)), Path.of(out, "451-gecko-dt" + nanos(dt) + ".csv"));
-            write(run(transformer(dt)), Path.of(out, "438-gecko-dt" + nanos(dt) + ".csv"));
+            write(run(transformer(dt, 1e3)), Path.of(out, "438-gecko-dt" + nanos(dt) + ".csv"));
+            for (double load : new double[]{100, 30, 10, 1}) {
+                var result = runAllowingFailure(transformer(dt, load));
+                String stem = "438r" + (int) load + "-gecko-dt" + nanos(dt);
+                if (result.isSuccess()) write(result, Path.of(out, stem + ".csv"));
+                else Files.writeString(Path.of(out, stem + ".failed.txt"), result.getErrorMessage() + "\n");
+            }
         }
     }
 
@@ -104,7 +110,7 @@ class BehaviouralSourceSpike162Test {
         var model = new CircuitModel();
         model.setSolverType(SolverType.SOLVER_TRZ);
         model.setTimeStep(dt);
-        model.setSimulationDuration(duration);
+        model.setSimulationDuration(duration + dt);  // one extra step so the trace covers the declared stop
         return model;
     }
 
@@ -157,12 +163,16 @@ class BehaviouralSourceSpike162Test {
     }
 
     private static SimulationResult run(CircuitModel model) {
+        var result = runAllowingFailure(model);
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        return result;
+    }
+
+    private static SimulationResult runAllowingFailure(CircuitModel model) {
         var preparation = new CircuitPreparation();
         var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
         var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.toString());
-        var result = new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
-        assertTrue(result.isSuccess(), result.getErrorMessage());
-        return result;
+        return new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
     }
 
     private static void write(SimulationResult result, Path path) throws IOException {
