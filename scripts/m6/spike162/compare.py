@@ -11,7 +11,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from transient_compare import compare_case_inputs  # noqa: E402
+from transient_compare import compare, compare_case_inputs  # noqa: E402
 
 # Declared before comparison: recording interval, switching/excitation period, signals, absolute tolerances.
 CASES = {
@@ -81,6 +81,20 @@ def main(out):
                 print(f'{case:5} {dt:>7} {name:8} {str(m["passed"]):5} {row["max_abs_error"]:10.4g} '
                       f'{row["error_over_pkpk"]:8.3%} {row["peak_ratio"]:9.3f} {row["full_rmse_ratio"]:14.3f} '
                       f'{row["worst_window_ratio"]:13.3f}')
+    # Zero-delay counterfactual for 438: B2 evaluated in the same step, out1 = ratio * V(n003) * 1k/(1k + 1u).
+    ref, ratio = load(out / 'ref' / '438.csv'), 1 / 0.995 * math.sqrt(37.5 / 606)
+    ref['time'].append(100e-6)
+    ref['V(out1)'].append(ref['V(out1)'][-1])
+    for dt in ('100n', '50n', '25n', '12p5n'):
+        gecko = load(out / 'gecko' / f'438-gecko-dt{dt}.csv')
+        candidate = [ratio * v * 1e3 / (1e3 + 1e-6) for v in gecko['V(n003)']]
+        m = compare(zip(ref['time'], ref['V(out1)']), zip(gecko['time'], candidate), start=0, stop=100e-6, ts=10e-6,
+                    atol=ATOL['V'], policy='transient-windowed-v2')
+        row = dict(case='438-zero-delay', dt=dt, signal='V(out1)', passed=m['passed'], max_abs_error=m['peak']['error'],
+                   full_rmse_ratio=m['full']['waveform_rmse']['error'] / m['full']['waveform_rmse']['limit'])
+        results.append(row)
+        print(f'438 zero-delay counterfactual {dt:>6} V(out1) pass={m["passed"]} max|err|={row["max_abs_error"]:.3g} '
+              f'rmse/lim(full)={row["full_rmse_ratio"]:.3f}')
     (out / 'results.json').write_text(json.dumps(results, indent=2))
 
 
