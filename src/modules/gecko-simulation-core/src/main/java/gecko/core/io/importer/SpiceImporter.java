@@ -804,14 +804,15 @@ public final class SpiceImporter {
                     parameters.getOrDefault("tt", "0"), transientLaw);
         }
         var unsupported = parameters.keySet().stream().filter(key -> !List.of("is", "n", "rs", "tt", "cjo", "vj", "m",
-                "iave", "vpk", "mfg", "type").contains(key)).sorted().toList();
+                "bv", "ibv", "iave", "vpk", "mfg", "type").contains(key)).sorted().toList();
         if (!unsupported.isEmpty()) {
             throw new IllegalArgumentException("The exponential AC diode model has unsupported parameters: "
                     + String.join(", ", unsupported) + ".");
         }
         return new AcComponent.ExponentialDiode(name, parameters.getOrDefault("is", "1e-14"),
                 parameters.getOrDefault("n", "1"), parameters.getOrDefault("rs", "0"), parameters.getOrDefault("tt", "0"),
-                parameters.getOrDefault("cjo", "0"), parameters.getOrDefault("vj", "1"), parameters.getOrDefault("m", "0.5"));
+                parameters.getOrDefault("cjo", "0"), parameters.getOrDefault("vj", "1"), parameters.getOrDefault("m", "0.5"),
+                parameters.getOrDefault("bv", ""), parameters.getOrDefault("ibv", ""));
     }
 
     private static Map<String, String> idealDiodeExpressions(String definition) {

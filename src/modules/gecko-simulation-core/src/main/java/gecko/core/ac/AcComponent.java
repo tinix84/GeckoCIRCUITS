@@ -143,7 +143,8 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
     /** An explicitly selected, nominal-temperature AC diode law. */
     public record ExponentialDiode(String modelName, String saturationCurrent, String emissionCoefficient,
                                    String seriesResistance, String transitTime, String junctionCapacitance,
-                                   String junctionPotential, String gradingCoefficient, boolean transientLaw) implements Law {
+                                   String junctionPotential, String gradingCoefficient, String breakdownVoltage,
+                                   String breakdownCurrent, boolean transientLaw) implements Law {
         public ExponentialDiode(String modelName, String saturationCurrent, String emissionCoefficient,
                                 String seriesResistance, String transitTime) {
             this(modelName, saturationCurrent, emissionCoefficient, seriesResistance, transitTime, false);
@@ -151,14 +152,24 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         public ExponentialDiode(String modelName, String saturationCurrent, String emissionCoefficient,
                                 String seriesResistance, String transitTime, boolean transientLaw) {
-            this(modelName, saturationCurrent, emissionCoefficient, seriesResistance, transitTime, "0", "1", "0.5", transientLaw);
+            this(modelName, saturationCurrent, emissionCoefficient, seriesResistance, transitTime, "0", "1", "0.5", "", "",
+                    transientLaw);
         }
 
         public ExponentialDiode(String modelName, String saturationCurrent, String emissionCoefficient,
                                 String seriesResistance, String transitTime, String junctionCapacitance,
                                 String junctionPotential, String gradingCoefficient) {
             this(modelName, saturationCurrent, emissionCoefficient, seriesResistance, transitTime,
-                    junctionCapacitance, junctionPotential, gradingCoefficient, false);
+                    junctionCapacitance, junctionPotential, gradingCoefficient, "", "");
+        }
+
+        /** A blank breakdown voltage means none; a blank breakdown current means the LTspice default of 0.1 nA. */
+        public ExponentialDiode(String modelName, String saturationCurrent, String emissionCoefficient,
+                                String seriesResistance, String transitTime, String junctionCapacitance,
+                                String junctionPotential, String gradingCoefficient, String breakdownVoltage,
+                                String breakdownCurrent) {
+            this(modelName, saturationCurrent, emissionCoefficient, seriesResistance, transitTime,
+                    junctionCapacitance, junctionPotential, gradingCoefficient, breakdownVoltage, breakdownCurrent, false);
         }
 
         public ExponentialDiode {
@@ -166,7 +177,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
                 throw new IllegalArgumentException("Require a local exponential diode model name.");
             }
             if (transientLaw && !("0".equals(junctionCapacitance) && "1".equals(junctionPotential)
-                    && "0.5".equals(gradingCoefficient))) {
+                    && "0.5".equals(gradingCoefficient) && breakdownVoltage.isEmpty() && breakdownCurrent.isEmpty())) {
                 throw new IllegalArgumentException("Transient exponential diodes support diffusion charge only.");
             }
             modelName = modelName.toLowerCase(Locale.ROOT);
@@ -180,7 +191,9 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
             return new ShockleyDiode(SpiceValue.evaluate(saturationCurrent, parameters),
                     SpiceValue.evaluate(emissionCoefficient, parameters), SpiceValue.evaluate(seriesResistance, parameters),
                     SpiceValue.evaluate(transitTime, parameters), SpiceValue.evaluate(junctionCapacitance, parameters),
-                    SpiceValue.evaluate(junctionPotential, parameters), SpiceValue.evaluate(gradingCoefficient, parameters));
+                    SpiceValue.evaluate(junctionPotential, parameters), SpiceValue.evaluate(gradingCoefficient, parameters),
+                    breakdownVoltage.isEmpty() ? Double.POSITIVE_INFINITY : SpiceValue.evaluate(breakdownVoltage, parameters),
+                    breakdownCurrent.isEmpty() ? 1e-10 : SpiceValue.evaluate(breakdownCurrent, parameters));
         }
     }
 

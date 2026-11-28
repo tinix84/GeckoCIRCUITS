@@ -2,9 +2,10 @@ package gecko.core.ac;
 
 /** Evaluation of a Shockley junction at the nominal LTspice temperature of 27 °C. */
 public record ShockleyDiode(double saturationCurrent, double emissionCoefficient, double resistance, double transitTime,
-                     double junctionCapacitance, double junctionPotential, double gradingCoefficient) {
+                     double junctionCapacitance, double junctionPotential, double gradingCoefficient,
+                     double breakdownVoltage, double breakdownCurrent) {
     ShockleyDiode(double saturationCurrent, double emissionCoefficient, double resistance, double transitTime) {
-        this(saturationCurrent, emissionCoefficient, resistance, transitTime, 0, 1, 0.5);
+        this(saturationCurrent, emissionCoefficient, resistance, transitTime, 0, 1, 0.5, Double.POSITIVE_INFINITY, 1e-10);
     }
     private static final double THERMAL_VOLTAGE = 1.380649e-23 * 300.15 / 1.602176634e-19;
     private static final double GMIN = 1e-12;
@@ -16,7 +17,8 @@ public record ShockleyDiode(double saturationCurrent, double emissionCoefficient
                 && transitTime >= 0 && Double.isFinite(transitTime)
                 && junctionCapacitance >= 0 && Double.isFinite(junctionCapacitance)
                 && junctionPotential > 0 && Double.isFinite(junctionPotential)
-                && gradingCoefficient >= 0 && gradingCoefficient <= 1)) {
+                && gradingCoefficient >= 0 && gradingCoefficient <= 1
+                && breakdownVoltage > 0 && breakdownCurrent > 0 && Double.isFinite(breakdownCurrent))) {
             throw new IllegalArgumentException("Require finite exponential diode parameters with positive Is and N.");
         }
     }
@@ -56,6 +58,14 @@ public record ShockleyDiode(double saturationCurrent, double emissionCoefficient
         }
         double capacitance = depletion(junctionCapacitance, junctionVoltage, junctionPotential, gradingCoefficient);
         return new Point(current, conductance, resistance, transitTime * conductance + capacitance);
+    }
+
+    /**
+     * LTspice conducts Ibv exp(-(V + BV) / Vt) in breakdown (Nbv = 1). This law omits it, so it is valid only while
+     * that conductance stays below 1e-6 of Gmin. The terminal voltage bounds the junction's reverse voltage.
+     */
+    boolean breaksDown(double voltage) {
+        return breakdownCurrent / THERMAL_VOLTAGE * Math.exp(-(voltage + breakdownVoltage) / THERMAL_VOLTAGE) > 1e-6 * GMIN;
     }
 
     static double depletion(double capacitance, double voltage, double potential, double exponent) {
