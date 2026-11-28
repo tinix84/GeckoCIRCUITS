@@ -418,10 +418,10 @@ public final class LtspiceImporter {
         }
         for (Line directive : directives) {
             String name = directive.text().split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
-            boolean idealModel = name.equals(".model") && (childContext != null ? childContext.ac()
+            boolean diodeModel = name.equals(".model") && (childContext != null ? childContext.ac()
                     : directives.stream().anyMatch(line -> line.text().toLowerCase(Locale.ROOT).matches("^\\.ac\\s+.*")))
-                    && SpiceImporter.isIdealDiodeModel(directive.text());
-            if (hierarchy != null && !idealModel && (name.equals(".model") || child && !name.equals(".param"))) {
+                    && spiceImporter.admitsAcDiodeModel(directive.text());
+            if (hierarchy != null && !diodeModel && (name.equals(".model") || child && !name.equals(".param"))) {
                 issue(issues, "UNSUPPORTED_HIERARCHY_DIRECTIVE", name,
                         "This directive is unsupported in an ASC hierarchy.", sourceName, directive.number());
             } else {
