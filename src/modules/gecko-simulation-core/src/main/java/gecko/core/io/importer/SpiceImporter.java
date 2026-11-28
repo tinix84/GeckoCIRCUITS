@@ -105,7 +105,7 @@ public final class SpiceImporter {
                 }
             }
             if (directive.equals(".model")) {
-                if (origin.tested() && !isIdealDiodeModel(line.text())) issue(model, line, "UNSUPPORTED_ASC_PROFILE", directive,
+                if (origin.tested() && !admitsAcDiodeModel(line.text())) issue(model, line, "UNSUPPORTED_ASC_PROFILE", directive,
                         "The selected ASC profile supports only the bounded ideal diode model.");
                 String[] fields = line.text().split("\\s+", 3);
                 if (fields.length == 3) {
@@ -303,7 +303,7 @@ public final class SpiceImporter {
                         String modelName = fields[3].strip();
                         String definition = definitions.get(modelName.toLowerCase(Locale.ROOT));
                         if ((ac || transientParsed) && exponentialAcDiodes && !isIdealDiodeModel(".model " + modelName + " " + definition)) {
-                            if (origin.tested()) {
+                            if (origin.tested() && !ac) {
                                 throw new IllegalArgumentException("Use the exponential diode with unselected SPICE import.");
                             }
                             law = exponentialDiode(modelName, definition, !ac);
@@ -788,6 +788,12 @@ public final class SpiceImporter {
         }
     }
 
+    /** An AC sheet may keep the ideal diode card, or any junction diode card when exponential diodes are selected. */
+    boolean admitsAcDiodeModel(String line) {
+        String[] fields = line.split("\\s+", 3);
+        return isIdealDiodeModel(line) || exponentialAcDiodes && fields.length == 3 && modelType(fields[2]).equals("d");
+    }
+
     private static AcComponent.ExponentialDiode exponentialDiode(String name, String definition, boolean transientLaw) {
         if (definition == null || !modelType(definition).equals("d")) {
             throw new IllegalArgumentException("Require a local exponential diode model.");
@@ -801,8 +807,11 @@ public final class SpiceImporter {
                     parameters.getOrDefault("n", "1"), parameters.getOrDefault("rs", "0"),
                     parameters.getOrDefault("tt", "0"), transientLaw);
         }
-        if (!List.of("is", "n", "rs", "tt", "cjo", "vj", "m", "iave", "vpk", "mfg", "type").containsAll(parameters.keySet())) {
-            throw new IllegalArgumentException("The exponential AC diode model has unsupported parameters.");
+        var unsupported = parameters.keySet().stream().filter(key -> !List.of("is", "n", "rs", "tt", "cjo", "vj", "m",
+                "iave", "vpk", "mfg", "type").contains(key)).sorted().toList();
+        if (!unsupported.isEmpty()) {
+            throw new IllegalArgumentException("The exponential AC diode model has unsupported parameters: "
+                    + String.join(", ", unsupported) + ".");
         }
         return new AcComponent.ExponentialDiode(name, parameters.getOrDefault("is", "1e-14"),
                 parameters.getOrDefault("n", "1"), parameters.getOrDefault("rs", "0"), parameters.getOrDefault("tt", "0"),

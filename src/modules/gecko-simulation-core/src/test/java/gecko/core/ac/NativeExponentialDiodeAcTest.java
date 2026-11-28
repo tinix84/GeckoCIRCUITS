@@ -2,12 +2,21 @@ package gecko.core.ac;
 
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
+import gecko.core.io.importer.LtspiceImporter;
+import gecko.core.io.importer.Main;
 import gecko.core.io.importer.SpiceImporter;
 import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -69,6 +78,76 @@ class NativeExponentialDiodeAcTest {
     @Test
     void rejectsModelEffectsOutsideTheSupportedLaw() {
         var model = new SpiceImporter(true).convert(DECK.replace("tt=100n", "Bv=50"), "diode.cir");
-        assertTrue(model.getImportIssues().stream().anyMatch(issue -> issue.component().equals("D1")));
+        assertTrue(model.getImportIssues().stream().anyMatch(issue -> issue.component().equals("D1")
+                && issue.message().contains("bv")), model.getImportIssues().toString());
+    }
+
+    @Test
+    void profiledHierarchyBiasesAChildDiodeFromItsOwnModelCard(@TempDir Path directory) throws Exception {
+        Files.writeString(directory.resolve("root.asc"), """
+                Version 4
+                SHEET 1 880 680
+                FLAG 0 0 0
+                FLAG 0 80 a
+                FLAG 128 0 a
+                SYMBOL current 0 0 R0
+                SYMATTR InstName I1
+                SYMATTR Value 100u AC 1m
+                SYMBOL clamp 128 0 R0
+                SYMATTR InstName X1
+                TEXT 0 160 Left 2 !.ac dec 30 10k 10meg
+                """);
+        Files.writeString(directory.resolve("clamp.asy"), """
+                Version 4
+                SymbolType BLOCK
+                PIN 0 0 NONE 8
+                PINATTR PinName A
+                PINATTR SpiceOrder 1
+                """);
+        Files.writeString(directory.resolve("clamp.asc"), """
+                Version 4
+                SHEET 1 880 680
+                FLAG 16 0 A
+                FLAG 16 64 0
+                SYMBOL diode 0 0 R0
+                SYMATTR InstName D1
+                SYMATTR Value DOTA
+                TEXT 0 120 Left 2 !.model DOTA D(tt=100n Rs=10m N=100m)
+                """);
+        Files.writeString(directory.resolve("diode.asy"), """
+                Version 4
+                SymbolType CELL
+                SYMATTR Value D
+                SYMATTR Prefix D
+                SYMATTR Description Diode
+                PIN 16 0 NONE 0
+                PINATTR PinName +
+                PINATTR SpiceOrder 1
+                PIN 16 64 NONE 0
+                PINATTR PinName -
+                PINATTR SpiceOrder 2
+                """);
+        try (var symbol = getClass().getResourceAsStream("/ltspice-hierarchy/current.asy")) {
+            Files.copy(Objects.requireNonNull(symbol), directory.resolve("current.asy"));
+        }
+        Path output = directory.resolve("clamp.ipes");
+        var log = new ByteArrayOutputStream();
+        try (var stream = new PrintStream(log)) {
+            assertEquals(0, Main.run(new String[]{directory.resolve("root.asc").toString(), output.toString(),
+                    "--symbols", directory.toString(), "--source-root", directory.toString(),
+                    "--profile", AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C.profileId(), "--exponential-diodes"},
+                    stream, stream), log.toString());
+        }
+        var model = new CircuitFileParser().parse(output.toString());
+        assertTrue(model.getAcProvenance().origin().tested());
+        var point = new AcExecutionPlan(model).diodeOperatingPoints().getFirst();
+        assertEquals(1e-4, point.currentA(), 1e-12);
+        assertEquals(0.0595571925, point.voltageV(), 1e-8);
+
+        Files.writeString(directory.resolve("clamp.asc"), Files.readString(directory.resolve("clamp.asc"))
+                .replace("N=100m)", "N=100m BV=5)"));
+        var error = assertThrows(IllegalArgumentException.class, () -> new LtspiceImporter(true).convert(
+                directory.resolve("root.asc"), directory, List.of(directory), AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C));
+        assertTrue(error.getMessage().contains("unsupported parameters: bv"), error.getMessage());
     }
 }
