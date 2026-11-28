@@ -525,15 +525,19 @@ public final class AcExecutionPlan {
     }
 
     private record BiasEquations(Complex[][] matrix, Complex[] rhs) {
-        double residualAt(Complex[] bias, Complex[] sourceRhs) {
+        double residualAt(Complex[] bias, BiasEquations fixed) {
             double maximum = 0;
             for (int row = 0; row < rhs.length; row++) {
                 Complex error = rhs[row];
+                double terms = fixed.rhs[row].abs();
                 for (int column = 0; column < bias.length; column++) {
                     error = error.subtract(matrix[row][column].multiply(bias[column]));
+                    terms += fixed.matrix[row][column].abs() * bias[column].abs();
                 }
-                // Use fixed source magnitudes. A large trial tangent must not make a bad trial look better.
-                maximum = Math.max(maximum, error.abs() / Math.max(1, sourceRhs[row].abs()));
+                // Rounding of the linear terms bounds the reachable residual: 1 mOhm at 400 V gives 4e5 A terms.
+                // Use fixed source magnitudes and linear terms. A large trial tangent must not make a bad trial look better.
+                double excess = Math.max(0, error.abs() - 8 * Math.ulp(terms));
+                maximum = Math.max(maximum, excess / Math.max(1, fixed.rhs[row].abs()));
             }
             return maximum;
         }
@@ -546,7 +550,7 @@ public final class AcExecutionPlan {
         Arrays.fill(bias, Complex.ZERO);
         BiasEquations fixed = linearBiasEquations(branches, diodes, size);
         BiasEquations equations = exponentialBiasEquations(branches, diodes, sources, fixed, bias);
-        double error = equations.residualAt(bias, fixed.rhs);
+        double error = equations.residualAt(bias, fixed);
         for (int iteration = 0; iteration <= 50; iteration++) {
             Complex[] next = solve(equations.matrix, equations.rhs);
             boolean diodeVoltagesConverged = true;
@@ -580,7 +584,7 @@ public final class AcExecutionPlan {
                 } catch (IllegalArgumentException outOfRange) {
                     continue;
                 }
-                double trialError = trialEquations.residualAt(trial, fixed.rhs);
+                double trialError = trialEquations.residualAt(trial, fixed);
                 // A comparison that changes its result is a jump, not a descent direction: take the full step.
                 if (trialError < error || half == 0 && !sameBranches(sources, bias, trial)) {
                     bias = trial;

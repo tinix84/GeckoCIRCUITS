@@ -76,6 +76,26 @@ class NativeExponentialDiodeAcTest {
     }
 
     @Test
+    void biasConvergesWhenAMilliohmBranchAtHighVoltageSetsTheResidualRoundingFloor() {
+        // Archive cases 104 and 109: a 1 mOhm inductor resistance at 400 V puts 4e5 A terms in a KCL row.
+        String deck = """
+                * Reverse-biased clamp beside a high-voltage milliohm branch
+                V1 a 0 400
+                R1 a b 1m
+                R2 b c 1.59meg
+                R3 c 0 10k
+                D1 0 c DOTA
+                I1 0 c DC 0 AC 1m
+                .model DOTA D(tt=100n Rs=10m N=100m)
+                .ac dec 10 10 1k
+                .end
+                """;
+        var point = new AcExecutionPlan(new SpiceImporter(true).convert(deck, "rounding-floor.cir"))
+                .diodeOperatingPoints().getFirst();
+        assertEquals(-400 * 10e3 / (1.59e6 + 10e3 + 1e-3), point.voltageV(), 1e-6);
+    }
+
+    @Test
     void rejectsModelEffectsOutsideTheSupportedLaw() {
         var model = new SpiceImporter(true).convert(DECK.replace("tt=100n", "Bv=50"), "diode.cir");
         assertTrue(model.getImportIssues().stream().anyMatch(issue -> issue.component().equals("D1")
