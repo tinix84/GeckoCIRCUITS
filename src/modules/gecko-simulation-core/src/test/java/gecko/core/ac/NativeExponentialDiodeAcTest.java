@@ -213,6 +213,42 @@ class NativeExponentialDiodeAcTest {
         assertTrue(log.toString().contains("Require a local exponential diode model."), log.toString());
     }
 
+    @Test
+    void libraryResolvesADiodeNameNoSheetDefinesAndALocalCardWins(@TempDir Path directory) throws Exception {
+        writeSymbols(directory);
+        String card = "LIBD D(Is=2n Rs=.5 N=1.8 Cjo=4p M=.4 tt=20n Iave=200m Vpk=75 mfg=Test type=silicon)";
+        Path library = directory.resolve("library.dio");
+        Files.writeString(library, "* Test diode library\n.model " + card + "\n.model LIBK D(Is=200u N=1.7 Ikf=2)\n");
+        String value = "SYMATTR Value LIBD";
+        var log = new ByteArrayOutputStream();
+
+        assertEquals(1, importFlatDiode(directory, value, "", log));
+        assertTrue(log.toString().contains("Require a local exponential diode model."), log.toString());
+
+        log.reset();
+        assertEquals(0, importFlatDiode(directory, value + "\nTEXT 0 200 Left 2 !.model " + card, "", log), log.toString());
+        double local = flatDiodeVoltage(directory);
+        log.reset();
+        assertEquals(0, importFlatDiode(directory, value, library.toString(), log), log.toString());
+        assertEquals(local, flatDiodeVoltage(directory), 1e-12);
+        assertTrue(new CircuitFileParser().parse(directory.resolve("flat.ipes").toString()).getAcProvenance()
+                .dependencySha256().containsKey("diode-model-library"));
+
+        log.reset();
+        assertEquals(0, importFlatDiode(directory, value + "\nTEXT 0 200 Left 2 !.model LIBD D(Is=1e-14)",
+                library.toString(), log), log.toString());
+        assertEquals(0.655118823, flatDiodeVoltage(directory), 1e-6);
+
+        log.reset();
+        assertEquals(1, importFlatDiode(directory, "SYMATTR Value LIBK", library.toString(), log));
+        assertTrue(log.toString().contains("unsupported parameters: ikf"), log.toString());
+    }
+
+    private static double flatDiodeVoltage(Path directory) throws Exception {
+        return new AcExecutionPlan(new CircuitFileParser().parse(directory.resolve("flat.ipes").toString()))
+                .diodeOperatingPoints().getFirst().voltageV();
+    }
+
     /** A 1 mA DC source forward biases D1; its AC current is 1 A, so V(a) is the diode impedance. */
     private static int importFlatDiode(Path directory, String diodeAttributes, String library, ByteArrayOutputStream log)
             throws Exception {

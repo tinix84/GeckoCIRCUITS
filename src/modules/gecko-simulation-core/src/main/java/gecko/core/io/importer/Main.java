@@ -38,7 +38,7 @@ public final class Main {
         if (args.length != 2 && !ascOptions) {
             errors.println("Usage: gecko.core.io.importer.Main <input.cir|input.asc|input.plecs> <output.ipes>"
                     + " [--symbols <stock-symbol-directory> [--source-root <source-directory>]... [--profile <id>]"
-                    + " [--model-cards <file>]] [--exponential-diodes] [--bipolar-transistors] [--level-one-mosfets] [--behavioural-sources]");
+                    + " [--model-cards <file>] [--diode-library <file>]] [--exponential-diodes] [--bipolar-transistors] [--level-one-mosfets] [--behavioural-sources]");
             return 1;
         }
         try {
@@ -55,6 +55,7 @@ public final class Main {
             if (lowerName.endsWith(".asc")) {
                 var sourceRoots = new java.util.ArrayList<Path>();
                 Path modelCards = null;
+                Path diodeLibrary = null;
                 AcInputOrigin origin = AcInputOrigin.UNSELECTED_ASC;
                 for (int i = 4; i < args.length; i += 2) {
                     switch (args[i]) {
@@ -62,6 +63,12 @@ public final class Main {
                         case "--model-cards" -> {
                             if (modelCards != null) throw new IllegalArgumentException("Select one semiconductor model file.");
                             modelCards = Path.of(args[i + 1]);
+                        }
+                        case "--diode-library" -> {
+                            if (diodeLibrary != null || !exponentialDiodes) {
+                                throw new IllegalArgumentException("Select one diode model library with the exponential diode option.");
+                            }
+                            diodeLibrary = Path.of(args[i + 1]);
                         }
                         case "--profile" -> {
                             if (origin.tested()) throw new IllegalArgumentException("Select one ASC import profile.");
@@ -76,6 +83,7 @@ public final class Main {
                 var importer = modelCards == null ? new LtspiceImporter(exponentialDiodes)
                         : new LtspiceImporter(exponentialDiodes, modelCards);
                 if (behaviouralSources) importer.withBehaviouralSources();
+                if (diodeLibrary != null) importer.withDiodeLibrary(diodeLibrary);
                 model = args.length == 2 ? importer.convert(input)
                         : importer.convert(input, Path.of(args[3]), sourceRoots, origin);
             } else {
