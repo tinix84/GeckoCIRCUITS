@@ -1,5 +1,6 @@
 package gecko.core.ac;
 
+import gecko.core.io.AcMetadataCodec;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
 import gecko.core.io.importer.LtspiceImporter;
@@ -97,9 +98,43 @@ class NativeExponentialDiodeAcTest {
 
     @Test
     void rejectsModelEffectsOutsideTheSupportedLaw() {
-        var model = new SpiceImporter(true).convert(DECK.replace("tt=100n", "Bv=50"), "diode.cir");
+        var model = new SpiceImporter(true).convert(DECK.replace("tt=100n", "Eg=1.1"), "diode.cir");
         assertTrue(model.getImportIssues().stream().anyMatch(issue -> issue.component().equals("D1")
-                && issue.message().contains("bv")), model.getImportIssues().toString());
+                && issue.message().contains("eg")), model.getImportIssues().toString());
+    }
+
+    @Test
+    void savedBreakdownVoltageAdmitsAReverseBiasBelowBreakdownAndRejectsOneThatReachesIt() throws Exception {
+        String deck = """
+                * Reverse-biased clamp with breakdown
+                V1 a 0 -3
+                R1 a b 1k
+                D1 b 0 DBV
+                I1 0 b DC 0 AC 1m
+                .model DBV D(tt=100n Rs=10m N=100m BV=5 Ibv=1u)
+                .ac dec 10 10 1k
+                .end
+                """;
+        var source = new SpiceImporter(true).convert(deck, "breakdown.cir");
+        assertTrue(source.getImportIssues().isEmpty(), source.getImportIssues().toString());
+        var model = new CircuitFileParser().parse(new ByteArrayInputStream(new CircuitFileWriter().write(source)), "breakdown.ipes");
+        assertEquals(-3, new AcExecutionPlan(model).diodeOperatingPoints().getFirst().voltageV(), 1e-6);
+
+        var error = assertThrows(IllegalArgumentException.class, () -> new AcExecutionPlan(
+                new SpiceImporter(true).convert(deck.replace("V1 a 0 -3", "V1 a 0 -6"), "breakdown.cir")));
+        assertTrue(error.getMessage().contains("D1") && error.getMessage().contains("reverse breakdown"), error.getMessage());
+    }
+
+    @Test
+    void breakdownUsesANewLawTagSoDocumentsWithoutItKeepTheirEncoding() {
+        // EXPONENTIAL_DIODE_V2, as written before breakdown was carried.
+        String saved = "1.RDE.MA.MSwy.RVhQT05FTlRJQUxfRElPREVfVjI.ZA.MWUtMTQ.MQ.MA.MA.MA.MQ.MC41";
+        var plain = new AcComponent("D1", List.of(), false, new AcComponent.ExponentialDiode("d", "1e-14", "1", "0", "0"));
+        assertEquals(saved, AcMetadataCodec.encode(plain));
+        assertEquals(plain, AcMetadataCodec.decodeComponent(saved));
+        var breakdown = new AcComponent("D1", List.of(), false, new AcComponent.ExponentialDiode("d", "1e-14", "1", "0",
+                "0", "0", "1", "0.5", "5", "1u"));
+        assertEquals(breakdown, AcMetadataCodec.decodeComponent(AcMetadataCodec.encode(breakdown)));
     }
 
     @Test
@@ -165,9 +200,9 @@ class NativeExponentialDiodeAcTest {
         assertEquals(0.0595571925, point.voltageV(), 1e-8);
 
         Files.writeString(directory.resolve("clamp.asc"), Files.readString(directory.resolve("clamp.asc"))
-                .replace("N=100m)", "N=100m BV=5)"));
+                .replace("N=100m)", "N=100m Eg=1.1)"));
         var error = assertThrows(IllegalArgumentException.class, () -> new LtspiceImporter(true).convert(
                 directory.resolve("root.asc"), directory, List.of(directory), AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C));
-        assertTrue(error.getMessage().contains("unsupported parameters: bv"), error.getMessage());
+        assertTrue(error.getMessage().contains("unsupported parameters: eg"), error.getMessage());
     }
 }

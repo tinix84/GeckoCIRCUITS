@@ -639,6 +639,10 @@ public final class AcExecutionPlan {
             int index = entry.getKey();
             var branch = branches.get(index);
             double voltage = branchVoltage(bias, branch);
+            if (entry.getValue().breaksDown(voltage)) {
+                throw new IllegalArgumentException("The exponential diode " + branch.instance
+                        + " reaches reverse breakdown at its DC bias, which the AC law does not model.");
+            }
             var diode = entry.getValue().at(voltage);
             points.add(new DiodeOperatingPoint(branch.instance, voltage > 0, voltage,
                     diode.current(), diode.conductance()));

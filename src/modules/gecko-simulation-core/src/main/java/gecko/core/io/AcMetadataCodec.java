@@ -69,9 +69,11 @@ public final class AcMetadataCodec {
                     fields.addAll(List.of("EXPONENTIAL_DIODE_TRANSIENT_V1", law.modelName(), law.saturationCurrent(),
                             law.emissionCoefficient(), law.seriesResistance(), law.transitTime()));
                 } else {
-                    fields.addAll(List.of("EXPONENTIAL_DIODE_V2", law.modelName(), law.saturationCurrent(),
-                            law.emissionCoefficient(), law.seriesResistance(), law.transitTime(),
+                    boolean breakdown = !law.breakdownVoltage().isEmpty() || !law.breakdownCurrent().isEmpty();
+                    fields.addAll(List.of(breakdown ? "EXPONENTIAL_DIODE_V3" : "EXPONENTIAL_DIODE_V2", law.modelName(),
+                            law.saturationCurrent(), law.emissionCoefficient(), law.seriesResistance(), law.transitTime(),
                             law.junctionCapacitance(), law.junctionPotential(), law.gradingCoefficient()));
+                    if (breakdown) fields.addAll(List.of(law.breakdownVoltage(), law.breakdownCurrent()));
                 }
             }
             case AcComponent.Mosfet law -> fields.addAll(List.of("MOSFET_TRANSIENT_V1", law.modelName(),
@@ -99,6 +101,7 @@ public final class AcMetadataCodec {
             case "MOSFET_TRANSIENT_V1" -> 9;
             case "IDEAL_DIODE_V1", "EXPONENTIAL_DIODE_V1", "EXPONENTIAL_DIODE_TRANSIENT_V1" -> 9;
             case "EXPONENTIAL_DIODE_V2" -> 12;
+            case "EXPONENTIAL_DIODE_V3" -> 14;
             case "INDUCTANCE" -> 6;
             case "INDUCTANCE_ORIGIN_V1" -> 10;
             default -> 5;
@@ -130,6 +133,8 @@ public final class AcMetadataCodec {
                     fields[4], fields[5], fields[6], fields[7], fields[8], fields[3].equals("EXPONENTIAL_DIODE_TRANSIENT_V1"));
             case "EXPONENTIAL_DIODE_V2" -> new AcComponent.ExponentialDiode(fields[4], fields[5], fields[6],
                     fields[7], fields[8], fields[9], fields[10], fields[11]);
+            case "EXPONENTIAL_DIODE_V3" -> new AcComponent.ExponentialDiode(fields[4], fields[5], fields[6],
+                    fields[7], fields[8], fields[9], fields[10], fields[11], fields[12], fields[13]);
             case "BIPOLAR_V1" -> {
                 require(fields[5].equals("NPN") || fields[5].equals("PNP"));
                 yield new AcComponent.Bipolar(fields[4], fields[5].equals("PNP"), fields[6], decodeLawParameters(fields[7]));
