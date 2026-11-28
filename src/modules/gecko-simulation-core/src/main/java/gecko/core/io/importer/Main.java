@@ -73,9 +73,6 @@ public final class Main {
                 if (bipolarTransistors != (modelCards != null)) {
                     throw new IllegalArgumentException("Select both the bipolar transistor option and a local model file for ASC input.");
                 }
-                if (exponentialDiodes && (origin.tested() || !sourceRoots.isEmpty() && modelCards == null)) {
-                    throw new IllegalArgumentException("Use unselected ASC input with explicit models for hierarchical exponential diodes.");
-                }
                 var importer = modelCards == null ? new LtspiceImporter(exponentialDiodes)
                         : new LtspiceImporter(exponentialDiodes, modelCards);
                 if (behaviouralSources) importer.withBehaviouralSources();
