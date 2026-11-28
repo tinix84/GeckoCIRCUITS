@@ -242,6 +242,17 @@ class NativeExponentialDiodeAcTest {
         log.reset();
         assertEquals(1, importFlatDiode(directory, "SYMATTR Value LIBK", library.toString(), log));
         assertTrue(log.toString().contains("unsupported parameters: ikf"), log.toString());
+
+        Files.writeString(library, ".model " + card + "\n.lib other.lib\n");
+        log.reset();
+        assertEquals(1, importFlatDiode(directory, value, library.toString(), log));
+        assertTrue(log.toString().contains("Require only .model cards in the diode model library."), log.toString());
+        log.reset();
+        try (var stream = new PrintStream(log)) {
+            assertEquals(1, Main.run(new String[]{directory.resolve("flat.asc").toString(), directory.resolve("flat.ipes").toString(),
+                    "--symbols", directory.toString(), "--diode-library", library.toString()}, stream, stream));
+        }
+        assertTrue(log.toString().contains("with the exponential diode option"), log.toString());
     }
 
     private static double flatDiodeVoltage(Path directory) throws Exception {
