@@ -34,7 +34,6 @@ public final class SpiceImporter {
     private final boolean bipolarAcTransistors;
     private final boolean levelOneMosfets;
     private boolean behaviouralSources;
-
     /** Selects the opt-in behavioural source law for B elements (ADR-0033). Without it B elements stay unsupported. */
     public SpiceImporter withBehaviouralSources() {
         behaviouralSources = true;
@@ -298,6 +297,8 @@ public final class SpiceImporter {
                         data.setNumericParameters(new double[]{1e12, 0, 1e-6, 1e12, 0, 0, 0, 0, 0, 0, 0, 0, 1});
                         String modelName = fields[3].strip();
                         String definition = definitions.get(modelName.toLowerCase(Locale.ROOT));
+                        // LTspice netlists the stock default as `.model D D`.
+                        if (definition == null && ac && exponentialAcDiodes && modelName.equalsIgnoreCase("d")) definition = "D";
                         if ((ac || transientParsed) && exponentialAcDiodes && !isIdealDiodeModel(".model " + modelName + " " + definition)) {
                             if (origin.tested() && !ac) {
                                 throw new IllegalArgumentException("Use the exponential diode with unselected SPICE import.");

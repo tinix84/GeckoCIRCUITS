@@ -747,7 +747,9 @@ public final class LtspiceImporter {
     }
 
     private static String value(Symbol symbol) {
-        return String.join(" ", List.of(symbol.attributes.getOrDefault("value", ""),
+        // A stock diode without a Value keeps its symbol's default, D.
+        String value = symbol.attributes.getOrDefault("value", symbol.kind().equalsIgnoreCase("diode") ? "D" : "");
+        return String.join(" ", List.of(value,
                 symbol.attributes.getOrDefault("value2", ""), symbol.attributes.getOrDefault("spiceline", ""),
                 symbol.attributes.getOrDefault("spiceline2", ""))).strip().replace('μ', 'µ');
     }
