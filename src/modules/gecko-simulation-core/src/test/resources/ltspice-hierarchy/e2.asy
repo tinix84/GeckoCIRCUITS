@@ -1,0 +1,11 @@
+Version 4
+SymbolType CELL
+SYMATTR Prefix E
+PIN 0 16 NONE 0
+PINATTR SpiceOrder 1
+PIN 0 96 NONE 0
+PINATTR SpiceOrder 2
+PIN -48 80 NONE 0
+PINATTR SpiceOrder 3
+PIN -48 32 NONE 0
+PINATTR SpiceOrder 4

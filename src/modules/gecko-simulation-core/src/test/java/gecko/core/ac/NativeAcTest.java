@@ -690,13 +690,60 @@ class NativeAcTest {
                 AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C)).getMessage().contains("stock symbol pins differ"));
     }
 
+    /** The stock e2 and g2 draw the sense pins of e and g in swapped places; a swapped pair flips the sign. */
+    @ParameterizedTest
+    @CsvSource({"e2,R0", "e2,R90", "e2,R180", "e2,R270", "e2,M0", "e2,M90", "e2,M180", "e2,M270",
+        "g2,R0", "g2,M90", "g2,R180", "g2,M270"})
+    void importsSwappedSensePinStockSourcesWithTheirPolarity(String kind, String orientation) throws Exception {
+        boolean vccs = kind.equals("g2");
+        var model = roundTrip(new LtspiceImporter().convert(orientedSource(orientation, vccs, true), kind + ".asc"));
+        assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
+        var result = solve(model);
+        String name = vccs ? "G1" : "E1";
+        close(polar(3, 17), voltage(result, name, 3, 0));
+        close(polar(1, -28), voltage(result, name, 4, 0));
+        var sense = polar(3, 17).subtract(polar(1, -28));
+        if (vccs) {
+            close(sense.scale(.002), current(result, "G1", 0));
+        } else {
+            close(sense.scale(3), voltage(result, "E1", 1, 0).subtract(voltage(result, "E1", 2, 0)));
+        }
+    }
+
+    @Test
+    void checksAndHashesTheSwappedSensePinStockSymbol() throws Exception {
+        for (String name : List.of("e2.asy", "voltage.asy", "res.asy")) {
+            try (var symbol = getClass().getResourceAsStream("/ltspice-hierarchy/" + name)) {
+                Files.write(directory.resolve(name), java.util.Objects.requireNonNull(symbol).readAllBytes());
+            }
+        }
+        var source = Files.writeString(directory.resolve("stock.asc"), orientedSource("M0", false, true));
+        var importer = new LtspiceImporter();
+        var imported = importer.convertWithReceipt(source, directory, List.of(), AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C);
+        assertEquals(gecko.core.io.ArtifactDigest.sha256(Files.readAllBytes(directory.resolve("e2.asy"))),
+                imported.model().getAcProvenance().dependencySha256().get("e2.asy"));
+        assertFalse(imported.model().getAcProvenance().dependencySha256().containsKey("e.asy"));
+        var pins = imported.receipt().devices().stream().filter(d -> d.instance().equals("E1")).findFirst().orElseThrow().pins();
+        assertEquals(List.of(new gecko.core.io.importer.LtspiceImportReceipt.Point(-48, 80),
+                new gecko.core.io.importer.LtspiceImportReceipt.Point(-48, 32)),
+                pins.subList(2, 4).stream().map(gecko.core.io.importer.LtspiceImportReceipt.Pin::symbol).toList());
+        Path symbol = directory.resolve("e2.asy");
+        Files.writeString(symbol, Files.readString(symbol).replace("PIN -48 80", "PIN -48 64"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> importer.convert(source, directory, List.of(),
+                AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C)).getMessage().contains("stock symbol pins differ"));
+    }
+
     private static String orientedSource(String orientation) {
         return orientedSource(orientation, false);
     }
 
     private static String orientedSource(String orientation, boolean vccs) {
+        return orientedSource(orientation, vccs, false);
+    }
+
+    private static String orientedSource(String orientation, boolean vccs, boolean swappedSense) {
         String[] labels = {"output", "return", "positive", "negative"};
-        int[][] pins = {{0, vccs ? 96 : 16}, {0, vccs ? 16 : 96}, {-48, 32}, {-48, 80}};
+        int[][] pins = {{0, vccs ? 96 : 16}, {0, vccs ? 16 : 96}, {-48, swappedSense ? 80 : 32}, {-48, swappedSense ? 32 : 80}};
         int[][] direction = {{0, vccs ? 16 : -16}, {0, vccs ? -16 : 16}, {-16, 0}, {-16, 0}};
         var text = new StringBuilder("Version 4\nSHEET 1 1500 500\n");
         for (int i = 0; i < pins.length; i++) {
@@ -705,7 +752,7 @@ class NativeAcTest {
             text.append("WIRE ").append(a[0]).append(' ').append(a[1]).append(' ').append(b[0]).append(' ').append(b[1]).append('\n');
             text.append("FLAG ").append((a[0] + b[0]) / 2).append(' ').append((a[1] + b[1]) / 2).append(' ').append(labels[i]).append('\n');
         }
-        String symbol = vccs ? "g" : "e";
+        String symbol = (vccs ? "g" : "e") + (swappedSense ? "2" : "");
         String instance = vccs ? "G1" : "E1";
         return text.append("SYMBOL ").append(symbol).append(" 0 0 ").append(orientation).append('\n')
                 .append("SYMATTR InstName ").append(instance).append('\n')
