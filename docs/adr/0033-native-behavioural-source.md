@@ -22,9 +22,9 @@ The archive uses 281 distinct expressions: node voltages, branch currents, `if` 
 
 ## Decision and rationale
 
-A behavioural source is an LK voltage or current source that carries the law `Behavioural(expression, current)`. The law is the opt-in: only the import option `--behavioural-sources` creates it, from a netlist `B` element or a stock `bv` or `bi` symbol. Without the option these stay unsupported, with the same diagnostics as before. In a child schematic, each `{name}` of the expression binds as a required input of the definition. A circuit without the law builds no device iteration and runs the unchanged step, as for the Shockley diode ([ADR-0029](0029-shockley-diode.md)) and the MOSFET ([ADR-0030](0030-native-transistor-laws.md)).
+A behavioural source is an LK voltage or current source that carries the law `Behavioural(expression, current)`. The law is the opt-in: only the import option `--behavioural-sources` creates it, from a netlist `B` element or a stock `bv` or `bi` symbol. The same option maps a two-terminal `E` or `G` element written `value={f}`, which LTspice netlists from the stock `Misc\Epoly` and `Misc\Gpoly` symbols, to the voltage or current law; `Misc\Gpoly` has the output pins of `g`. Without the option these stay unsupported, with the same diagnostics as before. In a child schematic, each `{name}` of the expression binds as a required input of the definition. A circuit without the law builds no device iteration and runs the unchanged step, as for the Shockley diode ([ADR-0029](0029-shockley-diode.md)) and the MOSFET ([ADR-0030](0030-native-transistor-laws.md)).
 
-The expression uses the `SpiceValue` grammar, extended with `v(a)`, `v(a,b)`, `i(source)`, `if(c,a,b)`, `atan2`, comparisons, `&` and `|`. Probes are valid only in a behavioural law. Scalar parameters bind once, at session start. A label resolves like a voltage probe on the same sheet; a current names a voltage source and reads its branch unknown, in the SPICE sign.
+The expression uses the `SpiceValue` grammar, extended with `v(a)`, `v(a,b)`, `i(source)`, `if(c,a,b)`, `limit(x,a,b)`, `atan2`, comparisons, `&` and `|`. As measured in LTspice, `limit` returns the middle of its three arguments, so reversed bounds need no order, and `0/0` is 0; `limit` takes the gradient of the selected argument, like `if`. Probes are valid only in a behavioural law. Scalar parameters bind once, at session start. A label resolves like a voltage probe on the same sheet; a current names a voltage source and reads its branch unknown, in the SPICE sign.
 
 The source joins the iteration in `TransientSemiconductors`. The netlist sees a 0 V or 0 A source. Each iteration stamps the gradient into the source row, or into both KCL rows, and the value minus the gradient term into the right-hand side. The 50-iteration limit and the adaptive halving of [ADR-0018](0018-adaptive-electrical-step.md) stay unchanged.
 
@@ -36,7 +36,7 @@ Discontinuous expressions use the gradient of the selected branch, as SPICE does
 
 The source has no state, so it adds nothing to the adaptive error estimate. The restrictions of the device iteration apply: backward Euler or trapezoidal integration, no DC start, no UIC, no periodic steady state.
 
-AC linearises the same law at the DC operating point. The bias solve of [ADR-0020](0020-native-linear-ac-analysis.md) includes the law in its Newton iteration, and the AC matrix receives the gradient as real controlled-source coefficients.
+AC linearises the same law at the DC operating point. The bias solve of [ADR-0020](0020-native-linear-ac-analysis.md) includes the law in its Newton iteration; when that fails, it steps the sources as LTspice does, halving a failed step. The AC matrix receives the gradient as real controlled-source coefficients.
 
 ## Consequences
 

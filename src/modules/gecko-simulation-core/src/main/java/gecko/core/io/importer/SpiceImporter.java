@@ -207,8 +207,7 @@ public final class SpiceImporter {
             try {
                 String name = fields[0];
                 if (name.contains("/") || !names.add(name.toLowerCase(Locale.ROOT))) throw new IllegalArgumentException("Require a unique component name without slashes.");
-                String behaviour = behaviouralSources && Character.toUpperCase(name.charAt(0)) == 'B' && fields.length == 4
-                        && fields[3].strip().matches("(?is)^[vi]\\s*=.+") ? fields[3].strip() : null;
+                String behaviour = behaviouralSources && fields.length == 4 ? behaviour(name, fields[3]) : null;
                 SpicePorts descriptor = behaviour != null && placement == null
                         ? (Character.toUpperCase(behaviour.charAt(0)) == 'I' ? SpicePorts.CURRENT : SpicePorts.VOLTAGE)
                         : placement == null ? SpicePorts.find(Character.toUpperCase(name.charAt(0)))
@@ -245,6 +244,9 @@ public final class SpiceImporter {
                 } else switch (kind) {
                     case 'R', 'L', 'C' -> {
                         String[] args = arguments(fields[3]);
+                        if (kind == 'C' && args[0].regionMatches(true, 0, "q=", 0, 2)) {
+                            throw new IllegalArgumentException("A charge-defined capacitor (Q=f(x)) is unsupported.");
+                        }
                         double v = SpiceValue.requirePositivePassive(value(args[0], parameters), name);
                         double[] values = new double[type == 1 ? 3 : type == 2 ? 5 : 11];
                         values[0] = v;
@@ -897,6 +899,20 @@ public final class SpiceImporter {
         return valid && text.substring(end).matches("[\\s,]*");
     }
     private static final Pattern VOLTAGE_PROBE = Pattern.compile("(?i)(?<![A-Za-z0-9_])v\\s*\\(([^()]*)\\)");
+
+    /**
+     * The law of a B element ({@code V=f} or {@code I=f}), or of a two-terminal E or G element written
+     * {@code value=f}, as {@code V=f} or {@code I=f}; null for any other element. A trailing {@code ;} comment is dropped.
+     */
+    private static String behaviour(String name, String tail) {
+        String text = tail.split(";", 2)[0].strip();
+        char prefix = Character.toUpperCase(name.charAt(0));
+        if (prefix == 'B' && text.matches("(?is)^[vi]\\s*=.+")) return text;
+        if ((prefix == 'E' || prefix == 'G') && text.matches("(?is)^value\\s*=.+")) {
+            return (prefix == 'E' ? "V=" : "I=") + text.substring(text.indexOf('=') + 1).strip();
+        }
+        return null;
+    }
 
     /** Renames the nodes of each v() probe to their imported labels. A name the netlist does not know stays as written. */
     static String probeLabels(String expression, Map<String, String> nodes) {
