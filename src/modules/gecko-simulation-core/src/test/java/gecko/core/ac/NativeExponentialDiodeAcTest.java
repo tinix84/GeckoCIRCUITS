@@ -169,22 +169,7 @@ class NativeExponentialDiodeAcTest {
                 SYMATTR Value DOTA
                 TEXT 0 120 Left 2 !.model DOTA D(tt=100n Rs=10m N=100m)
                 """);
-        Files.writeString(directory.resolve("diode.asy"), """
-                Version 4
-                SymbolType CELL
-                SYMATTR Value D
-                SYMATTR Prefix D
-                SYMATTR Description Diode
-                PIN 16 0 NONE 0
-                PINATTR PinName +
-                PINATTR SpiceOrder 1
-                PIN 16 64 NONE 0
-                PINATTR PinName -
-                PINATTR SpiceOrder 2
-                """);
-        try (var symbol = getClass().getResourceAsStream("/ltspice-hierarchy/current.asy")) {
-            Files.copy(Objects.requireNonNull(symbol), directory.resolve("current.asy"));
-        }
+        writeSymbols(directory);
         Path output = directory.resolve("clamp.ipes");
         var log = new ByteArrayOutputStream();
         try (var stream = new PrintStream(log)) {
@@ -204,5 +189,123 @@ class NativeExponentialDiodeAcTest {
         var error = assertThrows(IllegalArgumentException.class, () -> new LtspiceImporter(true).convert(
                 directory.resolve("root.asc"), directory, List.of(directory), AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C));
         assertTrue(error.getMessage().contains("unsupported parameters: eg"), error.getMessage());
+    }
+
+    @Test
+    void diodeWithoutAModelCardUsesTheLtspiceDefaultAndAnUndefinedNameStaysAnError(@TempDir Path directory)
+            throws Exception {
+        writeSymbols(directory);
+        // LTspice 26.1.1 netlists a stock diode with the symbol's Value D as `.model D D`. Measured there at 1 mA:
+        // V = 0.655118823 V and an AC conductance of 3.866256120e-2 S (Is=1e-14, N=1, Rs=0, Cjo=0, Tt=0, Gmin=1e-12).
+        for (String value : new String[]{"", "SYMATTR Value D"}) {
+            var log = new ByteArrayOutputStream();
+            int status = importFlatDiode(directory, value, "", log);
+            assertEquals(0, status, log.toString());
+            var plan = new AcExecutionPlan(new CircuitFileParser().parse(directory.resolve("flat.ipes").toString()));
+            assertEquals(0.655118823, plan.diodeOperatingPoints().getFirst().voltageV(), 1e-6);
+            var sweep = plan.execute();
+            var node = sweep.groups().stream().filter(group -> group.members().contains(new AcResult.Member("D1", 1)))
+                    .findFirst().orElseThrow();
+            assertEquals(3.866256120e-2, Complex.ONE.divide(node.voltageV().getFirst()).real(), 3.866256120e-2 * 1e-5);
+        }
+        var log = new ByteArrayOutputStream();
+        assertEquals(1, importFlatDiode(directory, "SYMATTR Value NOSUCHDIODE", "", log));
+        assertTrue(log.toString().contains("Require a local exponential diode model."), log.toString());
+    }
+
+    @Test
+    void libraryResolvesADiodeNameNoSheetDefinesAndALocalCardWins(@TempDir Path directory) throws Exception {
+        writeSymbols(directory);
+        String card = "LIBD D(Is=2n Rs=.5 N=1.8 Cjo=4p M=.4 tt=20n Iave=200m Vpk=75 mfg=Test type=silicon)";
+        Path library = directory.resolve("library.dio");
+        Files.writeString(library, "* Test diode library\n.model " + card + "\n.model LIBK D(Is=200u N=1.7 Ikf=2)\n");
+        String value = "SYMATTR Value LIBD";
+        var log = new ByteArrayOutputStream();
+
+        assertEquals(1, importFlatDiode(directory, value, "", log));
+        assertTrue(log.toString().contains("Require a local exponential diode model."), log.toString());
+
+        log.reset();
+        assertEquals(0, importFlatDiode(directory, value + "\nTEXT 0 200 Left 2 !.model " + card, "", log), log.toString());
+        double local = flatDiodeVoltage(directory);
+        log.reset();
+        assertEquals(0, importFlatDiode(directory, value, library.toString(), log), log.toString());
+        assertEquals(local, flatDiodeVoltage(directory), 1e-12);
+        assertTrue(new CircuitFileParser().parse(directory.resolve("flat.ipes").toString()).getAcProvenance()
+                .dependencySha256().containsKey("diode-model-library"));
+
+        log.reset();
+        assertEquals(0, importFlatDiode(directory, value + "\nTEXT 0 200 Left 2 !.model LIBD D(Is=1e-14)",
+                library.toString(), log), log.toString());
+        assertEquals(0.655118823, flatDiodeVoltage(directory), 1e-6);
+
+        log.reset();
+        assertEquals(1, importFlatDiode(directory, "SYMATTR Value LIBK", library.toString(), log));
+        assertTrue(log.toString().contains("unsupported parameters: ikf"), log.toString());
+
+        Files.writeString(library, ".model " + card + "\n.lib other.lib\n");
+        log.reset();
+        assertEquals(1, importFlatDiode(directory, value, library.toString(), log));
+        assertTrue(log.toString().contains("Require only .model cards in the diode model library."), log.toString());
+        log.reset();
+        try (var stream = new PrintStream(log)) {
+            assertEquals(1, Main.run(new String[]{directory.resolve("flat.asc").toString(), directory.resolve("flat.ipes").toString(),
+                    "--symbols", directory.toString(), "--diode-library", library.toString()}, stream, stream));
+        }
+        assertTrue(log.toString().contains("with the exponential diode option"), log.toString());
+    }
+
+    private static double flatDiodeVoltage(Path directory) throws Exception {
+        return new AcExecutionPlan(new CircuitFileParser().parse(directory.resolve("flat.ipes").toString()))
+                .diodeOperatingPoints().getFirst().voltageV();
+    }
+
+    /** A 1 mA DC source forward biases D1; its AC current is 1 A, so V(a) is the diode impedance. */
+    private static int importFlatDiode(Path directory, String diodeAttributes, String library, ByteArrayOutputStream log)
+            throws Exception {
+        Files.writeString(directory.resolve("flat.asc"), """
+                Version 4
+                SHEET 1 880 680
+                FLAG 0 0 0
+                FLAG 0 80 a
+                FLAG 16 0 a
+                FLAG 16 64 0
+                SYMBOL current 0 0 R0
+                SYMATTR InstName I1
+                SYMATTR Value 1m AC 1
+                SYMBOL diode 0 0 R0
+                SYMATTR InstName D1
+                %s
+                TEXT 0 160 Left 2 !.ac dec 1 1k 10k
+                """.formatted(diodeAttributes));
+        Files.deleteIfExists(directory.resolve("flat.ipes"));
+        var args = new java.util.ArrayList<>(List.of(directory.resolve("flat.asc").toString(),
+                directory.resolve("flat.ipes").toString(), "--symbols", directory.toString(),
+                "--source-root", directory.toString(), "--profile", AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C.profileId()));
+        if (!library.isEmpty()) args.addAll(List.of("--diode-library", library));
+        args.add("--exponential-diodes");
+        try (var stream = new PrintStream(log)) {
+            return Main.run(args.toArray(String[]::new), stream, stream);
+        }
+    }
+
+    private void writeSymbols(Path directory) throws Exception {
+        Files.writeString(directory.resolve("diode.asy"), """
+                Version 4
+                SymbolType CELL
+                SYMATTR Value D
+                SYMATTR Prefix D
+                SYMATTR Description Diode
+                PIN 16 0 NONE 0
+                PINATTR PinName +
+                PINATTR SpiceOrder 1
+                PIN 16 64 NONE 0
+                PINATTR PinName -
+                PINATTR SpiceOrder 2
+                """);
+        try (var symbol = getClass().getResourceAsStream("/ltspice-hierarchy/current.asy")) {
+            Files.copy(Objects.requireNonNull(symbol), directory.resolve("current.asy"),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 }
