@@ -52,6 +52,24 @@ class LeanProtocolComparatorTest(TestCase):
         port = dict(REF, **{'Ix(x1:OUT)': [1j] * 3})
         self.assertIn('Ix(x1:OUT)', score(FREQ, port, FREQ, scaled(1))[2])
 
+    def test_unresolvable_capacitor_current_gets_the_reference_rounding_step(self):
+        # 1 kF between two 1 V nodes: the reference rounds I(C1) and I(V2) to a grid of w * C * ulp(1 V).
+        netlist = 'C1 a b 1k\nV2 b 0 AC 1\nR1 a 0 1\n'
+        step = 2 * 3.141592653589793 * 1e3 * 1e3 * 2.220446049250313e-16
+        reference = {'V(a)': [1 + 0j] * 3, 'V(b)': [1 + 0j] * 3, 'I(C1)': [1e-9 + 0j] * 3,
+                     'I(V2)': [1e-9 + 0j] * 3, 'I(R1)': [1e-9 + 0j] * 3}
+        gecko = lambda error: {trace_key(name): [value + (error * f / 1e3 if name[0] == 'I' else 0)
+                                                  for f, value in zip(FREQ, values)]
+                               for name, values in reference.items()}
+        row, _, failure = score(FREQ, reference, FREQ, gecko(0))
+        self.assertIsNone(failure)
+        row, _, failure = score(FREQ, reference, FREQ, gecko(3 * step * 1j), netlist)
+        self.assertEqual(row['failing_traces'], ['I(R1)'])
+        self.assertEqual(row['reference_unresolved'], {'I(C1)': 3, 'I(V2)': 3})
+        self.assertEqual(score(FREQ, reference, FREQ, gecko(5 * step * 1j), netlist)[0]['failing_traces'],
+                         ['I(C1)', 'I(R1)', 'I(V2)'])
+        self.assertEqual(len(score(FREQ, reference, FREQ, gecko(3 * step * 1j))[0]['failing_traces']), 3)
+
     def test_frequency_grid_must_match(self):
         with self.assertRaisesRegex(Exception, 'frequency grid differs'):
             score(FREQ, REF, [10.0, 100.0, 1000.001], scaled(1))

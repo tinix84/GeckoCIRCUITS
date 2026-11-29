@@ -172,6 +172,7 @@ Use `ac-strict-v1` for an AC case.
 The metric manifest has `analysis` set to `.ac`, the declared `frequencies_hz`, and the required `signals`.
 Each signal has a `name`, a `unit`, and an optional positive reference `floor`.
 The default floors are 1 nV for V and 1 pA for A.
+A signal may declare a `resolution`: one absolute error per frequency that the reference cannot resolve. The limit at a point is then the larger of the 3% limit and that value. `accept.py` declares it only for a root capacitor current and for a root voltage source that shares a node with one, as the rounding step ωC·ulp(V) of the reference's own node voltages times `RESOLUTION_STEPS`.
 
 Use one `frequency` column and two signed columns per signal.
 For example, use `V(out) [V] real` and `V(out) [V] imag`.
