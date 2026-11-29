@@ -156,8 +156,7 @@ class BehaviouralImportTest {
         assertEquals(List.of("E1", "G1", "C1"), plain.getConversionIssues().stream()
                 .filter(issue -> issue.code().equals("MALFORMED_ELEMENT")).map(issue -> issue.component()).toList());
         var model = new SpiceImporter().withBehaviouralSources().convert(netlist, "value.cir");
-        assertEquals(List.of("C1"), model.getConversionIssues().stream().map(issue -> issue.component()).toList());
-        assertTrue(model.getConversionIssues().getFirst().message().contains("charge-defined"));
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
         var e1 = (AcComponent.Behavioural) component(model, "E1").getAcComponent().law();
         var g1 = (AcComponent.Behavioural) component(model, "G1").getAcComponent().law();
         assertFalse(e1.current());
@@ -215,6 +214,49 @@ class BehaviouralImportTest {
         assertEquals(new Complex(2, 0), voltage(result, "out"));
         // G drives its current from + through the source to -, here into cur.
         assertEquals(1, voltage(result, "cur").real(), 1e-12);
+    }
+
+    @Test
+    void chargeDefinedCapacitorsUseDqDxAtTheBiasInAc() {
+        String netlist = """
+                * charge-defined capacitors, measured against LTspice 26.1.1
+                V1 in 0 DC 2 AC 1
+                R1 in a 1k
+                C1 a 0 Q=1u*x*x
+                V2 c 0 DC 3 AC 1
+                R2 c b 1k
+                C2 b 0 Q=If(V(c)>2,1u,1n)*x*V(c) ; no transcapacitance to c
+                .ac dec 1 1k 1k
+                """;
+        var model = new SpiceImporter().withBehaviouralSources().convert(netlist, "charge.cir");
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+        var owned = component(model, "C1").getAcComponent();
+        String a = component(model, "R1").getTerminalYLabels()[0];
+        assertEquals(new AcComponent.Charge("1u*V(" + a + ",0)*V(" + a + ",0)"), owned.law());
+        assertEquals(owned, gecko.core.io.AcMetadataCodec.decodeComponent(gecko.core.io.AcMetadataCodec.encode(owned)));
+        var result = run(model);
+        var s = new Complex(0, 2 * Math.PI * 1e3);
+        String b = component(model, "R2").getTerminalYLabels()[0];
+        // C1 = 2u * 2 V; C2 = 1u * V(c) = 3u, with V(c) held at its bias.
+        assertEquals(0, voltage(result, a).subtract(Complex.ONE.divide(Complex.ONE.add(s.scale(1e3 * 4e-6)))).abs(), 1e-12);
+        assertEquals(0, voltage(result, b).subtract(Complex.ONE.divide(Complex.ONE.add(s.scale(1e3 * 3e-6)))).abs(), 1e-12);
+
+        var tran = new SpiceImporter().withBehaviouralSources()
+                .convert(netlist.replace(".ac dec 1 1k 1k", ".tran 1u 1m"), "charge.cir");
+        assertTrue(tran.getConversionIssues().stream().anyMatch(issue -> issue.component().equals("C1")
+                && issue.message().equals("A charge-defined capacitor (Q=f(x)) requires AC analysis.")));
+        var own = new SpiceImporter().withBehaviouralSources().convert(netlist.replace("Q=1u*x*x", "Q=1u*x+1u*V(a)"), "charge.cir");
+        var preparation = new CircuitPreparation();
+        var rejected = preparation.prepare(preparation.capture(own), PreparationRequest.defaults());
+        assertTrue(rejected.report().toString().contains("The charge of C1 reads its own terminal voltages other than through x."),
+                rejected.report().toString());
+    }
+
+    private static AcResult run(CircuitModel model) {
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.report().toString());
+        return ready.execution().acPlan().execute();
     }
 
     private static Complex voltage(AcResult result, String label) {

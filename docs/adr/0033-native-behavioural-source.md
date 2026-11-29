@@ -36,7 +36,7 @@ Discontinuous expressions use the gradient of the selected branch, as SPICE does
 
 The source has no state, so it adds nothing to the adaptive error estimate. The restrictions of the device iteration apply: backward Euler or trapezoidal integration, no DC start, no UIC, no periodic steady state.
 
-AC linearises the same law at the DC operating point. The bias solve of [ADR-0020](0020-native-linear-ac-analysis.md) includes the law in its Newton iteration; when that fails, it steps the sources as LTspice does, halving a failed step. The AC matrix receives the gradient as real controlled-source coefficients.
+AC linearises the same law at the DC operating point. The bias solve of [ADR-0020](0020-native-linear-ac-analysis.md) includes the law in its Newton iteration; when that fails, it steps the sources as LTspice does, halving a failed step. The AC matrix receives the gradient as real controlled-source coefficients. The same option admits LTspice's charge-defined capacitor `Q=f(x)` for AC only: open in the bias, then the capacitance dQ/dx at the bias, with `x` its own voltage. As measured in LTspice, other probes hold their bias values, so there is no transcapacitance; an expression that reads the capacitor's own terminals other than through `x` is rejected, since LTspice weighs such reads by rules not reproduced.
 
 ## Consequences
 

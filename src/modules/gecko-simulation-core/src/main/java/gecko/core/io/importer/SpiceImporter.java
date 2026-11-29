@@ -245,7 +245,16 @@ public final class SpiceImporter {
                     case 'R', 'L', 'C' -> {
                         String[] args = arguments(fields[3]);
                         if (kind == 'C' && args[0].regionMatches(true, 0, "q=", 0, 2)) {
-                            throw new IllegalArgumentException("A charge-defined capacitor (Q=f(x)) is unsupported.");
+                            if (!behaviouralSources) throw new IllegalArgumentException("A charge-defined capacitor (Q=f(x)) is unsupported.");
+                            if (!ac) throw new IllegalArgumentException("A charge-defined capacitor (Q=f(x)) requires AC analysis.");
+                            args = arguments(fields[3].split(";", 2)[0]);
+                            if (args.length > 1) throw new IllegalArgumentException("Unsupported passive component attributes.");
+                            data.setNumericParameters(new double[11]);
+                            // x is the capacitor's own voltage.
+                            law = new AcComponent.Charge(OWN_VOLTAGE.matcher(args[0].substring(2)).replaceAll(
+                                    java.util.regex.Matcher.quoteReplacement("V(" + fields[1] + "," + fields[2] + ")")));
+                            behavioural.add(data);
+                            break;
                         }
                         double v = SpiceValue.requirePositivePassive(value(args[0], parameters), name);
                         double[] values = new double[type == 1 ? 3 : type == 2 ? 5 : 11];
@@ -415,9 +424,10 @@ public final class SpiceImporter {
         // Probes may name a node that a later line introduces, so they take the imported node labels last.
         for (var data : behavioural) {
             var owned = data.getAcComponent();
-            var law = (AcComponent.Behavioural) owned.law();
-            data.setAcComponent(new AcComponent(owned.instance(), owned.spiceOrders(), owned.aliases(), owned.mirrored(),
-                    new AcComponent.Behavioural(probeLabels(law.expression(), nodes), law.current())));
+            AcComponent.Law law = owned.law() instanceof AcComponent.Behavioural source
+                    ? new AcComponent.Behavioural(probeLabels(source.expression(), nodes), source.current())
+                    : new AcComponent.Charge(probeLabels(((AcComponent.Charge) owned.law()).expression(), nodes));
+            data.setAcComponent(new AcComponent(owned.instance(), owned.spiceOrders(), owned.aliases(), owned.mirrored(), law));
         }
         if (uicDirective != null && lines.stream().filter(line -> keyword(line.text()).equals(".tran")).count() != 1) {
             issue(model, uicDirective, "MULTIPLE_ANALYSES", ".tran", "UIC requires one transient analysis.");
@@ -899,6 +909,7 @@ public final class SpiceImporter {
         return valid && text.substring(end).matches("[\\s,]*");
     }
     private static final Pattern VOLTAGE_PROBE = Pattern.compile("(?i)(?<![A-Za-z0-9_])v\\s*\\(([^()]*)\\)");
+    private static final Pattern OWN_VOLTAGE = Pattern.compile("(?i)(?<![A-Za-z0-9_.$])x(?![A-Za-z0-9_.$(])");
 
     /**
      * The law of a B element ({@code V=f} or {@code I=f}), or of a two-terminal E or G element written
