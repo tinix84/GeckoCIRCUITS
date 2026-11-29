@@ -420,7 +420,17 @@ public final class AcExecutionPlan {
                         : commitDiodeBias(prepared, exponentialDiodes,
                                 solveExponentialBias(prepared, exponentialDiodes, sources, nextCurrent));
             } else {
-                bias = solveExponentialBias(prepared, exponentialDiodes, sources, nextCurrent);
+                try {
+                    bias = solveExponentialBias(prepared, exponentialDiodes, sources, nextCurrent);
+                } catch (IllegalArgumentException direct) {
+                    // Like LTspice, step the sources when direct Newton fails.
+                    try {
+                        bias = solveBipolarBias(prepared, exponentialDiodes, List.of(), sources, nextCurrent);
+                    } catch (IllegalArgumentException stepped) {
+                        direct.addSuppressed(stepped);
+                        throw direct;
+                    }
+                }
                 diodeOperatingPoints = commitDiodeBias(prepared, exponentialDiodes, bias);
             }
         } else {
@@ -627,7 +637,9 @@ public final class AcExecutionPlan {
             return bias -> {
                 var equations = exponentialBiasEquations(branches, diodes, sources, fixed, bias);
                 bipolars.forEach(device -> device.stampBias(equations.matrix, equations.rhs, bias));
-                return new BipolarBias.Equations(equations.matrix, equations.rhs);
+                long outcomes = 1;
+                for (var source : sources) outcomes = outcomes * 31 + source.at(bias).branches();
+                return new BipolarBias.Equations(equations.matrix, equations.rhs, outcomes);
             };
         });
     }
