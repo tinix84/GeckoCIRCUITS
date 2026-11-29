@@ -79,7 +79,8 @@ def import_case(ctx, source, model):
 
     author = ctx['author']
     failure = attempt('--source-root', str(author), '--source-root', str(author / 'Tof'),
-                      '--source-root', str(author / 'Tof' / 'Subcircuits'), '--profile', PROFILE, '--behavioural-sources',
+                      '--source-root', str(author / 'Tof' / 'Subcircuits'), '--profile', PROFILE,
+                      '--diode-library', str(ctx['stock'] / 'cmp' / 'standard.dio'), '--behavioural-sources',
                       '--exponential-diodes')
     if failure is None:
         return []

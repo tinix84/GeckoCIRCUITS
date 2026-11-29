@@ -34,6 +34,12 @@ public final class SpiceImporter {
     private final boolean bipolarAcTransistors;
     private final boolean levelOneMosfets;
     private boolean behaviouralSources;
+    private Map<String, String> diodeLibrary = Map.of();
+
+    /** AC exponential diodes resolve a model name no local card defines from these definitions, keyed by lower-case name. */
+    void withDiodeLibrary(Map<String, String> definitions) {
+        diodeLibrary = Map.copyOf(definitions);
+    }
 
     /** Selects the opt-in behavioural source law for B elements (ADR-0033). Without it B elements stay unsupported. */
     public SpiceImporter withBehaviouralSources() {
@@ -302,6 +308,10 @@ public final class SpiceImporter {
                         data.setNumericParameters(new double[]{1e12, 0, 1e-6, 1e12, 0, 0, 0, 0, 0, 0, 0, 0, 1});
                         String modelName = fields[3].strip();
                         String definition = definitions.get(modelName.toLowerCase(Locale.ROOT));
+                        if (definition == null && ac && exponentialAcDiodes) {
+                            // LTspice netlists the stock default as `.model D D`; other names come from its library.
+                            definition = modelName.equalsIgnoreCase("d") ? "D" : diodeLibrary.get(modelName.toLowerCase(Locale.ROOT));
+                        }
                         if ((ac || transientParsed) && exponentialAcDiodes && !isIdealDiodeModel(".model " + modelName + " " + definition)) {
                             if (origin.tested() && !ac) {
                                 throw new IllegalArgumentException("Use the exponential diode with unselected SPICE import.");
