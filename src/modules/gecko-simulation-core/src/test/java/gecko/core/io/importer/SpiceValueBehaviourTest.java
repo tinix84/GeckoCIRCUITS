@@ -58,6 +58,33 @@ class SpiceValueBehaviourTest {
     }
 
     @Test
+    void limitIsTheMiddleValueWithTheSlopeOfTheSelectedArgument() {
+        // LTspice 26.1.1 .dc probe: limit(x,a,b) needs no ordered bounds.
+        assertEquals(0.7, SpiceValue.evaluate("Limit(0.7,1,0.5)", Map.of()));
+        assertEquals(1, SpiceValue.evaluate("limit(2,1,0.5)", Map.of()));
+        assertEquals(0.5, SpiceValue.evaluate("limit(0.2,1,0.5)", Map.of()));
+        assertEquals(0.7, SpiceValue.evaluate("limit(1,0.7,0.5)", Map.of()));
+        assertEquals(0.5, SpiceValue.evaluate("limit(0.5,1,0.2)", Map.of()));
+        var law = SpiceValue.behaviour("Limit(V(nDP),1-{DCMax},1-V(nDC))", Map.of("dcmax", "0.95"));
+        var free = law.at(new double[]{0.3, 0.4});
+        assertEquals(0.3, free.value());
+        assertArrayEquals(new double[]{1, 0}, free.gradient());
+        var clamped = law.at(new double[]{2, 0.4});
+        assertEquals(0.6, clamped.value(), 1e-15);
+        assertArrayEquals(new double[]{0, -1}, clamped.gradient());
+        assertNotEquals(free.branches(), clamped.branches());
+        assertThrows(IllegalArgumentException.class, () -> SpiceValue.evaluate("limit(1,2)", Map.of()));
+    }
+
+    @Test
+    void zeroOverZeroIsZeroAsInLtspice() {
+        var ratio = SpiceValue.behaviour("V(nDC)/(V(nDC)+V(nDPC))*I(VSense)", Map.of()).at(new double[]{0, 0, 0});
+        assertEquals(0, ratio.value());
+        assertArrayEquals(new double[]{0, 0, 0}, ratio.gradient());
+        assertThrows(IllegalArgumentException.class, () -> SpiceValue.behaviour("1/v(a)", Map.of()).at(new double[]{0}));
+    }
+
+    @Test
     void booleanOperatorsBindBelowComparisonsAndTreatAboveHalfAsTrue() {
         var law = SpiceValue.behaviour("IF( V(UVLO,HB)>2.5 & V(GU)>2.5, V(Vdd,HB), 100m)", Map.of());
         assertEquals(12, law.at(new double[]{3, 3, 12}).value());

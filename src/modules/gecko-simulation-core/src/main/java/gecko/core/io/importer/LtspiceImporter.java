@@ -772,6 +772,9 @@ public final class LtspiceImporter {
         // The stock bv and bi symbols have the pins of the voltage and current symbols.
         if (behaviouralSources && symbol.kind().equalsIgnoreCase("bv")) return SpicePorts.VOLTAGE;
         if (behaviouralSources && symbol.kind().equalsIgnoreCase("bi")) return SpicePorts.CURRENT;
+        // The stock Misc\\Epoly and Misc\\Gpoly with Value={f} netlist as E or G value={f} (ADR-0033).
+        if (behaviouralSources && polySource(symbol.kind(), 'e')) return SpicePorts.VOLTAGE;
+        if (behaviouralSources && polySource(symbol.kind(), 'g')) return SpicePorts.CURRENT;
         if (symbol.kind().equalsIgnoreCase("e2")) return SpicePorts.E;
         if (symbol.kind().equalsIgnoreCase("g2")) return SpicePorts.G;
         var type = SpicePorts.valueOf(symbol.kind().toUpperCase(Locale.ROOT));
@@ -779,8 +782,16 @@ public final class LtspiceImporter {
         return type;
     }
 
-    /** Symbol-local pins in SPICE order. The stock e2 and g2 draw the sense pins of e and g in swapped places. */
+    private static boolean polySource(String kind, char prefix) {
+        return kind.toLowerCase(Locale.ROOT).matches("misc\\\\+" + prefix + "poly");
+    }
+
+    /**
+     * Symbol-local pins in SPICE order. The stock e2 and g2 draw the sense pins of e and g in swapped places;
+     * Misc\\Gpoly has the output pins of g.
+     */
     private static List<SpicePorts.Point> sourcePins(SpicePorts type, String kind) {
+        if (polySource(kind, 'g')) return sourcePins(SpicePorts.G, "g").subList(0, 2);
         var pins = new ArrayList<>(type.ports().stream().map(SpicePorts.PortSpec::sourceLocalPoint).toList());
         if (kind.equalsIgnoreCase("e2") || kind.equalsIgnoreCase("g2")) Collections.swap(pins, 2, 3);
         return pins;
@@ -961,8 +972,11 @@ public final class LtspiceImporter {
                     byte[] raw = Files.readAllBytes(asy);
                     recordDependency(asy, symbol.kind() + ".asy", raw);
                     var orientation = Orientation.valueOf(symbol.rotation().toUpperCase(Locale.ROOT));
-                    var pins = readPins(decode(raw), asy).stream().map(pin -> new Pin(pin.name(), pin.order(),
+                    var defaults = new HashMap<String, String>();
+                    var pins = readPins(decode(raw), asy, defaults).stream().map(pin -> new Pin(pin.name(), pin.order(),
                             orientation.place(symbol.origin(), pin.position()))).toList();
+                    // An attribute the placement leaves unset netlists from the block symbol.
+                    defaults.forEach(symbol.attributes()::putIfAbsent);
                     calls.add(new Call(symbol, asc, pins));
                 } catch (IOException | IllegalArgumentException | ArithmeticException error) {
                     issue(issues, "INVALID_HIERARCHY_CALL", symbol.name(), error.getMessage(), sourceName, symbol.line());
@@ -1140,7 +1154,8 @@ public final class LtspiceImporter {
         }
     }
 
-    private static List<Pin> readPins(String source, Path path) {
+    /** Reads the formal pins, and puts the block's default Value, Value2, SpiceLine and SpiceLine2 into defaults. */
+    private static List<Pin> readPins(String source, Path path, Map<String, String> defaults) {
         var pins = new ArrayList<Pin>();
         Point point = null;
         String name = null;
@@ -1150,8 +1165,13 @@ public final class LtspiceImporter {
         try {
             for (String line : source.split("\\R")) {
                 lineNo++;
-                checkSymbolAttribute(line, path, lineNo, "X", false);
                 String[] fields = line.strip().split("\\s+", 3);
+                if (fields[0].equalsIgnoreCase("SYMATTR") && fields.length == 3 && List.of("value", "value2",
+                        "spiceline", "spiceline2").contains(fields[1].toLowerCase(Locale.ROOT))) {
+                    defaults.put(fields[1].toLowerCase(Locale.ROOT), fields[2]);
+                    continue;
+                }
+                checkSymbolAttribute(line, path, lineNo, "X", false);
                 if (fields[0].equalsIgnoreCase("SymbolType") && fields.length == 2) {
                     block = fields[1].equalsIgnoreCase("BLOCK");
                 } else if (fields[0].equalsIgnoreCase("PIN")) {

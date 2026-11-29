@@ -594,6 +594,24 @@ class NativeAcHierarchyTest {
                 && issue.message().contains("leaf.asy") && issue.sourceLocation().contains("X1")));
     }
 
+    @Test void bindsTheBlockSymbolAttributeThatThePlacementLeavesUnset() throws Exception {
+        change("wrapper.asy", text -> text + "SYMATTR SpiceLine caller=5k\n");
+        change("root.asc", source -> source.replaceAll("SYMATTR SpiceLine caller=4k\\R", ""));
+        var model = fixture();
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+        var index = new HierarchyIndex(model);
+        var scopes = index.parameterScopes(model.rootParameterMap());
+        var series = new HashMap<List<String>, String>();
+        for (var component : model.getCircuitComponents()) {
+            if (!component.getName().equals("Rseries")) continue;
+            long sheet = HierarchyIndex.parent(component.getSavedBlock());
+            series.put(index.path(sheet), scopes.get(sheet).get("series"));
+        }
+        // X1 keeps its own SpiceLine; X2 netlists the symbol's.
+        assertEquals(1000, Double.parseDouble(series.get(List.of("X1", "Xleaf"))));
+        assertEquals(5000, Double.parseDouble(series.get(List.of("X2", "Xleaf"))));
+    }
+
     @Test void recordsDistinctCallerRelativeDependenciesWithTheSameLiteralSpelling() throws Exception {
         for (String name : List.of("res.asy", "cap.asy", "voltage.asy")) {
             Files.writeString(sources.resolve(name), fixtureText(name));

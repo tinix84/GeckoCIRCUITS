@@ -13,7 +13,8 @@ final class BipolarBias {
     private static final int MAX_ITERATIONS = 160;
     private static final double RESIDUAL_LIMIT = 1e-10;
 
-    record Equations(Complex[][] matrix, Complex[] rhs) {
+    /** The equations linearised at a bias, and a code of the comparison outcomes of its behavioural sources. */
+    record Equations(Complex[][] matrix, Complex[] rhs, long branches) {
         double[] residual(Complex[] bias, double[] weights) {
             double[] result = new double[bias.length];
             for (int row = 0; row < bias.length; row++) {
@@ -24,6 +25,16 @@ final class BipolarBias {
                 result[row] = voltageOrCurrent * weights[row];
             }
             return result;
+        }
+
+        /** True when each row's residual is within the rounding of its own terms, as in ADR-0033. */
+        boolean withinRounding(Complex[] bias, double[] residual, double[] weights) {
+            for (int row = 0; row < bias.length; row++) {
+                double terms = rhs[row].abs();
+                for (int column = 0; column < bias.length; column++) terms += matrix[row][column].abs() * bias[column].abs();
+                if (Math.abs(residual[row]) > 8 * Math.ulp(terms) * weights[row]) return false;
+            }
+            return true;
         }
 
         double[][] jacobian(double[] weights) {
@@ -44,35 +55,56 @@ final class BipolarBias {
     static Complex[] solve(int size, double[] weights, DoubleFunction<Function<Complex[], Equations>> equations) {
         var bias = new Complex[size];
         Arrays.fill(bias, Complex.ZERO);
-        for (int stage = 0; stage <= SOURCE_STEPS; stage++) {
-            double fraction = stage / (double) SOURCE_STEPS;
-            var evaluate = equations.apply(fraction);
-            var trial = trial(evaluate, weights, bias);
-            for (int iteration = 0; trial.error > RESIDUAL_LIMIT && iteration < MAX_ITERATIONS; iteration++) {
-                if (Thread.currentThread().isInterrupted()) throw new CancellationException("The AC bias solve was stopped.");
-                var jacobian = trial.equations.jacobian(weights);
-                var direction = linearSolve(jacobian, trial.residual);
-                var next = improve(evaluate, weights, trial, direction);
-                if (next == null) next = regularizedStep(evaluate, weights, trial, jacobian);
-                if (next == null) break;
-                trial = next;
+        bias = settle(size, weights, equations.apply(0), bias, false, 0);
+        // The fraction counts ticks, so that the nominal stages stay exactly stage / SOURCE_STEPS.
+        long unit = 1L << 20, end = SOURCE_STEPS * unit, done = 0, stride = unit;
+        for (int attempt = 0; done < end; attempt++) {
+            long next = Math.min(end, done + stride);
+            double fraction = next / (double) end;
+            try {
+                bias = settle(size, weights, equations.apply(fraction), bias, next == end, fraction);
+                done = next;
+                stride = Math.min(unit, stride * 2);
+            } catch (IllegalArgumentException failed) {
+                // Like SPICE, retry a failed source step in smaller steps.
+                // ponytail: a fixed attempt cap; a path that needs more stages reports nonconvergence.
+                if (stride == 1 || attempt >= 20 * SOURCE_STEPS) throw failed;
+                stride /= 2;
             }
-            if (!(trial.error <= RESIDUAL_LIMIT)) {
-                throw new IllegalArgumentException("The bipolar DC bias did not converge at source fraction "
-                        + fraction + " (weighted residual " + trial.error + ").");
-            }
-            double[] correction = linearSolve(trial.equations.jacobian(weights), trial.residual);
-            if (correction == null) throw new IllegalArgumentException("The bipolar DC bias has a singular Jacobian.");
-            if (stage == SOURCE_STEPS) {
-                for (int i = 0; i < size; i++) {
-                    if (Math.abs(correction[i]) > 1e-9 * (1 + trial.bias[i].abs())) {
-                        throw new IllegalArgumentException("The bipolar DC bias voltage correction is too large.");
-                    }
-                }
-            }
-            bias = trial.bias;
         }
         return bias;
+    }
+
+    private static Complex[] settle(int size, double[] weights, Function<Complex[], Equations> evaluate, Complex[] start,
+            boolean last, double fraction) {
+        var trial = trial(evaluate, weights, start);
+        for (int iteration = 0; !converged(trial, weights) && iteration < MAX_ITERATIONS; iteration++) {
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException("The AC bias solve was stopped.");
+            var jacobian = trial.equations.jacobian(weights);
+            var direction = linearSolve(jacobian, trial.residual);
+            var next = improve(evaluate, weights, trial, direction);
+            if (next == null) next = regularizedStep(evaluate, weights, trial, jacobian);
+            if (next == null) break;
+            trial = next;
+        }
+        if (!converged(trial, weights)) {
+            throw new IllegalArgumentException("The bipolar DC bias did not converge at source fraction "
+                    + fraction + " (weighted residual " + trial.error + ").");
+        }
+        double[] correction = linearSolve(trial.equations.jacobian(weights), trial.residual);
+        if (correction == null) throw new IllegalArgumentException("The bipolar DC bias has a singular Jacobian.");
+        if (last) {
+            for (int i = 0; i < size; i++) {
+                if (Math.abs(correction[i]) > 1e-9 * (1 + trial.bias[i].abs())) {
+                    throw new IllegalArgumentException("The bipolar DC bias voltage correction is too large.");
+                }
+            }
+        }
+        return trial.bias;
+    }
+
+    private static boolean converged(Trial trial, double[] weights) {
+        return trial.error <= RESIDUAL_LIMIT || trial.equations.withinRounding(trial.bias, trial.residual, weights);
     }
 
     private static Trial trial(Function<Complex[], Equations> evaluate, double[] weights, Complex[] bias) {
@@ -81,6 +113,17 @@ final class BipolarBias {
         double error = 0;
         for (double value : residual) error = Math.hypot(error, value);
         return new Trial(bias, equations, residual, error);
+    }
+
+    private static Trial step(Function<Complex[], Equations> evaluate, double[] weights, Trial from, double[] direction) {
+        if (direction == null) return null;
+        var bias = new Complex[weights.length];
+        for (int row = 0; row < bias.length; row++) bias[row] = new Complex(from.bias[row].real() + direction[row], 0);
+        try {
+            return trial(evaluate, weights, bias);
+        } catch (IllegalArgumentException outOfRange) {
+            return null;
+        }
     }
 
     private static Trial improve(Function<Complex[], Equations> evaluate, double[] weights, Trial previous,
@@ -98,7 +141,15 @@ final class BipolarBias {
             } catch (IllegalArgumentException outOfRange) {
                 continue;
             }
-            if (next.error < previous.error * (1 - 1e-7)) return next;
+            // A full step that changes a comparison result is a jump, not a descent direction (ADR-0033).
+            if (next.error < previous.error * (1 - 1e-7)
+                    || half == 0 && next.equations.branches != previous.equations.branches) return next;
+            if (half == 0) {
+                // A full step also fails to descend when an unknown that nothing else reads lags its own curved
+                // row, such as an unclamped duty behind a limit. One more Newton step from there settles that row.
+                var settled = step(evaluate, weights, next, linearSolve(next.equations.jacobian(weights), next.residual));
+                if (settled != null && settled.error < previous.error * (1 - 1e-7)) return settled;
+            }
         }
         return null;
     }

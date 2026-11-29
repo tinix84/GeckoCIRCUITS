@@ -153,11 +153,11 @@ public final class SpiceValue {
         }
     }
 
-    /** A function of several arguments. {@code if} evaluates only its selected branch. */
+    /** A function of several arguments. {@code if} evaluates only its selected branch; {@code limit} is the middle of three. */
     private record Call(String name, List<Node> arguments) implements Node {
         Call {
-            if (!name.equals("if") && !name.equals("atan2")) throw unsupported(name);
-            int expected = name.equals("if") ? 3 : 2;
+            if (!name.equals("if") && !name.equals("atan2") && !name.equals("limit")) throw unsupported(name);
+            int expected = name.equals("atan2") ? 2 : 3;
             if (arguments.size() != expected) throw new IllegalArgumentException("Use " + expected + " arguments in " + name + ".");
             arguments = List.copyOf(arguments);
         }
@@ -168,6 +168,11 @@ public final class SpiceValue {
                 Complex condition = arguments.get(0).evaluate(scope, s, depth + 1);
                 if (condition.imaginary() != 0) throw new IllegalArgumentException("Compare only real values.");
                 return arguments.get(condition.real() > 0.5 ? 1 : 2).evaluate(scope, s, depth + 1);
+            }
+            if (name.equals("limit")) {
+                var values = arguments.stream().map(argument -> argument.evaluate(scope, s, depth + 1)).toList();
+                if (values.stream().anyMatch(value -> value.imaginary() != 0)) throw new IllegalArgumentException("Use limit with real values.");
+                return values.get(middle(values.get(0).real(), values.get(1).real(), values.get(2).real()));
             }
             Complex y = arguments.get(0).evaluate(scope, s, depth + 1), x = arguments.get(1).evaluate(scope, s, depth + 1);
             if (y.imaginary() != 0 || x.imaginary() != 0) throw new IllegalArgumentException("Use atan2 with real values.");
@@ -180,6 +185,13 @@ public final class SpiceValue {
                 boolean selected = inputs.branch(arguments.get(0).dual(scope, inputs, depth + 1).value() > 0.5);
                 return arguments.get(selected ? 1 : 2).dual(scope, inputs, depth + 1);
             }
+            if (name.equals("limit")) {
+                var values = arguments.stream().map(argument -> argument.dual(scope, inputs, depth + 1)).toList();
+                int selected = middle(values.get(0).value(), values.get(1).value(), values.get(2).value());
+                inputs.branch(selected == 0);
+                inputs.branch(selected == 1);
+                return values.get(selected);
+            }
             Dual y = arguments.get(0).dual(scope, inputs, depth + 1), x = arguments.get(1).dual(scope, inputs, depth + 1);
             double squared = x.value() * x.value() + y.value() * y.value();
             double[] gradient = new double[inputs.size()];
@@ -188,6 +200,12 @@ public final class SpiceValue {
             }
             return inputs.checked(Math.atan2(y.value(), x.value()), gradient, name);
         }
+    }
+
+    /** The index of the middle value; LTspice's limit(x, a, b) needs no ordered bounds. */
+    private static int middle(double a, double b, double c) {
+        if (a >= Math.min(b, c) && a <= Math.max(b, c)) return 0;
+        return b >= Math.min(a, c) && b <= Math.max(a, c) ? 1 : 2;
     }
 
     /** A node voltage, a node-pair voltage or a voltage-source branch current of a behavioural law. */
@@ -267,6 +285,8 @@ public final class SpiceValue {
     private static Dual combine(char operator, Dual a, Dual b, Inputs inputs) {
         if (LOGICAL.indexOf(operator) >= 0) return inputs.constant(truth(inputs.branch(compare(operator, a.value(), b.value()))));
         double x = a.value(), y = b.value();
+        // LTspice evaluates 0/0 as 0, for example at a zero Newton start; its slope there is taken as 0.
+        if (operator == '/' && x == 0 && y == 0) return inputs.constant(0);
         double value = calculate(operator, new Complex(x, 0), new Complex(y, 0), null).real();
         double[] gradient = new double[inputs.size()];
         for (int i = 0; i < gradient.length; i++) {

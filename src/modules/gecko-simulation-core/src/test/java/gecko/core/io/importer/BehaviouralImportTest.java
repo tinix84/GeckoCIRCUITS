@@ -140,6 +140,83 @@ class BehaviouralImportTest {
         assertEquals(-1, voltage(result, "cur").real(), 1e-12);
     }
 
+    @Test
+    void valueFormsOfEAndGAreBehaviouralOnlyWithTheOption() {
+        String netlist = """
+                * E and G value forms
+                V1 in 0 AC 1
+                E1 out 0 value={2*V(in)} ; comment
+                R1 out 0 1k
+                G1 0 cur value={V(in)*1m}
+                R2 cur 0 1k
+                C1 cur 0 Q=x*1p
+                .ac dec 1 1k 1k
+                """;
+        var plain = new SpiceImporter().convert(netlist, "value.cir");
+        assertEquals(List.of("E1", "G1", "C1"), plain.getConversionIssues().stream()
+                .filter(issue -> issue.code().equals("MALFORMED_ELEMENT")).map(issue -> issue.component()).toList());
+        var model = new SpiceImporter().withBehaviouralSources().convert(netlist, "value.cir");
+        assertEquals(List.of("C1"), model.getConversionIssues().stream().map(issue -> issue.component()).toList());
+        assertTrue(model.getConversionIssues().getFirst().message().contains("charge-defined"));
+        var e1 = (AcComponent.Behavioural) component(model, "E1").getAcComponent().law();
+        var g1 = (AcComponent.Behavioural) component(model, "G1").getAcComponent().law();
+        assertFalse(e1.current());
+        assertTrue(g1.current());
+        assertTrue(e1.expression().startsWith("{2*V(") && !e1.expression().contains(";"), e1.expression());
+    }
+
+    @Test
+    void stockEpolyAndGpolySolveTheirValueLawsInAc() throws Exception {
+        for (String name : List.of("voltage", "current", "res")) {
+            try (var resource = getClass().getResourceAsStream("/ltspice-hierarchy/" + name + ".asy")) {
+                Files.copy(java.util.Objects.requireNonNull(resource), directory.resolve(name + ".asy"));
+            }
+        }
+        // Misc\\Epoly has the pins of voltage; Misc\\Gpoly has + at (0,96) and - at (0,16), like g.
+        var input = Files.writeString(directory.resolve("poly.asc"), """
+                Version 4
+                SHEET 1 880 680
+                FLAG 0 16 in
+                FLAG 0 96 0
+                FLAG 160 16 out
+                FLAG 160 96 0
+                FLAG 256 16 out
+                FLAG 256 96 0
+                FLAG 400 16 cur
+                FLAG 400 96 0
+                FLAG 512 16 cur
+                FLAG 512 96 0
+                SYMBOL voltage 0 0 R0
+                SYMATTR InstName V1
+                SYMATTR Value AC 1
+                SYMBOL Misc\\\\Epoly 160 0 R0
+                SYMATTR InstName EC
+                SYMATTR Value Value={Limit(2*V(in),-1,1.5)} ; EC
+                SYMBOL res 240 0 R0
+                SYMATTR InstName R1
+                SYMATTR Value 1k
+                SYMBOL Misc\\\\Gpoly 400 0 R0
+                SYMATTR InstName GA
+                SYMATTR Value Value={V(in)*1m}
+                SYMBOL res 496 0 R0
+                SYMATTR InstName R2
+                SYMATTR Value 1k
+                TEXT 0 200 Left 2 !.ac dec 1 1k 1k
+                """);
+        var plain = new LtspiceImporter().convert(input, directory);
+        assertFalse(plain.getConversionIssues().isEmpty());
+        var model = new LtspiceImporter().withBehaviouralSources().convert(input, directory);
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.report().toString());
+        var result = ready.execution().acPlan().execute();
+        // The input has no DC bias, so the limit selects 2*V(in).
+        assertEquals(new Complex(2, 0), voltage(result, "out"));
+        // G drives its current from + through the source to -, here into cur.
+        assertEquals(1, voltage(result, "cur").real(), 1e-12);
+    }
+
     private static Complex voltage(AcResult result, String label) {
         return result.groups().stream().filter(group -> group.aliases().stream().anyMatch(label::equalsIgnoreCase))
                 .findFirst().orElseThrow(() -> new AssertionError("no node " + label)).voltageV().getFirst();
