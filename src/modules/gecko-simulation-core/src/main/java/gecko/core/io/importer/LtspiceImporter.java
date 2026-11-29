@@ -43,7 +43,24 @@ public final class LtspiceImporter {
     private final SpiceImporter spiceImporter;
     private final List<Line> modelCards;
     private final String modelCardDigest;
+    private String diodeLibraryDigest;
     private boolean behaviouralSources;
+
+    /** Resolves AC diode model names that no sheet defines from a user-supplied .model file, such as LTspice's standard.dio. */
+    public LtspiceImporter withDiodeLibrary(Path library) throws IOException {
+        byte[] bytes = Files.readAllBytes(library);
+        var definitions = new HashMap<String, String>();
+        for (Line line : SpiceImporter.lines(decode(bytes))) {
+            String[] fields = line.text().split("\\s+", 3);
+            if (fields.length != 3 || !fields[0].equalsIgnoreCase(".model")) {
+                throw new IllegalArgumentException("Require only .model cards in the diode model library.");
+            }
+            definitions.putIfAbsent(fields[1].toLowerCase(Locale.ROOT), fields[2]);
+        }
+        diodeLibraryDigest = ArtifactDigest.sha256(bytes);
+        spiceImporter.withDiodeLibrary(definitions);
+        return this;
+    }
 
     /** Selects the opt-in behavioural source law for the stock bv and bi symbols (ADR-0033). */
     public LtspiceImporter withBehaviouralSources() {
@@ -219,6 +236,7 @@ public final class LtspiceImporter {
         byte[] source = Files.readAllBytes(path);
         var dependencies = new LinkedHashMap<String, String>();
         if (modelCardDigest != null) dependencies.put("semiconductor-model-cards", modelCardDigest);
+        if (diodeLibraryDigest != null) dependencies.put("diode-model-library", diodeLibraryDigest);
         String text = decode(source);
         var state = new HierarchyImport(sourceRoots, dependencies, origin);
         SheetImport rootSheet = sourceRoots.isEmpty()
@@ -747,7 +765,9 @@ public final class LtspiceImporter {
     }
 
     private static String value(Symbol symbol) {
-        return String.join(" ", List.of(symbol.attributes.getOrDefault("value", ""),
+        // A stock diode without a Value keeps its symbol's default, D.
+        String value = symbol.attributes.getOrDefault("value", symbol.kind().equalsIgnoreCase("diode") ? "D" : "");
+        return String.join(" ", List.of(value,
                 symbol.attributes.getOrDefault("value2", ""), symbol.attributes.getOrDefault("spiceline", ""),
                 symbol.attributes.getOrDefault("spiceline2", ""))).strip().replace('μ', 'µ');
     }
