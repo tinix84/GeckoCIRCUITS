@@ -29,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -247,6 +248,9 @@ public final class LtspiceImporter {
                 SpicePorts.VOLTAGE, "voltage.asy", SpicePorts.E, "e.asy",
                 SpicePorts.IND, "ind.asy", SpicePorts.CURRENT, "current.asy", SpicePorts.G, "g.asy",
                 SpicePorts.DIODE, "diode.asy");
+        // A controlled source comes from e or e2 (g or g2); check the stock symbols actually placed.
+        var placedKinds = new HashSet<>(state.placedKinds);
+        rootSheet.primitives().forEach(placed -> placedKinds.add(placed.symbol().kind().toLowerCase(Locale.ROOT)));
         var checkedStock = new HashSet<String>();
         for (var component : model.getCircuitComponents()) {
             var descriptor = SpicePorts.find("LK", component.getType());
@@ -265,14 +269,21 @@ public final class LtspiceImporter {
                         component.getName(), "Stock symbol verification is unsupported for this component.",
                         component.getSourceLocation() == null ? path.toString() : component.getSourceLocation(), true));
             }
-            if (name == null || descriptor == SpicePorts.DIODE && !acDiode || !checkedStock.add(name)) continue;
-            Path symbolPath = symbols.resolve(name);
-            byte[] symbol = Files.readAllBytes(symbolPath);
-            checkSymbol(decode(symbol), descriptor, symbolPath, prefix);
-            String digest = ArtifactDigest.sha256(symbol);
-            String previous = dependencies.putIfAbsent(name, digest);
-            if (previous != null && !previous.equals(digest)) {
-                throw new IllegalArgumentException("Conflicting stock symbol source " + name);
+            if (name == null || descriptor == SpicePorts.DIODE && !acDiode) continue;
+            String kind = name.substring(0, name.length() - 4);
+            var stockNames = descriptor == SpicePorts.E || descriptor == SpicePorts.G
+                    ? java.util.stream.Stream.of(kind, kind + "2").filter(placedKinds::contains).toList() : List.of(kind);
+            for (String stockKind : stockNames) {
+                String stockName = stockKind + ".asy";
+                if (!checkedStock.add(stockName)) continue;
+                Path symbolPath = symbols.resolve(stockName);
+                byte[] symbol = Files.readAllBytes(symbolPath);
+                checkSymbol(decode(symbol), sourcePins(descriptor, stockKind), descriptor.name(), symbolPath, prefix);
+                String digest = ArtifactDigest.sha256(symbol);
+                String previous = dependencies.putIfAbsent(stockName, digest);
+                if (previous != null && !previous.equals(digest)) {
+                    throw new IllegalArgumentException("Conflicting stock symbol source " + stockName);
+                }
             }
         }
         String sourceDigest = ArtifactDigest.sha256(source);
@@ -304,13 +315,15 @@ public final class LtspiceImporter {
             var symbol = placed.symbol();
             var component = byName.get(symbol.name());
             var pins = new ArrayList<LtspiceImportReceipt.Pin>();
+            var local = sourcePins(placed.type(), symbol.kind());
             for (var port : placed.type().ports()) {
                 Point transformed = placed.pins().get(port.order() - 1);
                 Point gridPoint = root.grid().position(transformed);
                 var offset = port.nativeOffset(component.getOrientation(), placed.mirrored());
                 var position = component.getPosition();
+                var symbolPoint = local.get(port.order() - 1);
                 pins.add(new LtspiceImportReceipt.Pin(port.order(),
-                        new LtspiceImportReceipt.Point(port.sourceLocalPoint().x(), port.sourceLocalPoint().y()),
+                        new LtspiceImportReceipt.Point(symbolPoint.x(), symbolPoint.y()),
                         receiptPoint(transformed), receiptPoint(gridPoint),
                         new LtspiceImportReceipt.Point(position[0] + offset.x(), position[1] + offset.y()),
                         port.side().name(), port.port()));
@@ -330,7 +343,7 @@ public final class LtspiceImporter {
         return new LtspiceImportReceipt.Point(point.x(), point.y());
     }
 
-    private static void checkSymbol(String text, SpicePorts descriptor, Path path, String prefix) {
+    private static void checkSymbol(String text, List<SpicePorts.Point> pins, String type, Path path, String prefix) {
         var order = new HashMap<Integer, SpicePorts.Point>();
         SpicePorts.Point pin = null;
         int lineNumber = 0;
@@ -348,9 +361,9 @@ public final class LtspiceImporter {
                 pin = null;
             }
         }
-        if (order.size() != descriptor.ports().size() || descriptor.ports().stream()
-                .anyMatch(port -> !port.sourceLocalPoint().equals(order.get(port.order())))) {
-            throw new IllegalArgumentException("The stock symbol pins differ from " + descriptor.name() + ".");
+        if (order.size() != pins.size() || java.util.stream.IntStream.range(0, pins.size())
+                .anyMatch(i -> !pins.get(i).equals(order.get(i + 1)))) {
+            throw new IllegalArgumentException("The stock symbol pins differ from " + type + ".");
         }
     }
 
@@ -727,7 +740,7 @@ public final class LtspiceImporter {
                     throw new IllegalArgumentException("Require an instance name without spaces or special characters.");
                 }
                 Orientation orientation = Orientation.valueOf(symbol.rotation.toUpperCase(Locale.ROOT));
-                List<Point> pins = type.ports().stream().map(SpicePorts.PortSpec::sourceLocalPoint)
+                List<Point> pins = sourcePins(type, symbol.kind).stream()
                         .map(pin -> orientation.place(symbol.origin, new Point(pin.x(), pin.y()))).toList();
                 if (!names.add(name.toLowerCase(Locale.ROOT))) throw new IllegalArgumentException("Require a unique instance name.");
                 String prefix = type == SpicePorts.BJT ? (symbol.kind.equalsIgnoreCase("pnp") ? "QP" : "QN")
@@ -759,9 +772,18 @@ public final class LtspiceImporter {
         // The stock bv and bi symbols have the pins of the voltage and current symbols.
         if (behaviouralSources && symbol.kind().equalsIgnoreCase("bv")) return SpicePorts.VOLTAGE;
         if (behaviouralSources && symbol.kind().equalsIgnoreCase("bi")) return SpicePorts.CURRENT;
+        if (symbol.kind().equalsIgnoreCase("e2")) return SpicePorts.E;
+        if (symbol.kind().equalsIgnoreCase("g2")) return SpicePorts.G;
         var type = SpicePorts.valueOf(symbol.kind().toUpperCase(Locale.ROOT));
         if (type == SpicePorts.BJT) throw new IllegalArgumentException("Select a stock NPN or PNP symbol.");
         return type;
+    }
+
+    /** Symbol-local pins in SPICE order. The stock e2 and g2 draw the sense pins of e and g in swapped places. */
+    private static List<SpicePorts.Point> sourcePins(SpicePorts type, String kind) {
+        var pins = new ArrayList<>(type.ports().stream().map(SpicePorts.PortSpec::sourceLocalPoint).toList());
+        if (kind.equalsIgnoreCase("e2") || kind.equalsIgnoreCase("g2")) Collections.swap(pins, 2, 3);
+        return pins;
     }
 
     private static String value(Symbol symbol) {
@@ -888,6 +910,7 @@ public final class LtspiceImporter {
         private final Map<Path, String> dependencyKeys = new HashMap<>();
         private final Map<String, CircuitHierarchy.Definition> definitions = new LinkedHashMap<>();
         private final Set<Path> active = new HashSet<>();
+        private final Set<String> placedKinds = new HashSet<>();
         private long nextIdentifier = 1_000_000;
 
         HierarchyImport(List<Path> sourceRoots, Map<String, String> dependencies, AcInputOrigin origin) {
@@ -1004,6 +1027,7 @@ public final class LtspiceImporter {
                 });
                 var child = convertSheet(decode(childSource), context, call.schematic(), this, childContext, origin);
                 child.model().getConversionIssues().forEach(document::addConversionIssue);
+                child.primitives().forEach(placed -> placedKinds.add(placed.symbol().kind().toLowerCase(Locale.ROOT)));
                 if (!child.model().getControlComponents().isEmpty() || !child.model().getResources().isEmpty()) {
                     document.addConversionIssue(new ImportIssue("UNSUPPORTED_HIERARCHY_CONTROL", "LTSPICE",
                             occurrence.instance(), "Child CONTROL components or resources are unsupported.", context, true));
