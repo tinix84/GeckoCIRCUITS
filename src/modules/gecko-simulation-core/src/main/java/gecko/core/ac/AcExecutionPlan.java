@@ -174,6 +174,31 @@ public final class AcExecutionPlan {
             if (source.currentRow >= 0) rhs[source.currentRow] = rhs[source.currentRow].add(new Complex(constant, 0));
             else stampCurrent(rhs, source.positive, source.negative, new Complex(constant, 0));
         }
+
+        /**
+         * The small-signal capacitance dQ/dx of a charge law at the bias, where x is the probe of the capacitor's own
+         * voltage. As measured in LTspice, other probes hold their bias values: no transcapacitance.
+         */
+        double capacitance(Branch capacitor, Complex[] bias) {
+            double[] gradient = at(bias).gradient();
+            double capacitance = 0;
+            boolean own = false;
+            for (int k = 0; k < gradient.length; k++) {
+                boolean x = plus[k] == capacitor.positive && minus[k] == capacitor.negative;
+                // LTspice weighs other reads of the terminal voltages by rules this law does not reproduce.
+                if (own && x || !x && (terminal(plus[k], capacitor) || terminal(minus[k], capacitor))) {
+                    throw new IllegalArgumentException("The charge of " + capacitor.instance
+                            + " reads its own terminal voltages other than through x.");
+                }
+                if (x) capacitance += gradient[k];
+                own |= x;
+            }
+            return capacitance;
+        }
+
+        private static boolean terminal(int row, Branch capacitor) {
+            return row >= 0 && (row == capacitor.positive || row == capacitor.negative);
+        }
     }
 
     private static void stampSlopes(Complex[][] matrix, Branch source, int[] plus, int[] minus, double[] slopes) {
@@ -253,6 +278,7 @@ public final class AcExecutionPlan {
         var inductors = new HashSet<Integer>();
         var bipolars = new ArrayList<BipolarDevice>();
         var pendingSources = new ArrayList<PendingSource>();
+        var pendingCharges = new ArrayList<PendingSource>();
         boolean frequencyDependentGain = false;
         int nextCurrent = voltageRows;
         for (var component : model.getCircuitComponents()) {
@@ -367,6 +393,12 @@ public final class AcExecutionPlan {
                     prepared.add(new Branch(instance, ports[0], ports[1], -1, -1, law.current() ? -1 : nextCurrent++,
                             null, 0, null, Complex.ZERO, 0));
                 }
+                case AcComponent.Charge law -> {
+                    if (type != SpicePorts.CAP) throw wrongLaw(owned);
+                    pendingCharges.add(new PendingSource(prepared.size(), law.compile(parameters), sheet, path));
+                    // Open at DC. After the bias solve the branch takes the admittance of its capacitance.
+                    prepared.add(new Branch(instance, ports[0], ports[1], -1, -1, -1, null, 0, null, Complex.ZERO, 0));
+                }
                 case AcComponent.Bipolar law -> {
                     if (type != SpicePorts.BJT || model.getAcProvenance() != null
                             && model.getAcProvenance().origin().tested()) throw wrongLaw(owned);
@@ -401,20 +433,22 @@ public final class AcExecutionPlan {
         if (prepared.isEmpty() && bipolars.isEmpty()) throw new IllegalArgumentException("Add an AC circuit component.");
         var sources = new ArrayList<BehaviouralDevice>();
         for (var pending : pendingSources) sources.add(pending.resolve(prepared, topology, groupNodes));
-        if ((!diodes.isEmpty() || !exponentialDiodes.isEmpty() || !bipolars.isEmpty() || !sources.isEmpty())
+        var charges = new ArrayList<BehaviouralDevice>();
+        for (var pending : pendingCharges) charges.add(pending.resolve(prepared, topology, groupNodes));
+        if ((!diodes.isEmpty() || !exponentialDiodes.isEmpty() || !bipolars.isEmpty() || !sources.isEmpty() || !charges.isEmpty())
                 && (!inductors.isEmpty() || frequencyDependentGain)) {
             throw new IllegalArgumentException("Nonlinear DC bias requires static gains and nonzero inductor series resistance.");
         }
         if (!exponentialDiodes.isEmpty() && !diodes.isEmpty()) {
             throw new IllegalArgumentException("Use one diode law in an AC bias solve.");
         }
-        if (!sources.isEmpty() && !diodes.isEmpty()) {
+        if ((!sources.isEmpty() || !charges.isEmpty()) && !diodes.isEmpty()) {
             throw new IllegalArgumentException("Use exponential diodes with AC behavioural sources.");
         }
         Complex[] bias = null;
         if (bipolars.isEmpty()) {
             bipolarStamps = List.of();
-            if (sources.isEmpty()) {
+            if (sources.isEmpty() && charges.isEmpty()) {
                 diodeOperatingPoints = exponentialDiodes.isEmpty()
                         ? (diodes.isEmpty() ? List.of() : linearizeDiodes(prepared, diodes, nextCurrent))
                         : commitDiodeBias(prepared, exponentialDiodes,
@@ -443,6 +477,10 @@ public final class AcExecutionPlan {
         var linearSources = new ArrayList<LinearBehavioural>();
         for (var source : sources) linearSources.add(new LinearBehavioural(source, prepared.get(source.branch), source.at(bias).gradient()));
         behaviouralStamps = List.copyOf(linearSources);
+        for (var charge : charges) {
+            double capacitance = charge.capacitance(prepared.get(charge.branch), bias);
+            prepared.set(charge.branch, prepared.get(charge.branch).withAdmittance(s -> s.scale(capacitance)));
+        }
         // A feedback VCCS can constrain a node without a galvanic path. Use matrix rank for this circuit.
         if (bipolars.isEmpty() && sources.isEmpty() && prepared.stream().noneMatch(branch -> branch.currentRow < 0 && branch.gain != null)) {
             validateGroundPaths(groupNodes.values().stream().toList(), prepared, voltageRows);
