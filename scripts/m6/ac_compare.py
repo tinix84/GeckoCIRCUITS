@@ -47,8 +47,12 @@ def _configuration(data):
         floor = _number(item.get('floor', FLOORS.get(unit)))
         if floor <= 0:
             raise ValueError('Declare a positive AC reference floor')
+        # Optional absolute error the reference itself cannot resolve, per frequency (see accept.py).
+        resolution = [_number(value) for value in item.get('resolution', [0.0] * len(grid))]
+        if len(resolution) != len(grid) or min(resolution) < 0:
+            raise ValueError('Declare one nonnegative reference resolution per frequency')
         names.add(name)
-        signals.append((name, unit, floor))
+        signals.append((name, unit, floor, resolution))
     if not signals:
         raise ValueError('Declare all required signals')
     return grid, signals
@@ -58,7 +62,7 @@ def _trace(data, grid, signals):
     rows = csv.reader(io.StringIO(data.decode('utf-8-sig')))
     header = next(rows, [])
     expected = ['frequency']
-    for name, unit, _ in signals:
+    for name, unit, *_ in signals:
         expected.extend([f'{name} [{unit}] real', f'{name} [{unit}] imag'])
     if len(header) != len(set(header)) or set(header) != set(expected):
         raise ValueError('CSV signal names, units, or real/imag columns differ')
@@ -92,11 +96,13 @@ def compare_case_inputs(load, pins, *, policy=POLICY):
     except (KeyError, TypeError) as error:
         raise ValueError('Malformed AC comparison input') from error
     observed = {}
-    for (name, unit, floor), refs, candidates in zip(signals, reference, candidate):
-        failures, worst = 0, None
-        for frequency, ref, cand in zip(grid, refs, candidates):
+    for (name, unit, floor, resolution), refs, candidates in zip(signals, reference, candidate):
+        failures, worst, unresolved = 0, None, 0
+        for frequency, ref, cand, resolved in zip(grid, refs, candidates, resolution):
             error = abs(cand - ref)
             limit = 0.03 * max(abs(ref), floor)
+            unresolved += resolved > limit
+            limit = max(limit, resolved)
             if not math.isfinite(error) or not math.isfinite(limit) or limit <= 0:
                 raise ValueError('AC calculation exceeds the numeric range')
             failures += error > limit
@@ -107,7 +113,7 @@ def compare_case_inputs(load, pins, *, policy=POLICY):
                 worst = dict(frequency_hz=frequency, absolute_error=error, limit=limit,
                              reference_scale=max(abs(ref), floor), limit_fraction=fraction)
         observed[name] = dict(unit=unit, reference_floor=floor, relative_limit=0.03,
-                              observations=len(grid), failures=failures, passed=failures == 0, worst=worst)
+                              observations=len(grid), reference_unresolved=unresolved, failures=failures, passed=failures == 0, worst=worst)
     return dict(policy=POLICY, scope='ac_metrics_only',
                 passed=all(item['passed'] for item in observed.values()), inputs=pins,
                 frequencies=len(grid), comparisons=len(grid) * len(signals), signals=observed)
