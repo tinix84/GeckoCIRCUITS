@@ -12,6 +12,7 @@ import csv
 from hashlib import sha256
 import io
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -197,10 +198,46 @@ def unit(name):
     return 'V' if name.casefold().startswith('v(') else 'A'
 
 
-def ac_inputs(frequency, signals, values):
+SUFFIX = dict(t=1e12, g=1e9, meg=1e6, k=1e3, mil=25.4e-6, m=1e-3, u=1e-6, µ=1e-6, n=1e-9, p=1e-12, f=1e-15)
+# The reference error allowed in units of its own rounding step. The archive's worst measured is 1.9 steps.
+RESOLUTION_STEPS = 4
+
+
+def reference_resolution(netlist, frequency, reference):
+    """Absolute current error that the LTspice reference cannot resolve, per trace and frequency.
+
+    LTspice reports a capacitor current as jwC times the difference of its stored node voltages, and solves a
+    voltage source current from the same terms. With a loop-opening 1 kF capacitor that difference is below
+    double precision, so the reported current is a rounding grid of step wC * ulp(V). Only a root capacitor
+    with a literal value, and a root voltage source that shares a node with one, get a resolution."""
+    keyed = {trace_key(name): values for name, values in reference.items()}
+    pins = root_pins(netlist)
+    steps = {}
+    for name, fields in pins.items():
+        value = re.fullmatch(r'([-+]?\d*\.?\d+(?:e[-+]?\d+)?)(meg|mil|[tgkmuµnpf])?[a-zµ]*',
+                             fields[2]) if name[0] == 'c' and len(fields) > 2 else None
+        if value:
+            farad = float(value[1]) * SUFFIX.get(value[2], 1)
+            volts = [keyed.get(f'v({node})') for node in fields[:2]]
+            steps[name] = (set(fields[:2]) - {'0'}, [
+                2 * math.pi * f * farad * math.ulp(max(abs(v[i]) if v else 0.0 for v in volts))
+                for i, f in enumerate(frequency)])
+    result = {}
+    for name in reference:
+        device = trace_key(name)[2:-1] if trace_key(name).startswith('i(') else None
+        near = [step for nodes, step in ([steps[device]] if device in steps else
+                [item for item in steps.values() if device in pins and device[0] == 'v'
+                 and item[0] & set(pins[device][:2])])]
+        if near:
+            result[name] = [RESOLUTION_STEPS * max(points) for points in zip(*near)]
+    return result
+
+
+def ac_inputs(frequency, signals, values, resolution=None):
     """Build the ac_compare manifest and one CSV in its signed real/imag layout."""
-    manifest = dict(analysis='.ac', frequencies_hz=frequency,
-                    signals=[dict(name=name, unit=unit(name)) for name in signals])
+    manifest = dict(analysis='.ac', frequencies_hz=frequency, signals=[
+        dict(name=name, unit=unit(name), **({'resolution': resolution[name]} if name in (resolution or {}) else {}))
+        for name in signals])
     stream = io.StringIO()
     writer = csv.writer(stream, lineterminator='\n')
     writer.writerow(['frequency'] + [f'{name} [{unit(name)}] {part}' for name in signals for part in ('real', 'imag')])
@@ -210,7 +247,7 @@ def ac_inputs(frequency, signals, values):
     return json.dumps(manifest).encode(), stream.getvalue().encode()
 
 
-def score(frequency, reference, gecko_frequency, candidate):
+def score(frequency, reference, gecko_frequency, candidate, netlist=''):
     """Compare every reference trace that Gecko also produced.
 
     Returns (score fields, files to keep, failure message or None). A reference trace that Gecko lacks
@@ -227,7 +264,7 @@ def score(frequency, reference, gecko_frequency, candidate):
                worst_trace=None, worst_ratio=None, failing_traces=[])
     files = {}
     if shared:
-        manifest, ref_csv = ac_inputs(frequency, shared, reference)
+        manifest, ref_csv = ac_inputs(frequency, shared, reference, reference_resolution(netlist, frequency, reference))
         _, cand_csv = ac_inputs(frequency, shared, {name: candidate[trace_key(name)] for name in shared})
         files = {'manifest.json': manifest, 'reference.csv': ref_csv, 'candidate.csv': cand_csv}
         metrics = compare_case_inputs(lambda name: files[dict(manifest='manifest.json', reference='reference.csv',
@@ -236,7 +273,9 @@ def score(frequency, reference, gecko_frequency, candidate):
         worst = max(metrics['signals'], key=lambda name: metrics['signals'][name]['worst']['limit_fraction'])
         row.update(worst_trace=worst, worst_ratio=metrics['signals'][worst]['worst']['limit_fraction'],
                    worst_frequency_hz=metrics['signals'][worst]['worst']['frequency_hz'],
-                   failing_traces=sorted(name for name, item in metrics['signals'].items() if not item['passed']))
+                   failing_traces=sorted(name for name, item in metrics['signals'].items() if not item['passed']),
+                   reference_unresolved={name: item['reference_unresolved'] for name, item in metrics['signals'].items()
+                                         if item['reference_unresolved']})
     failure = None
     if missing:
         failure = f'Gecko lacks {len(missing)} LTspice traces: {", ".join(missing[:5])}'
@@ -281,8 +320,9 @@ def run_case(ctx, case):
         row['tool_versions']['java'] = gecko['metadata'].get('javaVersion')
         row['gecko_revision'] = gecko['metadata'].get('executionRevision')
 
-        candidate = gecko_traces(gecko, net.read_text(encoding='utf-8', errors='replace'))
-        scored, files, failure = score(frequency, reference, gecko['frequencyHz'], candidate)
+        netlist = net.read_text(encoding='utf-8', errors='replace')
+        candidate = gecko_traces(gecko, netlist)
+        scored, files, failure = score(frequency, reference, gecko['frequencyHz'], candidate, netlist)
         row.update(scored)
         for name, data in files.items():
             (folder / name).write_bytes(data)
