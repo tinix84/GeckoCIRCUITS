@@ -1,6 +1,7 @@
 from unittest import TestCase, main
 
-from accept import cause, gecko_traces, score, select, summarize, trace_key
+from accept import (StageError, cause, gecko_traces, label_nodes, score, score_transient, select, summarize,
+                    switching_period, trace_key, transient_window)
 
 FREQ = [10.0, 100.0, 1000.0]
 REF = {'V(out)': [1 + 1j, 0.5 - 0.2j, 0.01j], 'I(R1)': [1e-3 + 0j, -2e-3j, 1e-6 + 1e-6j]}
@@ -126,6 +127,92 @@ class SummaryTest(TestCase):
                      dict(id='003', original_analyses=['.ac lin 5 1 2'])]
         self.assertEqual([c['id'] for c in select(inventory, 'ac', 'all')], ['002', '003'])
         self.assertEqual([c['directive'] for c in select(inventory, 'ac', '3')], ['.ac lin 5 1 2'])
+        self.assertEqual([c['id'] for c in select(inventory, 'tran', 'all')], ['001'])
+
+
+class TransientDeclarationTest(TestCase):
+    """The window and the switching period come from the schematic, before the comparison (#228)."""
+
+    def stage(self, call, *args):
+        with self.assertRaises(StageError) as raised:
+            call(*args)
+        return raised.exception.stage
+
+    def test_window_is_the_recording_interval_of_the_directive(self):
+        self.assertEqual(transient_window('.tran 0 5.8m 4.8m 50n'), (4.8e-3, 5.8e-3))
+        self.assertEqual(transient_window('.TRAN 0 8m 5.5m uic'), (5.5e-3, 8e-3))
+        self.assertEqual(transient_window('.tran 0 10m'), (0.0, 10e-3))
+        self.assertEqual(transient_window('.tran 10m startup'), (0.0, 10e-3))
+        self.assertEqual(self.stage(transient_window, '.tran 0 {Tstop}'), 'declare')
+
+    def test_period_parameter_wins_over_a_pulse_source(self):
+        net = '.param fsw=100k L=10u\nV1 g 0 PULSE(0 10 0 1n 1n 5u 20u)\n'
+        self.assertEqual(switching_period(net), (1e-5, '.param fsw'))
+        self.assertEqual(switching_period('.param Ts = 4u fsw=1/Ts\n'), (4e-6, '.param ts'))
+
+    def test_smallest_root_pulse_period_is_the_fallback(self):
+        net = '\n'.join(['V§Load a 0 PULSE(0 1 5m 1u 1u 1m 2m)', 'V1 g 0 PULSE(0 10 0 1n 1n 5u 10u)',
+                         'V2 s 0 PULSE(0 1 1m 1u 1u)', '.subckt pwm a b', 'V9 a b PULSE(0 1 0 1n 1n 1u 2u)', '.ends'])
+        self.assertEqual(switching_period(net), (1e-5, 'PULSE of v1'))
+
+    def test_a_schematic_without_a_declared_period_fails_at_the_declare_stage(self):
+        net = '.param fsw={fclk/2}\nV1 a 0 PULSE(0 1 0 1n 1n {D*Ts} {Ts})\nR1 a 0 1\n'
+        self.assertEqual(self.stage(switching_period, net), 'declare')
+
+
+class TransientScoreTest(TestCase):
+    TIMES = [i / 1e6 for i in range(101)]  # 100 us recording, Ts = 10 us
+    WAVE = [1 + 0.5 * (i % 10 < 5) for i in range(101)]
+    REF = {'V(out)': WAVE, 'V(quiet)': [0.0] * 101, 'I(R1)': WAVE, 'V(x1:n001)': WAVE}
+
+    def run_score(self, candidate, times=None):
+        return score_transient(self.TIMES, self.REF, times or self.TIMES, candidate, (0.0, 1e-4), 1e-5)
+
+    def test_identical_voltages_pass_and_currents_are_listed_not_compared(self):
+        row, files, failure = self.run_score({'v(out)': self.WAVE, 'v(quiet)': [0.0] * 101})
+        self.assertIsNone(failure)
+        self.assertEqual((row['trace_count'], row['point_count']), (2, 101))
+        self.assertEqual(row['currents_not_recorded'], ['I(R1)'])
+        self.assertEqual(row['ltspice_only_internal'], ['V(x1:n001)'])
+        self.assertEqual(set(files), {'compare.json'})
+
+    def test_absolute_tolerance_is_one_millionth_of_the_largest_reference_voltage(self):
+        noise = lambda level: {'v(out)': self.WAVE, 'v(quiet)': [level] * 101}
+        row, _, failure = self.run_score(noise(1e-6))
+        self.assertIsNone(failure)
+        self.assertAlmostEqual(row['absolute_tolerance'], 1.5e-6)
+        self.assertEqual(self.run_score(noise(2e-6))[0]['failing_traces'], ['V(quiet)'])
+
+    def test_five_percent_error_fails(self):
+        row, _, failure = self.run_score({'v(out)': [1.05 * v for v in self.WAVE], 'v(quiet)': [0.0] * 101})
+        self.assertIn('1 of 2 traces fail transient-windowed-v2', failure)
+        self.assertEqual((row['failing_traces'], row['worst_trace']), (['V(out)'], 'V(out)'))
+        self.assertGreater(row['worst_ratio'], 1)
+
+    def test_voltage_missing_in_gecko_fails(self):
+        self.assertEqual(self.run_score({'v(out)': self.WAVE})[2], 'Gecko lacks 1 LTspice traces: V(quiet)')
+
+    def test_a_bound_sample_that_differs_by_rounding_is_on_the_bound(self):
+        rounded = [i * 1e-6 for i in range(101)]
+        self.assertLess(rounded[-1], 1e-4)
+        self.assertIsNone(self.run_score({'v(out)': self.WAVE, 'v(quiet)': [0.0] * 101}, rounded)[2])
+
+    def test_candidate_that_stops_before_the_declared_stop_fails(self):
+        candidate = {'v(out)': self.WAVE[:-1], 'v(quiet)': [0.0] * 100}
+        with self.assertRaisesRegex(StageError, 'full declared coverage in the candidate'):
+            self.run_score(candidate, self.TIMES[:-1])
+
+
+class TransientNodeMappingTest(TestCase):
+    NET = 'V1 in 0 PULSE(0 1 0 1n 1n 5u 10u)\nR§Load in N001 1k\nC1 N001 0 10n\nS1 out N001 g 0 SW\n'
+
+    def test_gecko_labels_take_ltspice_node_names_through_shared_root_devices(self):
+        terminals = {'V1': ['N1', '0'], 'Load': ['N1', 'N2'], 'C1': ['N2', '0'], 'VOLT.N2': []}
+        self.assertEqual(label_nodes(terminals, self.NET), {'N1': 'in', 'N2': 'n001', '0': '0'})
+
+    def test_a_label_on_two_ltspice_nodes_is_a_failure(self):
+        with self.assertRaisesRegex(StageError, 'several LTspice nodes'):
+            label_nodes({'V1': ['N1', '0'], 'C1': ['N1', '0']}, self.NET)
 
 
 if __name__ == '__main__':
