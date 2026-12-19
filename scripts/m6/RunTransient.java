@@ -1,0 +1,53 @@
+import gecko.core.io.CircuitFileParser;
+import gecko.core.io.importer.Main;
+import gecko.core.preparation.CircuitPreparation;
+import gecko.core.preparation.ExecutionOptions;
+import gecko.core.preparation.PreparationRequest;
+import gecko.core.preparation.PreparationResult;
+import gecko.core.simulation.HeadlessSimulationEngine;
+import java.io.PrintWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/** Runs the saved transient of an imported circuit. Writes the recorded signals as CSV and the terminal labels as JSON. */
+public class RunTransient {
+    public static void main(String[] args) throws Exception {
+        if (args.length != 3) {
+            System.err.println("Usage: RunTransient <circuit.ipes> <signals.csv> <terminals.json>");
+            System.exit(1);
+        }
+        var model = new CircuitFileParser().parse(Files.newInputStream(Path.of(args[0])), args[0]);
+        // One row per component: the name and its terminal labels, X side first. accept.py maps labels to LTspice nodes.
+        Files.writeString(Path.of(args[2]), model.getCircuitComponents().stream()
+                .map(data -> Main.json(data.getName()) + ":[" + Stream.<String>concat(
+                        Stream.of(data.getTerminalXLabels()), Stream.of(data.getTerminalYLabels()))
+                        .map(Main::json).collect(Collectors.joining(",")) + "]")
+                .collect(Collectors.joining(",\n", "{", "}\n")));
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        if (!(prepared instanceof PreparationResult.Ready ready)) {
+            prepared.report().diagnostics().forEach(diagnostic -> System.err.println(diagnostic.message()));
+            System.exit(2);
+            return;
+        }
+        var result = new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
+        if (!result.isSuccess()) {
+            System.err.println(result.getErrorMessage());
+            System.exit(3);
+        }
+        String[] names = result.getSignalNames();
+        double[] times = result.getTimeArray();
+        float[][] values = new float[names.length][];
+        for (int i = 0; i < names.length; i++) values[i] = result.getSignalData(i);
+        try (var out = new PrintWriter(Files.newBufferedWriter(Path.of(args[1])))) {
+            out.println("time," + String.join(",", names));
+            for (int t = 0; t < times.length; t++) {
+                var row = new StringBuilder().append(times[t]);
+                for (float[] signal : values) row.append(',').append(signal[t]);
+                out.println(row);
+            }
+        }
+    }
+}

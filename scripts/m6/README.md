@@ -16,6 +16,20 @@ Each case runs four stages, each with its own timeout (`--timeout`, default 300 
 A reference trace that Gecko lacks fails the case. LTspice-only subcircuit internals (`V(x1:n001)`, `I(X1:R5)`) are listed and not compared; root port currents `Ix(x1:pin)` are compared.
 `worst_ratio` is the worst error divided by its allowed error, so a case passes when it is at most 1.
 
+`--analysis tran` runs the Tier B `.tran` analyses with the recorded-window policy `transient-windowed-v2` (#228).
+The stages are `import` (importer `Main` without the AC profile), `ltspice`, `declare`, `gecko` (`RunTransient.java`: prepare and run in the core, write every recorded signal) and `compare` (`transient_compare.py` on every root node voltage).
+The comparison inputs come from the schematic only, with no per-case value:
+
+| Input | Source |
+|---|---|
+| Window | `Tstart` and `Tstop` of the `.tran` directive. |
+| Switching period | Root `.param ts` or `tsw`, else `1/fsw` or `1/fs`, else the smallest period of a root `PULSE` source. Literal numbers only. A schematic with none of these fails at `declare`. |
+| Signal scale | The peak of the reference trace in the window (the policy default). |
+| Absolute tolerance | 1e-6 of the largest reference node voltage of the case. |
+
+GeckoCIRCUITS records node voltages only in a transient run. The row lists the LTspice branch currents in `currents_not_recorded` and does not compare them.
+A first or last sample that differs from a window bound by rounding only (1e-12 of the stop time) counts as on the bound.
+
 The output folder holds `results.jsonl` (one row per case, written as the batch runs), `summary.json` and `summary.md` (failures grouped by stage and normalised message, largest group first) and `cases/<id>/` with every intermediate file.
 The command writes nothing outside the output folder. Windows temp, `%APPDATA%` and `%LOCALAPPDATA%` for LTspice point into it, and the batch stops when its drive has under 3 GB free.
 
