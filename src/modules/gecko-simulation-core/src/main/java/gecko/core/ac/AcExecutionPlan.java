@@ -206,7 +206,7 @@ public final class AcExecutionPlan {
         }
     }
 
-    /** A behavioural source linearised at the DC operating point: real controlled-source coefficients. */
+    /** A behavioural source linearised at the AC bias: real controlled-source coefficients. */
     private record LinearBehavioural(BehaviouralDevice device, Branch source, double[] slopes) {
         void stamp(Complex[][] matrix) { stampSlopes(matrix, source, device.probes, slopes); }
 

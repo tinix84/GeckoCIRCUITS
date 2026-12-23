@@ -111,4 +111,15 @@ class DampedNewtonTest {
         assertEquals(List.of(0.0, 2.0, 20.0), flip.trials);
         assertNotEquals(DampedNewton.Status.CONVERGED, new Scalar(law, x -> 1).solve(0, 50).status());
     }
+
+    @Test
+    void refusesAHalvedStepThatOnlyChangesAComparison() {
+        // The full step to 2 is out of range. Half of it changes the comparison, but increases the error from 2 to 19.
+        var flip = new Scalar(x -> x < 1 ? x - 2 : x < 2 ? x - 20 : Double.NaN, x -> 1) {
+            @Override long[] outcomes(double x) { return new long[]{x < 1 ? 0 : 1}; }
+        };
+        var result = flip.solve(0, 2);
+        assertEquals(List.of(0.0, 2.0, 1.0, 0.5), flip.trials);
+        assertEquals(0.5, result.last().solution()[0]);
+    }
 }

@@ -26,7 +26,10 @@ public final class DampedNewton {
         /** @throws IllegalArgumentException if a law is not finite at the solution, so that a smaller step is necessary */
         Trial<S> evaluate(double[] solution);
 
-        /** @return the undamped Newton solution from the trial. The iteration reads it before the next call. */
+        /**
+         * @return the undamped Newton solution from the trial. {@link #evaluate} must not change this array. The next
+         *         call of this method can use it again.
+         */
         double[] step(Trial<S> trial);
 
         boolean converged(Trial<S> trial, double[] next);
