@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 
@@ -27,6 +28,9 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         return IntStream.rangeClosed(1, law.terminalCount()).boxed().toList();
     }
 
+    /** One way to execute a circuit. A law admits a mode or the mode refuses its component. */
+    public enum RunMode { AC, CORE_TRANSIENT, LEGACY }
+
     /** One device law. It states every fact that its callers need, so a new law does not compile without them (ADR-0034). */
     public sealed interface Law permits Passive, Inductance, Voltage, Current, Controlled, Transconductance, IdealDiode, ExponentialDiode, Bipolar, Mosfet, Behavioural, Charge {
         /** The name of the law in a message to the user. */
@@ -45,6 +49,17 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         /** One value for each native slot. */
         default double[] nativeValues(Map<String, String> parameters, String instance) { return new double[0]; }
+
+        /** The run modes that can execute this law. */
+        Set<RunMode> runModes();
+
+        /** The message for a component whose law does not admit the run mode. */
+        default String refusal(RunMode mode, String component) {
+            String remedy = mode == RunMode.AC ? "Use transient analysis"
+                    : mode == RunMode.LEGACY && runModes().contains(RunMode.CORE_TRANSIENT) ? "Use the Core backend"
+                    : "Use AC analysis";
+            return remedy + " for " + displayName() + " " + component + ".";
+        }
     }
 
     /** The native parameters of an open semiconductor. The device iteration owns the whole law of such an element. */
@@ -120,6 +135,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         }
 
         @Override public String displayName() { return "charge-defined capacitor"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
         @Override public int terminalCount() { return 2; }
         @Override public List<String> savedFields() { return List.of("CHARGE_V1", expression); }
         @Override public void validate(Map<String, String> parameters) { compile(parameters); }
@@ -137,6 +153,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         }
 
         @Override public String displayName() { return "behavioural source"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC, RunMode.CORE_TRANSIENT); }
         @Override public int terminalCount() { return 2; }
         @Override public List<String> savedFields() { return List.of("BEHAVIOURAL_V1", current ? "I" : "V", expression); }
         @Override public void validate(Map<String, String> parameters) { compile(parameters); }
@@ -145,6 +162,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
     public record Passive(String expression) implements Law {
         @Override public String displayName() { return "passive element"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.values()); }
         @Override public int terminalCount() { return 2; }
         @Override public List<String> savedFields() { return List.of("PASSIVE", expression); }
 
@@ -188,6 +206,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         }
 
         @Override public String displayName() { return "AC inductor"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
         @Override public int terminalCount() { return 2; }
 
         @Override
@@ -237,6 +256,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
     public record Voltage(String dc, String waveform, String magnitude, String phaseDegrees) implements Law {
         @Override public String displayName() { return "voltage source"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.values()); }
         @Override public int terminalCount() { return 2; }
         @Override public List<String> savedFields() { return List.of("VOLTAGE", dc, waveform, magnitude, phaseDegrees); }
         @Override public void validate(Map<String, String> parameters) { validateSource(dc, magnitude, phaseDegrees, parameters); }
@@ -250,6 +270,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
     public record Current(String dc, String magnitude, String phaseDegrees) implements Law {
         @Override public String displayName() { return "current source"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.values()); }
         @Override public int terminalCount() { return 2; }
         @Override public List<String> savedFields() { return List.of("CURRENT", dc, magnitude, phaseDegrees); }
         @Override public void validate(Map<String, String> parameters) { validateSource(dc, magnitude, phaseDegrees, parameters); }
@@ -287,6 +308,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         }
 
         @Override public String displayName() { return "ideal diode"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
         @Override public int terminalCount() { return 2; }
 
         @Override
@@ -317,6 +339,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         }
 
         @Override public String displayName() { return "Level 1 MOSFET"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.CORE_TRANSIENT); }
         @Override public int terminalCount() { return 3; }
 
         @Override
@@ -343,6 +366,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         }
 
         @Override public String displayName() { return "bipolar transistor"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
         @Override public int terminalCount() { return 3; }
 
         @Override
@@ -412,6 +436,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         }
 
         @Override public String displayName() { return "exponential diode"; }
+        @Override public Set<RunMode> runModes() { return Set.of(transientLaw ? RunMode.CORE_TRANSIENT : RunMode.AC); }
         @Override public int terminalCount() { return 2; }
 
         @Override
@@ -439,6 +464,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
     public record Controlled(String expression, boolean laplace) implements Law {
         @Override public String displayName() { return "voltage-controlled voltage source"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
         @Override public int terminalCount() { return 4; }
         @Override public List<String> savedFields() { return List.of(laplace ? "LAPLACE" : "GAIN", expression); }
 
@@ -462,6 +488,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         }
 
         @Override public String displayName() { return "voltage-controlled current source"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
         @Override public int terminalCount() { return 4; }
         @Override public List<String> savedFields() { return List.of("VCCS_V1", expression); }
         @Override public void validate(Map<String, String> parameters) { SpiceValue.evaluate(expression, parameters); }

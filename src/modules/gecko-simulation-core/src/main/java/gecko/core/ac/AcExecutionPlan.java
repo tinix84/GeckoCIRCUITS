@@ -295,6 +295,9 @@ public final class AcExecutionPlan {
             }
             AcComponent owned = component.getAcComponent();
             if (owned == null) owned = legacy(component, type);
+            if (!owned.law().runModes().contains(AcComponent.RunMode.AC)) {
+                throw new IllegalArgumentException(owned.law().refusal(AcComponent.RunMode.AC, owned.instance()));
+            }
             String instance = path.isEmpty() ? owned.instance() : String.join(":", path) + ":" + owned.instance();
             var identityPath = new ArrayList<>(path);
             identityPath.add(owned.instance());
@@ -381,7 +384,7 @@ public final class AcExecutionPlan {
                             -1, null, 0, null, Complex.ZERO, 0));
                 }
                 case AcComponent.ExponentialDiode law -> {
-                    if (type != SpicePorts.DIODE || law.transientLaw()) throw wrongLaw(owned);
+                    if (type != SpicePorts.DIODE) throw wrongLaw(owned);
                     exponentialDiodes.put(prepared.size(), law.evaluate(parameters));
                     prepared.add(new Branch(instance, ports[0], ports[1], -1, -1,
                             -1, null, 0, null, Complex.ZERO, 0));

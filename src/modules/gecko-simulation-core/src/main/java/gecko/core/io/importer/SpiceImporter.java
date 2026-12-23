@@ -213,7 +213,7 @@ public final class SpiceImporter {
                         : placement == null ? SpicePorts.find(Character.toUpperCase(name.charAt(0)))
                         : SpicePorts.find("LK", placement.getType());
                 if (descriptor == SpicePorts.G && !ac) {
-                    issue(model, line, "UNSUPPORTED_ELEMENT", name, "Use AC analysis for the voltage-controlled current source.");
+                    issue(model, line, "UNSUPPORTED_ELEMENT", name, "Use AC analysis for voltage-controlled current source " + name + ".");
                     continue;
                 }
                 if (descriptor == null || descriptor == SpicePorts.E && !ac

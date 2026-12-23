@@ -100,7 +100,7 @@ class NativeIdealDiodeAcTest {
         assertFalse(result.report().readyForHeadless());
         assertTrue(result.report().diagnostics().stream().anyMatch(diagnostic ->
                 diagnostic.code().equals("UNSUPPORTED_COMPONENT")
-                        && diagnostic.message().equals("Use AC analysis for this ideal diode law.")),
+                        && diagnostic.message().equals("Use AC analysis for ideal diode D1.")),
                 result.report().toString());
     }
 
