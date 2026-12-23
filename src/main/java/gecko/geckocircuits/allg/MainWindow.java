@@ -16,7 +16,6 @@ package gecko.geckocircuits.allg;
 import gecko.ExternalGeckoCustom;
 import gecko.GeckoCustomMMF;
 import gecko.GeckoSim;
-import gecko.core.ac.AcInputOrigin;
 import gecko.core.io.CircuitFileWriter;
 import gecko.core.io.importer.LtspiceImporter;
 import gecko.core.io.importer.LtspiceImportReceipt;
@@ -45,6 +44,7 @@ import java.io.*;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
@@ -1027,17 +1027,14 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
         symbols.setDialogTitle("Select the LTspice stock symbols directory");
         symbols.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
         if (symbols.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
-        String tested = "LTspice 26.1.1, Normal solver, 27 °C";
-        Object selection = JOptionPane.showInputDialog(this, "Select the originating AC configuration.",
-                "LTspice import profile", JOptionPane.QUESTION_MESSAGE, null,
-                new String[]{"Unselected", tested}, "Unselected");
-        if (selection == null) return;
-        var origin = tested.equals(selection) ? AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C : AcInputOrigin.UNSELECTED_ASC;
         try {
-            importLtspice(source.getSelectedFile().toPath(), symbols.getSelectedFile().toPath(), origin);
+            var options = LtspiceImportOptions.ask(this, source.getCurrentDirectory());
+            if (options == null) return;
+            importLtspice(source.getSelectedFile().toPath(), symbols.getSelectedFile().toPath(), options);
             setAnsicht();
         } catch (IOException | IllegalArgumentException error) {
-            JOptionPane.showMessageDialog(this, error.getMessage(), "LTspice import", JOptionPane.ERROR_MESSAGE);
+            String message = error instanceof NoSuchFileException ? "File not found: " + error.getMessage() : error.getMessage();
+            JOptionPane.showMessageDialog(this, message, "LTspice import", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -1045,9 +1042,9 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
         return importedAsc != null && importedAsc.generation() == documentGeneration.get() ? importedAsc : null;
     }
 
-    private void importLtspice(Path source, Path symbols, AcInputOrigin origin) throws IOException {
-        var result = new LtspiceImporter().convertWithReceipt(source, symbols,
-                List.of(source.toAbsolutePath().getParent()), origin);
+    private void importLtspice(Path source, Path symbols, LtspiceImportOptions options) throws IOException {
+        var result = new LtspiceImporter(options.choices()).convertWithReceipt(source, symbols,
+                List.of(source.toAbsolutePath().getParent()), options.origin());
         byte[] document = new CircuitFileWriter().write(result.model());
         ProjectData project;
         try (var input = new BufferedReader(new InputStreamReader(

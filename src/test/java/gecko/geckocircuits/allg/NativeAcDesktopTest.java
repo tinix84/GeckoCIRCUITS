@@ -1383,10 +1383,89 @@ class NativeAcDesktopTest {
         }
     }
 
+    @Test
+    void importsWithTheChoicesOfTheOptionsDialog() throws Exception {
+        Path evidence = evidence();
+        Path symbols = Path.of("src", "modules", "gecko-simulation-core", "src", "test", "resources", "ltspice-hierarchy")
+                .toAbsolutePath().normalize();
+        Path stock = Files.createDirectory(evidence.resolve("import-choices-symbols"));
+        Files.copy(symbols.resolve("current.asy"), stock.resolve("current.asy"));
+        Files.writeString(stock.resolve("diode.asy"), """
+                Version 4
+                SymbolType CELL
+                SYMATTR Value D
+                SYMATTR Prefix D
+                PIN 16 0 NONE 0
+                PINATTR PinName +
+                PINATTR SpiceOrder 1
+                PIN 16 64 NONE 0
+                PINATTR PinName -
+                PINATTR SpiceOrder 2
+                """);
+        Path source = Files.writeString(evidence.resolve("import-choices.asc"), """
+                Version 4
+                SHEET 1 880 680
+                FLAG 0 0 0
+                FLAG 0 80 a
+                FLAG 16 0 a
+                FLAG 16 64 0
+                SYMBOL current 0 0 R0
+                SYMATTR InstName I1
+                SYMATTR Value 1m AC 1
+                SYMBOL diode 0 0 R0
+                SYMATTR InstName D1
+                TEXT 0 160 Left 2 !.ac dec 1 1k 10k
+                """);
+        var seed = evidence.resolve("import-choices-seed.ipes");
+        new CircuitFileWriter().write(new SpiceImporter().convert(SYNTHETIC, "desktop-seed.cir"), seed);
+        try {
+            onEdt(() -> {
+                var window = open(seed);
+                MainWindow._se.setDirtyFlag();
+                chooseLtspiceImport(window, source, stock, ImportAttempt.SUCCESS,
+                        pane -> checkBox(pane, "Exponential diodes").doClick());
+                assertInstanceOf(AcComponent.ExponentialDiode.class, savedLaw(evidence, window, "D1"));
+
+                MainWindow._se.setDirtyFlag();
+                var blocks = List.copyOf(MainWindow._se.getElementLK());
+                chooseLtspiceImport(window, source, stock, ImportAttempt.FAIL, pane -> {
+                    // Each dialog starts again with all choices off.
+                    assertTrue(descendants(pane, JCheckBox.class).stream().noneMatch(JCheckBox::isSelected));
+                    checkBox(pane, "Bipolar transistors").doClick();
+                });
+                assertEquals("Select both the bipolar transistor option and a local model file for ASC input.", importMessage);
+                assertEquals(blocks, List.copyOf(MainWindow._se.getElementLK()));
+                return null;
+            });
+        } finally {
+            onEdt(() -> { closeDesktop(); return null; });
+        }
+    }
+
+    private static AcComponent.Law savedLaw(Path evidence, MainWindow window, String name) throws Exception {
+        Path saved = evidence.resolve("import-choices-saved.ipes");
+        window.rawSaveFile(saved.toFile());
+        return new CircuitFileParser().parse(saved.toString()).getCircuitComponents().stream()
+                .filter(item -> name.equals(item.getName())).findFirst().orElseThrow().getAcComponent().law();
+    }
+
+    private static JCheckBox checkBox(Container parent, String label) {
+        return descendants(parent, JCheckBox.class).stream().filter(box -> box.getText().startsWith(label))
+                .findFirst().orElseThrow();
+    }
+
+    /** The text of the last refused import. */
+    private static Object importMessage;
+
     private enum ImportAttempt { SUCCESS, LEAVE_CANCEL, SOURCE_CANCEL, PROFILE_CANCEL, FAIL }
 
     private static LtspiceImportReceipt chooseLtspiceImport(MainWindow window, Path source, Path symbols,
                                                            ImportAttempt attempt) {
+        return chooseLtspiceImport(window, source, symbols, attempt, pane -> { });
+    }
+
+    private static LtspiceImportReceipt chooseLtspiceImport(MainWindow window, Path source, Path symbols,
+                                                           ImportAttempt attempt, Consumer<JOptionPane> choices) {
         var previous = window.currentAscImport();
         var seenPrompt = new java.util.concurrent.atomic.AtomicBoolean();
         var stage = new java.util.concurrent.atomic.AtomicInteger();
@@ -1411,20 +1490,21 @@ class NativeAcDesktopTest {
                     }
                     return;
                 }
-                if (stage.get() == 2 && dialog.getTitle().equals("LTspice import profile")) {
+                if (stage.get() == 2 && dialog.getTitle().equals("LTspice import options")) {
                     var pane = descendants(dialog, JOptionPane.class).getFirst();
-                    var choices = descendants(pane, JComboBox.class).getFirst();
+                    var profile = descendants(pane, JComboBox.class).getFirst();
                     stage.incrementAndGet();
                     if (attempt == ImportAttempt.PROFILE_CANCEL) {
                         pane.setValue(JOptionPane.CANCEL_OPTION);
                     } else {
-                        choices.setSelectedIndex(1);
-                        pane.setInputValue(choices.getSelectedItem());
+                        profile.setSelectedIndex(1);
+                        choices.accept(pane);
                         pane.setValue(JOptionPane.OK_OPTION);
                     }
                     return;
                 }
                 if (dialog.getTitle().equals("LTspice import")) {
+                    importMessage = panes.getFirst().getMessage();
                     stage.incrementAndGet();
                     dialog.dispose();
                     return;

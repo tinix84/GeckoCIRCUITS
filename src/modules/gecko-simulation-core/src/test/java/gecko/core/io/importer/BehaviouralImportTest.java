@@ -5,6 +5,7 @@ import gecko.core.ac.AcResult;
 import gecko.core.ac.Complex;
 import gecko.core.allg.SolverType;
 import gecko.core.io.CircuitModel;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.ExecutionOptions;
 import gecko.core.preparation.PreparationRequest;
@@ -62,7 +63,7 @@ class BehaviouralImportTest {
 
     @Test
     void flatTransientTransformerKeepsTheSameStepAndTheLoadedAmplitude() throws Exception {
-        var model = new SpiceImporter().withBehaviouralSources().convert(TRANSFORMER, "transformer.cir");
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert(TRANSFORMER, "transformer.cir");
         assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
         var law = (AcComponent.Behavioural) component(model, "BX2").getAcComponent().law();
         String n003 = component(model, "Lm").getTerminalXLabels()[0];
@@ -101,7 +102,7 @@ class BehaviouralImportTest {
             "V=V(in)*2, 10", "'V=V(in,0)*2', 10", "V=V(in)*2+1, 11", "V=V(in)*V(mid), 12.5", "I=-V(in)*2m, 10"})
     void singleEndedProbesReadGroundInTransient(String law, double expected) {
         for (var solver : List.of(SolverType.SOLVER_BE, SolverType.SOLVER_TRZ)) {
-            var model = new SpiceImporter().withBehaviouralSources().convert("""
+            var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
                     * single-ended probes
                     V1 in 0 5
                     R1 in mid 1k
@@ -160,7 +161,7 @@ class BehaviouralImportTest {
                 """);
         var plain = new LtspiceImporter().convert(input, directory);
         assertTrue(plain.getConversionIssues().stream().anyMatch(issue -> issue.code().equals("UNSUPPORTED_SYMBOL")));
-        var model = new LtspiceImporter().withBehaviouralSources().convert(input, directory);
+        var model = new LtspiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert(input, directory);
         assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
         var preparation = new CircuitPreparation();
         var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
@@ -185,7 +186,7 @@ class BehaviouralImportTest {
         var plain = new SpiceImporter().convert(netlist, "value.cir");
         assertEquals(List.of("E1", "G1", "C1"), plain.getConversionIssues().stream()
                 .filter(issue -> issue.code().equals("MALFORMED_ELEMENT")).map(issue -> issue.component()).toList());
-        var model = new SpiceImporter().withBehaviouralSources().convert(netlist, "value.cir");
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert(netlist, "value.cir");
         assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
         var e1 = (AcComponent.Behavioural) component(model, "E1").getAcComponent().law();
         var g1 = (AcComponent.Behavioural) component(model, "G1").getAcComponent().law();
@@ -234,7 +235,7 @@ class BehaviouralImportTest {
                 """);
         var plain = new LtspiceImporter().convert(input, directory);
         assertFalse(plain.getConversionIssues().isEmpty());
-        var model = new LtspiceImporter().withBehaviouralSources().convert(input, directory);
+        var model = new LtspiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert(input, directory);
         assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
         var preparation = new CircuitPreparation();
         var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
@@ -258,7 +259,7 @@ class BehaviouralImportTest {
                 C2 b 0 Q=If(V(c)>2,1u,1n)*x*V(c) ; no transcapacitance to c
                 .ac dec 1 1k 1k
                 """;
-        var model = new SpiceImporter().withBehaviouralSources().convert(netlist, "charge.cir");
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert(netlist, "charge.cir");
         assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
         var owned = component(model, "C1").getAcComponent();
         String a = component(model, "R1").getTerminalYLabels()[0];
@@ -271,11 +272,11 @@ class BehaviouralImportTest {
         assertEquals(0, voltage(result, a).subtract(Complex.ONE.divide(Complex.ONE.add(s.scale(1e3 * 4e-6)))).abs(), 1e-12);
         assertEquals(0, voltage(result, b).subtract(Complex.ONE.divide(Complex.ONE.add(s.scale(1e3 * 3e-6)))).abs(), 1e-12);
 
-        var tran = new SpiceImporter().withBehaviouralSources()
+        var tran = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES))
                 .convert(netlist.replace(".ac dec 1 1k 1k", ".tran 1u 1m"), "charge.cir");
         assertTrue(tran.getConversionIssues().stream().anyMatch(issue -> issue.component().equals("C1")
                 && issue.message().equals("A charge-defined capacitor (Q=f(x)) requires AC analysis.")));
-        var own = new SpiceImporter().withBehaviouralSources().convert(netlist.replace("Q=1u*x*x", "Q=1u*x+1u*V(a)"), "charge.cir");
+        var own = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert(netlist.replace("Q=1u*x*x", "Q=1u*x+1u*V(a)"), "charge.cir");
         var preparation = new CircuitPreparation();
         var rejected = preparation.prepare(preparation.capture(own), PreparationRequest.defaults());
         assertTrue(rejected.report().toString().contains("The charge of C1 reads its own terminal voltages other than through x."),
