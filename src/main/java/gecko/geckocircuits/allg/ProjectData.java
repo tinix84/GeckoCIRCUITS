@@ -24,6 +24,7 @@ import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileParser.CircuitParseException;
 import gecko.core.io.ImportIssue;
 import gecko.core.io.ImportIssueCodec;
+import gecko.core.io.RunSettings;
 import gecko.core.io.SavedPwlResources;
 import gecko.core.circuit.TokenMap;
 import gecko.geckocircuits.circuit.circuitcomponents.CircuitTyp;
@@ -78,10 +79,7 @@ public final class ProjectData implements Serializable {
     public String geckoOpt_code_ascii;
     //------------------
     // Simulationsparameter
-    public double _dt, _tDURATION;
-    private double outputStartTime;
-    private boolean transientUic;
-    public double _tPAUSE = -1;
+    private transient RunSettings runSettings;
     //------------------
     // Ansicht im SchematicEntry
     public int dpix = 16;
@@ -90,8 +88,6 @@ public final class ProjectData implements Serializable {
     public int _fensterWidth = -1, _fensterHeight = -1;  // Speicherung der individuellen Fenstergroesse
     //------------------
     private DateFormat dFormat = new SimpleDateFormat("yyyy-MM-dd");
-    double _dt_pre;
-    double _T_pre;
     public int _uniqueFileId;
     //------------------
     private transient SimulationAccess _scripter;
@@ -99,7 +95,6 @@ public final class ProjectData implements Serializable {
     public String _scripterImports = "";
     public String _scripterDeclarations = "";
     public String _scripterExtraFiles = "";
-    public int solverType;
     private transient GeckoFileManager _fileManager;
     public transient ArrayList<GeckoFile> fileMgrFiles;
     public static int readFileVersion;
@@ -124,16 +119,7 @@ public final class ProjectData implements Serializable {
         if (hierarchy != null) this.hierarchyScopes = se.inspectHierarchy().parameterScopes(se.rootParameterMap());
         this.acProvenance = se.getAcProvenance();
         this.conversionIssues = se.getConversionIssues();
-        this._dt = solverSettings.dt.getValue();
-        this._tDURATION = solverSettings._tDURATION.getValue();
-        this.outputStartTime = solverSettings.outputStartTime.getValue();
-        this.transientUic = solverSettings.transientUic.getValue();
-        if (!gecko.core.simulation.SimulationTiming.validOutputStart(outputStartTime, _tDURATION)) {
-            throw new IllegalArgumentException("Output start time must be finite and between zero and the stop time.");
-        }
-        this._T_pre = solverSettings._T_pre.getValue();
-        this._dt_pre = solverSettings._dt_pre.getValue();
-        this.solverType = solverSettings.SOLVER_TYPE.getValue().getOldGeckoIndex();
+        this.runSettings = solverSettings.toRunSettings().requireOutputStart();
 
         this.dpix = AbstractCircuitSheetComponent.dpix;
         this.fontSize = SchematicEditor2.circuitFont.getSize();
@@ -142,7 +128,6 @@ public final class ProjectData implements Serializable {
         this._fensterHeight = windowDimension.height;
 
         this.optimizerParameterData = optimizerParameterData;
-        this._tPAUSE = solverSettings._tPAUSE.getValue();
         this._uniqueFileId = uniqueFileId;
         _scripter = scripter;
         _fileManager = fileMgr;
@@ -171,31 +156,15 @@ public final class ProjectData implements Serializable {
         _uniqueFileId = this.importASCII(ascii, isBackupRead, modelFileName, validatedAcValues);
     }
 
-    static void preflightTransientSettings(String[] ascii) {
-        var tokens = new TokenMap(ascii, true);
-        readOutputStart(tokens);
-        readTransientUic(ascii, tokens);
-    }
-
-    private static boolean readTransientUic(String[] ascii, TokenMap tokens) {
-        if (!tokens.containsToken("transientUic")) return false;
-        long count = java.util.Arrays.stream(ascii).filter(line ->
-                line.strip().split("\\s+", 2)[0].equals("transientUic")).count();
-        String value = tokens.readDataLine("transientUic", "");
-        if (count != 1 || !List.of("0", "1").contains(value)) {
-            throw new IllegalArgumentException("The saved UIC setting must occur once and contain 0 or 1.");
+    /** Reads the run settings and refuses a bad value, because the desktop cannot show it and a save would replace it. */
+    static RunSettings readRunSettings(String[] ascii) {
+        var reading = RunSettings.read(ascii);
+        if (!reading.invalid().isEmpty()) {
+            throw new IllegalArgumentException(reading.invalid().stream()
+                    .map(bad -> "The saved run setting " + bad.key() + " on line " + bad.line() + " is not valid.")
+                    .collect(java.util.stream.Collectors.joining("\n")));
         }
-        return value.equals("1");
-    }
-
-    private static double readOutputStart(TokenMap tokens) {
-        if (!tokens.containsToken("tOUTPUT_START")) return 0;
-        double start = tokens.readDataLine("tOUTPUT_START", Double.NaN);
-        double stop = tokens.readDataLine("tDURATION", Double.NaN);
-        if (!gecko.core.simulation.SimulationTiming.validOutputStart(start, stop)) {
-            throw new IllegalArgumentException("Output start time must be finite and between zero and the stop time.");
-        }
-        return start;
+        return reading.settings().requireOutputStart();
     }
 
     static Map<Long, double[]> preflightRequiredAc(String[] ascii, String modelFileName) {
@@ -314,14 +283,7 @@ public final class ProjectData implements Serializable {
         asc.append("\nDtStor ").append(dFormat.format(new Date()));
         //------------------
         // Simulations-Einstellungen:
-        asc.append("\ntDURATION ").append(_tDURATION);
-        if (outputStartTime != 0) asc.append("\ntOUTPUT_START ").append(outputStartTime);
-        if (transientUic) asc.append("\ntransientUic 1");
-        asc.append("\ndt ").append(_dt);
-        asc.append("\ntPAUSE ").append(_tPAUSE);
-        asc.append("\nT_pre ").append(_T_pre);
-        asc.append("\ndt_pre ").append(_dt_pre);
-        asc.append("\nsolverType ").append(solverType);
+        runSettings.appendTo(asc);
         if (acSettings != null) asc.append('\n').append(AcMetadataCodec.SETTINGS).append(' ')
                 .append(AcMetadataCodec.encode(acSettings));
         if (!rootParameterDefinitions.isEmpty()) asc.append('\n').append(HierarchyMetadataCodec.ROOT_PARAMETERS).append(' ')
@@ -380,8 +342,7 @@ public final class ProjectData implements Serializable {
         if (isBackupRead) {
             return uniqueFileId;
         }
-        outputStartTime = readOutputStart(tokenMap);
-        transientUic = readTransientUic(ascii, tokenMap);
+        runSettings = readRunSettings(ascii);
         try {
             conversionIssues = ImportIssueCodec.decodeDocument(ascii);
         } catch (CircuitParseException error) {
@@ -408,8 +369,6 @@ public final class ProjectData implements Serializable {
          * local import/export does not show this fields!
          */
         if (tokenMap.containsToken("tDURATION")) {
-            _tDURATION = tokenMap.readDataLine("tDURATION", _tDURATION);
-            _dt = tokenMap.readDataLine("dt", _dt);
             String nameString = tokenMap.getLineString("path", "path ");
             GlobalFilePathes.datnamAbsLoadIPES = nameString.substring("path ".length());  // wichtig, weil Pfadname Leerzeichen enthalten kann
             fontSize = tokenMap.readDataLine("fontSize", fontSize);
@@ -429,25 +388,6 @@ public final class ProjectData implements Serializable {
             sizeY = size.y;
         }
 
-
-
-        if (tokenMap.containsToken("dt_pre")) {
-            _dt_pre = tokenMap.readDataLine("dt_pre", _dt_pre);
-        }
-
-        if (tokenMap.containsToken("solverType")) {
-            solverType = tokenMap.readDataLine("solverType", solverType);
-        }
-
-        if (tokenMap.containsToken("T_pre")) {
-            _T_pre = tokenMap.readDataLine("T_pre", _T_pre);
-        } else {
-            _T_pre = -1;
-        }
-
-        if (tokenMap.containsToken("tPAUSE")) {
-            _tPAUSE = tokenMap.readDataLine("tPAUSE", _tPAUSE);
-        }
 
 
         if (tokenMap.containsToken("dpix")) {
@@ -555,10 +495,6 @@ public final class ProjectData implements Serializable {
 
         // TODO: dataContainerSignals[] token is read but signal names are not applied.
         // Previously: NetzlisteCONTROL.globalData.setSignalName(row, sigNames[row]);
-
-        if (_dt_pre <= 0) {
-            _dt_pre = _dt;
-        }
 
         _allSheetComponents.clear();
 
@@ -945,13 +881,6 @@ public final class ProjectData implements Serializable {
     }
 
     void updateSolverSettings(final SolverSettings solverSettings) {
-        solverSettings.dt.setValueWithoutUndo(_dt);
-        solverSettings._tDURATION.setValueWithoutUndo(_tDURATION);
-        solverSettings.outputStartTime.setValueWithoutUndo(outputStartTime);
-        solverSettings.transientUic.setValueWithoutUndo(transientUic);
-        solverSettings._T_pre.setValueWithoutUndo(_T_pre);
-        solverSettings._dt_pre.setValueWithoutUndo(_dt_pre);
-        solverSettings.SOLVER_TYPE.setValueWithoutUndo(SolverType.getFromOldGeckoIndex(solverType));
-        solverSettings._tPAUSE.setValueWithoutUndo(_tPAUSE);
+        solverSettings.apply(runSettings);
     }
 }

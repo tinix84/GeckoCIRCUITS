@@ -892,7 +892,8 @@ class NativeAcDesktopTest {
         var model = new gecko.geckocircuits.circuit.EditorCircuitCapture().capture(editor._circuitSheet.getAllElements(),
                 MainWindow._solverSettings, MainWindow.optimizerParameterData, MainWindow._fileManager,
                 gecko.geckocircuits.circuit.EditorCircuitCapture.ScriptSources.EMPTY, MainWindow.getOpenFileName(),
-                editor.getAcSettings(), editor.getAcProvenance(), editor.getConversionIssues(), editor.getHierarchy()).toModel();
+                editor.getAcSettings(), editor.getAcProvenance(), editor.getConversionIssues(), editor.getHierarchy(),
+                editor.getRootParameterDefinitions()).toModel();
         var graph = CircuitTopology.resolve(model);
         var hierarchy = new gecko.core.io.HierarchyIndex(model);
         for (String caller : List.of("X1", "X2")) {
@@ -1527,7 +1528,7 @@ class NativeAcDesktopTest {
         var captured = new gecko.geckocircuits.circuit.EditorCircuitCapture().capture(editor._circuitSheet.getAllElements(),
                 MainWindow._solverSettings, MainWindow.optimizerParameterData, MainWindow._fileManager,
                 gecko.geckocircuits.circuit.EditorCircuitCapture.ScriptSources.EMPTY, "gate3-broken", editor.getAcSettings(),
-                editor.getAcProvenance()).toModel();
+                editor.getAcProvenance(), List.of(), null, List.of()).toModel();
         var coil = captured.getCircuitComponents().stream().filter(c -> c.getName().equals("LoL")).findFirst().orElseThrow();
         var node = CircuitTopology.resolve(captured).group(coil, CircuitTopology.Side.INPUT, 0);
         assertTrue(node == null || node.terminals().size() == 1);
@@ -1716,7 +1717,7 @@ class NativeAcDesktopTest {
         var snapshot = new gecko.geckocircuits.circuit.EditorCircuitCapture().capture(editor._circuitSheet.getAllElements(),
                 MainWindow._solverSettings, MainWindow.optimizerParameterData, MainWindow._fileManager,
                 gecko.geckocircuits.circuit.EditorCircuitCapture.ScriptSources.EMPTY, MainWindow.getOpenFileName(),
-                editor.getAcSettings(), editor.getAcProvenance());
+                editor.getAcSettings(), editor.getAcProvenance(), List.of(), null, List.of());
         var model = snapshot.toModel();
         var graph = CircuitTopology.resolve(model);
         var cap = model.getCircuitComponents().stream().filter(c -> c.getName().equals("C1")).findFirst().orElseThrow();

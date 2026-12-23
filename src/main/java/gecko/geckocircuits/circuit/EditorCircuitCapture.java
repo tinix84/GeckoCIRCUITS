@@ -42,37 +42,7 @@ public final class EditorCircuitCapture {
     public CircuitSnapshot capture(Iterable<? extends AbstractCircuitSheetComponent> elements,
             SolverSettings settings, OptimizerParameterData optimizer, GeckoFileManager files,
             ScriptSources scripts, String sourceName) throws IOException, CircuitFileParser.CircuitParseException {
-        return capture(elements, settings, optimizer, files, scripts, sourceName, null, null);
-    }
-
-    public CircuitSnapshot capture(Iterable<? extends AbstractCircuitSheetComponent> elements,
-            SolverSettings settings, OptimizerParameterData optimizer, GeckoFileManager files,
-            ScriptSources scripts, String sourceName, List<ImportIssue> conversionIssues)
-            throws IOException, CircuitFileParser.CircuitParseException {
-        return capture(elements, settings, optimizer, files, scripts, sourceName, null, null, conversionIssues);
-    }
-
-    public CircuitSnapshot capture(Iterable<? extends AbstractCircuitSheetComponent> elements,
-            SolverSettings settings, OptimizerParameterData optimizer, GeckoFileManager files,
-            ScriptSources scripts, String sourceName, AcDocumentSettings acSettings, AcProvenance provenance)
-            throws IOException, CircuitFileParser.CircuitParseException {
-        return capture(elements, settings, optimizer, files, scripts, sourceName, acSettings, provenance, List.of());
-    }
-
-    public CircuitSnapshot capture(Iterable<? extends AbstractCircuitSheetComponent> elements,
-            SolverSettings settings, OptimizerParameterData optimizer, GeckoFileManager files,
-            ScriptSources scripts, String sourceName, AcDocumentSettings acSettings, AcProvenance provenance,
-            List<ImportIssue> conversionIssues) throws IOException, CircuitFileParser.CircuitParseException {
-        return capture(elements, settings, optimizer, files, scripts, sourceName, acSettings, provenance, conversionIssues, null);
-    }
-
-    public CircuitSnapshot capture(Iterable<? extends AbstractCircuitSheetComponent> elements,
-            SolverSettings settings, OptimizerParameterData optimizer, GeckoFileManager files,
-            ScriptSources scripts, String sourceName, AcDocumentSettings acSettings, AcProvenance provenance,
-            List<ImportIssue> conversionIssues, CircuitHierarchy hierarchy)
-            throws IOException, CircuitFileParser.CircuitParseException {
-        return capture(elements, settings, optimizer, files, scripts, sourceName, acSettings, provenance, conversionIssues,
-                hierarchy, List.of());
+        return capture(elements, settings, optimizer, files, scripts, sourceName, null, null, List.of(), null, List.of());
     }
 
     public CircuitSnapshot capture(Iterable<? extends AbstractCircuitSheetComponent> elements,
@@ -102,16 +72,7 @@ public final class EditorCircuitCapture {
         section(ascii, "scripterImports", scripts.imports());
         section(ascii, "scripterDeclarations", scripts.declarations());
         section(ascii, "extraScriptSourceFiles", scripts.extraFiles());
-        ascii.append("\ntDURATION ").append(settings._tDURATION.getValue());
-        if (settings.transientUic.getValue()) ascii.append("\ntransientUic 1");
-        if (settings.outputStartTime.getValue() != 0) {
-            ascii.append("\ntOUTPUT_START ").append(settings.outputStartTime.getValue());
-        }
-        ascii.append("\ndt ").append(settings.dt.getValue());
-        ascii.append("\ntPAUSE ").append(settings._tPAUSE.getValue());
-        ascii.append("\nT_pre ").append(settings._T_pre.getValue());
-        ascii.append("\ndt_pre ").append(settings._dt_pre.getValue());
-        ascii.append("\nsolverType ").append(settings.SOLVER_TYPE.getValue().getOldGeckoIndex());
+        settings.toRunSettings().appendTo(ascii);
         appendAc(ascii, acSettings, provenance);
         appendHierarchy(ascii, hierarchy);
         appendRootParameters(ascii, rootParameters);
