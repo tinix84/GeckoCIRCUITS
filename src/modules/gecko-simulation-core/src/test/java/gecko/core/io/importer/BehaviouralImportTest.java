@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** LTspice B elements and the stock bv and bi symbols import to the opt-in behavioural law (ADR-0033). */
@@ -91,6 +93,34 @@ class BehaviouralImportTest {
                 .filter(fields -> Double.parseDouble(fields[0]) >= 80e-6)
                 .mapToDouble(fields -> Math.abs(Double.parseDouble(fields[1]))).max().orElseThrow();
         assertEquals(expected, peak, 0.01 * expected);
+    }
+
+    /** A probe without a second node reads ground, although an imported netlist solves against another reference node. */
+    @ParameterizedTest
+    @CsvSource({
+            "V=V(in)*2, 10", "'V=V(in,0)*2', 10", "V=V(in)*2+1, 11", "V=V(in)*V(mid), 12.5", "I=-V(in)*2m, 10"})
+    void singleEndedProbesReadGroundInTransient(String law, double expected) {
+        for (var solver : List.of(SolverType.SOLVER_BE, SolverType.SOLVER_TRZ)) {
+            var model = new SpiceImporter().withBehaviouralSources().convert("""
+                    * single-ended probes
+                    V1 in 0 5
+                    R1 in mid 1k
+                    R2 mid 0 1k
+                    B1 out 0 %s
+                    R3 out 0 1k
+                    .tran 0 10u 0 1u
+                    """.formatted(law), "probe.cir");
+            assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+            model.setSolverType(solver);
+            var preparation = new CircuitPreparation();
+            var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+            var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.toString());
+            var result = new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
+            assertTrue(result.isSuccess(), result.getErrorMessage());
+            float[] out = result.getSignalData(Arrays.asList(result.getSignalNames())
+                    .indexOf("V_" + component(model, "R3").getTerminalXLabels()[0]));
+            assertEquals(expected, out[out.length - 1], 1e-4, law + " " + solver);
+        }
     }
 
     @Test
