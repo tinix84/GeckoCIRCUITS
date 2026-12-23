@@ -1,6 +1,8 @@
 package gecko.core.ac;
 
+import gecko.core.allg.TechFormat;
 import gecko.core.io.AcMetadataCodec;
+import gecko.core.io.SpicePorts;
 import gecko.core.io.importer.SpiceValue;
 import java.util.List;
 import java.util.Locale;
@@ -53,6 +55,9 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         /** The run modes that can execute this law. */
         Set<RunMode> runModes();
 
+        /** The lines that a schematic shows beside a component of this type. An invalid expression is refused. */
+        List<String> labels(Map<String, String> parameters, SpicePorts type);
+
         /** The message for a component whose law does not admit the run mode. */
         default String refusal(RunMode mode, String component) {
             String remedy = mode == RunMode.AC ? "Use transient analysis"
@@ -65,6 +70,12 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
     /** The native parameters of an open semiconductor. The device iteration owns the whole law of such an element. */
     public static double[] openDeviceParameters() {
         return new double[]{1e12, 0, 1e-6, 1e12, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    }
+
+    private static String engineering(double value) { return new TechFormat().formatENG(value, 4); }
+
+    private static String engineering(String expression, Map<String, String> parameters) {
+        return engineering(SpiceValue.evaluate(expression, parameters));
     }
 
     private static void validateSource(String dc, String magnitude, String phaseDegrees, Map<String, String> parameters) {
@@ -140,6 +151,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         @Override public List<String> savedFields() { return List.of("CHARGE_V1", expression); }
         @Override public void validate(Map<String, String> parameters) { compile(parameters); }
         @Override public List<Integer> nativeSlots() { return List.of(); }
+        @Override public List<String> labels(Map<String, String> scope, SpicePorts type) { return List.of("Q = " + expression); }
     }
 
     /** An opt-in LTspice behavioural source: {@code V = expression} or, when {@code current}, {@code I = expression} (ADR-0033). */
@@ -158,6 +170,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         @Override public List<String> savedFields() { return List.of("BEHAVIOURAL_V1", current ? "I" : "V", expression); }
         @Override public void validate(Map<String, String> parameters) { compile(parameters); }
         @Override public List<Integer> nativeSlots() { return List.of(); }
+        @Override public List<String> labels(Map<String, String> scope, SpicePorts type) { return List.of((current ? "I = " : "V = ") + expression); }
     }
 
     public record Passive(String expression) implements Law {
@@ -176,6 +189,12 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         @Override
         public double[] nativeValues(Map<String, String> parameters, String instance) {
             return new double[]{SpiceValue.requirePositivePassive(SpiceValue.evaluate(expression, parameters), instance)};
+        }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            String value = engineering(expression, parameters);
+            return List.of(type == SpicePorts.RES ? "R = " + value + " Ω" : "C = " + value + " F");
         }
     }
 
@@ -234,6 +253,13 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
             return new double[]{origin.tested() ? evaluate(parameters).henries()
                     : SpiceValue.requirePositivePassive(SpiceValue.evaluate(expression, parameters), instance)};
         }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            var value = evaluate(parameters);
+            return List.of("L = " + engineering(value.henries()) + " H",
+                    "Rser = " + engineering(value.ohms()) + " Ω (" + value.mode().label() + ")");
+        }
     }
 
     public sealed interface Resistance permits ImportedDefault, ExplicitResistance { }
@@ -266,6 +292,12 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         public double[] nativeValues(Map<String, String> parameters, String instance) {
             return new double[]{SpiceValue.evaluate(dc, parameters)};
         }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            if (SpiceValue.evaluate(magnitude, parameters) == 0) return List.of("DC " + engineering(dc, parameters) + " V");
+            return List.of("AC " + engineering(magnitude, parameters) + " V ∠ " + engineering(phaseDegrees, parameters) + "°");
+        }
     }
 
     public record Current(String dc, String magnitude, String phaseDegrees) implements Law {
@@ -279,6 +311,11 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         @Override
         public double[] nativeValues(Map<String, String> parameters, String instance) {
             return new double[]{SpiceValue.evaluate(dc, parameters)};
+        }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            return List.of("AC " + engineering(magnitude, parameters) + " A ∠ " + engineering(phaseDegrees, parameters) + "°");
         }
     }
 
@@ -324,6 +361,11 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
             var diode = evaluate(parameters);
             return new double[]{diode.forwardVoltage(), diode.onResistance(), diode.offResistance()};
         }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            return List.of(modelName + " Vfwd = " + engineering(evaluate(parameters).forwardVoltage()) + " V");
+        }
     }
 
     /** Imported Level 1 MOSFET with drain, gate, and source terminals. */
@@ -350,6 +392,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         @Override public void validate(Map<String, String> scope) { evaluate(scope); }
         @Override public List<Integer> nativeSlots() { return List.of(); }
+        @Override public List<String> labels(Map<String, String> scope, SpicePorts type) { return List.of(modelName + (pChannel ? " (PMOS)" : " (NMOS)")); }
     }
 
     private static void requireLocalModelName(String modelName) {
@@ -381,6 +424,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         public double[] nativeValues(Map<String, String> parameters, String instance) {
             return new double[]{pnp ? 0 : 1};
         }
+        @Override public List<String> labels(Map<String, String> scope, SpicePorts type) { return List.of(modelName + " (AC bipolar)"); }
     }
 
     /** An explicitly selected, nominal-temperature AC diode law. */
@@ -456,6 +500,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         @Override public void validate(Map<String, String> parameters) { evaluate(parameters); }
         @Override public List<Integer> nativeSlots() { return List.of(); }
+        @Override public List<String> labels(Map<String, String> scope, SpicePorts type) { return List.of(modelName + (transientLaw ? " (exponential transient)" : " (exponential AC)")); }
     }
 
     public record EvaluatedDiode(double forwardVoltage, double onResistance, double offResistance) {
@@ -480,6 +525,11 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         public double[] nativeValues(Map<String, String> parameters, String instance) {
             return laplace ? new double[0] : new double[]{SpiceValue.evaluate(expression, parameters)};
         }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            return laplace ? List.of() : List.of("Gain = " + engineering(expression, parameters));
+        }
     }
 
     public record Transconductance(String expression) implements Law {
@@ -497,6 +547,11 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         @Override
         public double[] nativeValues(Map<String, String> parameters, String instance) {
             return new double[]{SpiceValue.evaluate(expression, parameters)};
+        }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            return List.of("gm = " + engineering(expression, parameters) + " S");
         }
     }
 }

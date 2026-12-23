@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import gecko.core.ac.AcComponent.RunMode;
 import gecko.core.io.AcMetadataCodec;
+import gecko.core.io.SpicePorts;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,33 +23,33 @@ class DeviceLawContractTest {
     private static final Set<RunMode> AC_AND_CORE = Set.of(RunMode.AC, RunMode.CORE_TRANSIENT);
 
     /** One example of a law and its expected facts. A law with two forms has one row for each form. */
-    record Row(AcComponent.Law law, String name, int terminals, String tag, Set<RunMode> modes, Integer... slots) {
+    record Row(AcComponent.Law law, String name, int terminals, String tag, Set<RunMode> modes, String labels, Integer... slots) {
         @Override public String toString() { return name + " " + law; }
     }
 
     static List<Row> rows() {
         return List.of(
-                new Row(new AcComponent.Passive("{x}"), "passive element", 2, "PASSIVE", ALL, 0),
-                new Row(new AcComponent.Inductance("{x}", "10m"), "AC inductor", 2, "INDUCTANCE", AC_ONLY, 0),
+                new Row(new AcComponent.Passive("{x}"), "passive element", 2, "PASSIVE", ALL, "C = 2 F", 0),
+                new Row(new AcComponent.Inductance("{x}", "10m"), "AC inductor", 2, "INDUCTANCE", AC_ONLY, "L = 2 H|Rser = 10e-3 Ω (Explicit positive)", 0),
                 new Row(new AcComponent.Inductance("{x}", new AcComponent.ImportedDefault(), AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C),
-                        "AC inductor", 2, "INDUCTANCE_ORIGIN_V1", AC_ONLY, 0),
+                        "AC inductor", 2, "INDUCTANCE_ORIGIN_V1", AC_ONLY, "L = 2 H|Rser = 1e-3 Ω (Imported default)", 0),
                 new Row(new AcComponent.Inductance("{x}", new AcComponent.ExplicitResistance("10m"), AcInputOrigin.PORTABLE_CIR),
-                        "AC inductor", 2, "INDUCTANCE_ORIGIN_V1", AC_ONLY, 0),
-                new Row(new AcComponent.Voltage("{x}", "", "1", "90"), "voltage source", 2, "VOLTAGE", ALL, 1),
-                new Row(new AcComponent.Current("{x}", "1", "90"), "current source", 2, "CURRENT", ALL, 1),
-                new Row(new AcComponent.Controlled("{x}", false), "voltage-controlled voltage source", 4, "GAIN", AC_ONLY, 0),
-                new Row(new AcComponent.Controlled("{x}/(1+s)", true), "voltage-controlled voltage source", 4, "LAPLACE", AC_ONLY),
-                new Row(new AcComponent.Transconductance("{x}"), "voltage-controlled current source", 4, "VCCS_V1", AC_ONLY, 0),
-                new Row(new AcComponent.IdealDiode("d", "{x}", "1m", "1Meg", AcInputOrigin.LEGACY), "ideal diode", 2, "IDEAL_DIODE_V1", AC_ONLY, 1, 2, 3),
-                new Row(new AcComponent.ExponentialDiode("d", "{x}", "1", "0", "0"), "exponential diode", 2, "EXPONENTIAL_DIODE_V2", AC_ONLY),
+                        "AC inductor", 2, "INDUCTANCE_ORIGIN_V1", AC_ONLY, "L = 2 H|Rser = 10e-3 Ω (Explicit positive)", 0),
+                new Row(new AcComponent.Voltage("{x}", "", "1", "90"), "voltage source", 2, "VOLTAGE", ALL, "AC 1 V ∠ 90°", 1),
+                new Row(new AcComponent.Current("{x}", "1", "90"), "current source", 2, "CURRENT", ALL, "AC 1 A ∠ 90°", 1),
+                new Row(new AcComponent.Controlled("{x}", false), "voltage-controlled voltage source", 4, "GAIN", AC_ONLY, "Gain = 2", 0),
+                new Row(new AcComponent.Controlled("{x}/(1+s)", true), "voltage-controlled voltage source", 4, "LAPLACE", AC_ONLY, ""),
+                new Row(new AcComponent.Transconductance("{x}"), "voltage-controlled current source", 4, "VCCS_V1", AC_ONLY, "gm = 2 S", 0),
+                new Row(new AcComponent.IdealDiode("d", "{x}", "1m", "1Meg", AcInputOrigin.LEGACY), "ideal diode", 2, "IDEAL_DIODE_V1", AC_ONLY, "d Vfwd = 2 V", 1, 2, 3),
+                new Row(new AcComponent.ExponentialDiode("d", "{x}", "1", "0", "0"), "exponential diode", 2, "EXPONENTIAL_DIODE_V2", AC_ONLY, "d (exponential AC)"),
                 new Row(new AcComponent.ExponentialDiode("d", "{x}", "1", "0", "0", "0", "1", "0.5", "100", "1n"),
-                        "exponential diode", 2, "EXPONENTIAL_DIODE_V3", AC_ONLY),
+                        "exponential diode", 2, "EXPONENTIAL_DIODE_V3", AC_ONLY, "d (exponential AC)"),
                 new Row(new AcComponent.ExponentialDiode("d", "{x}", "1", "0", "0", true),
-                        "exponential diode", 2, "EXPONENTIAL_DIODE_TRANSIENT_V1", CORE),
-                new Row(new AcComponent.Bipolar("q", true, "{x}", Map.of("bf", "100")), "bipolar transistor", 3, "BIPOLAR_V1", AC_ONLY, 6),
-                new Row(new AcComponent.Mosfet("m", true, "{x}", "1u", Map.of("kp", "20u", "vto", "-1")), "Level 1 MOSFET", 3, "MOSFET_TRANSIENT_V1", CORE),
-                new Row(new AcComponent.Behavioural("V(a)*{x}", true), "behavioural source", 2, "BEHAVIOURAL_V1", AC_AND_CORE),
-                new Row(new AcComponent.Charge("{x}*x"), "charge-defined capacitor", 2, "CHARGE_V1", AC_ONLY));
+                        "exponential diode", 2, "EXPONENTIAL_DIODE_TRANSIENT_V1", CORE, "d (exponential transient)"),
+                new Row(new AcComponent.Bipolar("q", true, "{x}", Map.of("bf", "100")), "bipolar transistor", 3, "BIPOLAR_V1", AC_ONLY, "q (AC bipolar)", 6),
+                new Row(new AcComponent.Mosfet("m", true, "{x}", "1u", Map.of("kp", "20u", "vto", "-1")), "Level 1 MOSFET", 3, "MOSFET_TRANSIENT_V1", CORE, "m (PMOS)"),
+                new Row(new AcComponent.Behavioural("V(a)*{x}", true), "behavioural source", 2, "BEHAVIOURAL_V1", AC_AND_CORE, "I = V(a)*{x}"),
+                new Row(new AcComponent.Charge("{x}*x"), "charge-defined capacitor", 2, "CHARGE_V1", AC_ONLY, "Q = {x}*x"));
     }
 
     @Test
@@ -103,6 +104,19 @@ class DeviceLawContractTest {
         assertEquals("Use AC analysis" + subject, row.law().refusal(RunMode.CORE_TRANSIENT, "X1"));
         assertEquals((row.modes().contains(RunMode.CORE_TRANSIENT) ? "Use the Core backend" : "Use AC analysis") + subject,
                 row.law().refusal(RunMode.LEGACY, "X1"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("rows")
+    void labelsItsComponent(Row row) {
+        var type = row.law() instanceof AcComponent.Passive ? SpicePorts.CAP : null;
+        assertEquals(row.labels(), String.join("|", row.law().labels(Map.of("x", "2"), type)));
+    }
+
+    @Test
+    void labelsAResistorAndADcSource() {
+        assertEquals(List.of("R = 1.5e3 Ω"), new AcComponent.Passive("1.5k").labels(Map.of(), SpicePorts.RES));
+        assertEquals(List.of("DC 5 V"), new AcComponent.Voltage("5", "", "0", "0").labels(Map.of(), SpicePorts.VOLTAGE));
     }
 
     @Test
