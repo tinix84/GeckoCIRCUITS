@@ -8,12 +8,6 @@ public final class SimulationTiming {
 
     private SimulationTiming() { }
 
-    static void validateInitial(double step, double duration) {
-        if (!positive(step)) throw new IllegalArgumentException(STEP_MESSAGE);
-        if (!positive(duration)) throw new IllegalArgumentException(DURATION_MESSAGE);
-        recordingCapacity(step, duration);
-    }
-
     static int recordingCapacity(double step, double duration) {
         double steps = Math.ceil(duration / step);
         if (!Double.isFinite(steps) || steps > MAXIMUM_STEPS) {

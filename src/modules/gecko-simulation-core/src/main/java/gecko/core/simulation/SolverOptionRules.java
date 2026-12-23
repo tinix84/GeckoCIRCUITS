@@ -19,11 +19,11 @@ import java.util.Objects;
 /**
  * Owns every rule about solver options: the valid range of each option, the combinations that cannot run together,
  * and the options that a circuit does not support. Circuit preparation applies the rules once, before any run state
- * exists. A run without a circuit has no preparation and applies {@link #validateSettings} itself.
+ * exists. The session and the solver do not check the options again. A run without a circuit has no preparation, so
+ * the engine applies {@link #validateSettings} to it.
  */
 public final class SolverOptionRules {
     private static final double WHOLE_STEP = 1e-9;
-    static final String GS_ADAPTIVE_MESSAGE = "The adaptive step does not support the Gear-Shichman solver.";
 
     private SolverOptionRules() { }
 
@@ -171,7 +171,9 @@ public final class SolverOptionRules {
             double preTime, double preStep) {
         var issues = new ArrayList<SettingIssue>();
         if (adaptive == null) return issues;
-        if (solver == SolverType.SOLVER_GS) issues.add(new SettingIssue("adaptiveStep", GS_ADAPTIVE_MESSAGE));
+        if (solver == SolverType.SOLVER_GS) {
+            issues.add(new SettingIssue("adaptiveStep", "The adaptive step does not support the Gear-Shichman solver."));
+        }
         if (!(adaptive.tolerance() > 0 && adaptive.tolerance() <= AdaptiveStepSettings.MAX_TOLERANCE)) {
             issues.add(new SettingIssue("adaptiveStep.tolerance", "Tolerance must be above 0 and at most 0.1."));
         }

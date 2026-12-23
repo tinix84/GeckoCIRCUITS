@@ -99,7 +99,6 @@ public final class SimulationSession implements AutoCloseable {
             ControlRuntime suppliedControl) {
         this.options = Objects.requireNonNull(options, "Execution options are required.");
         settings = Objects.requireNonNull(settings, "Solver settings are required.").copy();
-        SolverOptionRules.validateSettings(settings);
         double dt = settings.getStepWidth();
         double duration = settings.getSimulationDuration();
         recordingWindow = new RecordingWindow(model == null ? 0 : model.getOutputStartTime());
@@ -136,15 +135,6 @@ public final class SimulationSession implements AutoCloseable {
                 constructedControl = ControlRuntime.fromDeferred(model, dt, constructedNetlist,
                         features.controlSamplePeriod(), constructedThermal == null ? null : constructedThermal.netlist(),
                         features.controlSubsystemPeriods());
-            }
-            if (periodic) {
-                var issues = PeriodicSteadyStateValidation.circuitIssues(search.period(), constructedNetlist,
-                        constructedControl.calculators(), constructedThermal != null);
-                if (!issues.isEmpty()) {
-                    throw new IllegalArgumentException(issues.stream()
-                            .map(issue -> issue.parameterPath() + ": " + issue.message())
-                            .collect(java.util.stream.Collectors.joining(" ")));
-                }
             }
             // Validate the main grid now. Stage its live histories again after warmup.
             if (phase == Phase.WARMUP && mainStep != dt) constructedControl.prepareTimeStepChange(mainStep);
@@ -194,11 +184,12 @@ public final class SimulationSession implements AutoCloseable {
         return fromModel(circuit.newRunModel(), circuit.solverSettings(), options);
     }
 
+    /** Opens a session without a check of the settings. The caller applies {@link SolverOptionRules} first. */
     static SimulationSession fromModel(CircuitModel model, SolverSettingsCore settings, ExecutionOptions options) {
         return new SimulationSession(model, settings, options, null);
     }
 
-    /** Takes ownership of an assembled runtime after validating the execution arguments. */
+    /** Takes ownership of an assembled runtime. The caller applies {@link SolverOptionRules} first. */
     static SimulationSession fromModel(CircuitModel model, SolverSettingsCore settings, ExecutionOptions options,
             ControlRuntime control) {
         return new SimulationSession(model, settings, options, Objects.requireNonNull(control));
@@ -734,8 +725,6 @@ public final class SimulationSession implements AutoCloseable {
     private record Trace(double time, double[] volts, double[] currents, CircuitNetlist netlist) { }
 
     static int recordingCapacity(double dt, double duration) { return SimulationTiming.recordingCapacity(dt, duration); }
-
-    static void validateTiming(double dt, double duration) { SimulationTiming.validateInitial(dt, duration); }
 
     private static String[] fallbackSignalNames(CircuitModel model) {
         if (model != null && model.getDataContainerSignals() != null && model.getDataContainerSignals().length > 0) {

@@ -327,13 +327,6 @@ class AdaptiveStepTest {
     }
 
     @Test
-    void gearShichmanIsRejectedBeforeAnyAllocation() {
-        var failure = assertThrows(IllegalArgumentException.class,
-                () -> new ElectricalTimeStep(rc(), SolverType.SOLVER_GS, adaptive(1e-3, MIN, GRID)));
-        assertEquals(SolverOptionRules.GS_ADAPTIVE_MESSAGE, failure.getMessage());
-    }
-
-    @Test
     void anAdaptiveStepWithTheFeatureOffIsTheLegacyStep() {
         CircuitNetlist a = rc();
         CircuitNetlist b = rc();

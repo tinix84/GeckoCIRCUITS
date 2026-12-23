@@ -55,13 +55,8 @@ class PeriodicSteadyStateForcingTest {
     }
 
     @Test
-    void theConfirmedFlatPrefixPeriodIsRejectedByPreparationAndByTheSession() {
+    void theConfirmedFlatPrefixPeriodIsRejectedByPreparation() {
         assertRejectedWithPath(prepare(importModel(FLAT_PREFIX, .1, 1.5), .2), "periodicSteadyState.period");
-        var settings = new SolverSettingsCore(SolverType.SOLVER_BE, .1, 1.5)
-                .withFeatures(SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(.2, 1e-4, 10)));
-        var failure = assertThrows(IllegalArgumentException.class, () -> SimulationSession.fromModel(
-                importModel(FLAT_PREFIX, .1, 1.5), settings, ExecutionOptions.defaults()));
-        assertTrue(failure.getMessage().contains("periodicSteadyState.period"), failure.getMessage());
     }
 
     @Test
@@ -143,10 +138,9 @@ class PeriodicSteadyStateForcingTest {
         compared.addControlComponent(component(3, "limit", new double[]{1e9}, new String[0], "big"));
         compared.addControlComponent(component(46, "compare", new double[0], new String[]{"t", "big"}, "flag"));
         compared.addControlComponent(component(5, "scope", new double[0], new String[]{"flag"}));
-        var failure = assertThrows(IllegalArgumentException.class, () -> SimulationSession.fromModel(compared,
-                new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 1e-4).withFeatures(SolverFeatures.none().withPeriodicSteadyState(
-                        new PeriodicSteadyStateSettings(10e-6))), ExecutionOptions.defaults()));
-        assertTrue(failure.getMessage().contains("feeds another CONTROL block"), failure.getMessage());
+        var refused = SolverOptionRules.circuitIssues(compared, new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 1e-4)
+                .withFeatures(SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(10e-6))), false);
+        assertTrue(refused.getFirst().message().contains("feeds another CONTROL block"), refused.toString());
         var time = new TimeCalculator();
         var gate = new GateCalculator();
         gate.setInputSignal(0, time, 0);
@@ -172,9 +166,8 @@ class PeriodicSteadyStateForcingTest {
         // 125 kHz at 1 us gives a clamped triangle step of exactly 0.5, so the carrier period is exactly 8 steps.
         var settings = new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 2e-5)
                 .withFeatures(SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(8e-6)));
-        var failure = assertThrows(IllegalArgumentException.class,
-                () -> SimulationSession.fromModel(modulated(400, 125e3), settings, ExecutionOptions.defaults()));
-        assertTrue(failure.getMessage().contains("input frequency"), failure.getMessage());
+        var issues = SolverOptionRules.circuitIssues(modulated(400, 125e3), settings, false);
+        assertTrue(issues.getFirst().message().contains("input frequency"), issues.toString());
         try (var session = SimulationSession.fromModel(modulated(401, 125e3), settings, ExecutionOptions.defaults())) {
             session.run();
             assertTrue(session.steadyStateReport().converged(), session.steadyStateReport().toString());

@@ -135,9 +135,6 @@ final class ElectricalTimeStep {
             TransientSemiconductors nonlinearDevices) {
         this.nonlinearDevices = nonlinearDevices;
         this.adaptive = features.adaptiveStep();
-        if (adaptive != null && solverType == SolverType.SOLVER_GS) {
-            throw new IllegalArgumentException(SolverOptionRules.GS_ADAPTIVE_MESSAGE);
-        }
         this.zeroCrossing = features.zeroCrossing() || adaptive != null;
         this.netlist = netlist;
         nodeOrder = netlist.getNumericalNodeOrder();

@@ -187,9 +187,10 @@ public class HeadlessSimulationEngine {
             BooleanSupplier cancellationSignal) {
         CircuitModel circuitModel = parseCircuitModel(config);
         SolverSettingsCore settings = config.resolveSolverSettings(circuitModel);
-        validateSimulationSettings(settings.getStepWidth(), settings.getSimulationDuration());
-
-        if (circuitModel != null) {
+        if (circuitModel == null) {
+            // Without a circuit there is no preparation, so the option rules apply here.
+            SolverOptionRules.validateSettings(settings);
+        } else {
             var preparation = new CircuitPreparation();
             var prepared = preparation.prepare(preparation.capture(circuitModel),
                     new PreparationRequest(config.explicitSolverOverrides(), config.getParameterOverrides()));
@@ -209,7 +210,6 @@ public class HeadlessSimulationEngine {
             BooleanSupplier cancellationSignal, CircuitModel circuitModel, SolverSettingsCore settings) {
         double dt = settings.getStepWidth();
         double duration = settings.getSimulationDuration();
-        validateSimulationSettings(dt, duration);
 
         endTime = duration;
         currentTime = 0;
@@ -519,10 +519,6 @@ public class HeadlessSimulationEngine {
         double remaining = snapshot.nextTime() > snapshot.endTime() ? 0
                 : Math.floor((snapshot.endTime() - snapshot.nextTime()) / snapshot.stepWidth()) + 1;
         return snapshot.segmentSteps() + (int) remaining;
-    }
-
-    private static void validateSimulationSettings(double dt, double duration) {
-        SimulationSession.validateTiming(dt, duration);
     }
 
     private static CircuitModel parseCircuitModel(SimulationConfig config) {

@@ -108,8 +108,6 @@ class ZeroCrossingSessionTest {
         var issues = SolverOptionRules.settingsIssues(settings);
         assertEquals(List.of("zeroCrossing"), issues.stream().map(SolverOptionRules.SettingIssue::parameterPath).toList());
         assertThrows(IllegalArgumentException.class, () -> SolverOptionRules.validateSettings(settings));
-        assertThrows(IllegalArgumentException.class,
-                () -> SimulationSession.fromModel(model("buck_simple"), settings, ExecutionOptions.defaults()));
         assertTrue(SolverOptionRules.settingsIssues(settings.copy().withFeatures(SolverFeatures.none().withZeroCrossing(false))).isEmpty());
         var config = SimulationConfig.builder().circuitFile(Path.of(ZeroCrossingSessionTest.class
                 .getResource("/ipes/buck_simple.ipes").toURI()).toString()).solverType(SolverType.SOLVER_GS).zeroCrossing(true).build();

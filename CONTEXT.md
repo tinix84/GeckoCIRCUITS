@@ -68,6 +68,10 @@ An execution-ready circuit description with fixed configuration values and solve
 Each run has independent electrical and CONTROL state.
 _Avoid_: Live engine, stored circuit ID
 
+**Solver options**:
+The opt-in features of one run that a Circuit file does not describe, such as zero-crossing location or the periodic steady-state search. Each option is off by default. Circuit preparation refuses an invalid option or combination.
+_Avoid_: Solver settings, feature flags
+
 **Simulation session**:
 The independent numerical state, CONTROL state, and recordings retained while one prepared circuit executes.
 A session can retain its state after a Simulation segment ends.

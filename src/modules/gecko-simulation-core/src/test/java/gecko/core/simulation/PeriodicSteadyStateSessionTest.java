@@ -235,8 +235,6 @@ class PeriodicSteadyStateSessionTest {
         var combined = settings(1e-4, new PeriodicSteadyStateSettings(10e-6)).withPreCalculation(1e-4, 1e-6);
         assertTrue(SolverOptionRules.settingsIssues(combined).stream()
                 .anyMatch(issue -> issue.parameterPath().equals("preSimulationTime")));
-        assertThrows(IllegalArgumentException.class,
-                () -> SimulationSession.fromModel(constantModel(), combined, ExecutionOptions.defaults()));
     }
 
     @Test
@@ -256,10 +254,10 @@ class PeriodicSteadyStateSessionTest {
 
     @Test
     void aControlSineThatDoesNotCompleteWholeCyclesIsRejectedBeforeAllocation() {
-        var failure = assertThrows(IllegalArgumentException.class, () -> SimulationSession.fromModel(
-                sineThroughDelay(130e3, 7.5e-6), settings(1e-4, new PeriodicSteadyStateSettings(10e-6)), ExecutionOptions.defaults()));
-        assertTrue(failure.getMessage().contains("periodicSteadyState.period"), failure.getMessage());
-        assertTrue(failure.getMessage().contains("sine"), failure.getMessage());
+        var issues = SolverOptionRules.circuitIssues(sineThroughDelay(130e3, 7.5e-6),
+                settings(1e-4, new PeriodicSteadyStateSettings(10e-6)), false);
+        assertEquals("periodicSteadyState.period", issues.getFirst().parameterPath());
+        assertTrue(issues.getFirst().message().contains("sine"), issues.toString());
     }
 
     @Test
@@ -288,9 +286,8 @@ class PeriodicSteadyStateSessionTest {
         var model = new CircuitModel();
         model.addControlComponent(component(4, "noise", new double[]{405, 1, 1, 0, 0, 0.5, 0}, new String[0], "n"));
         model.addControlComponent(component(5, "scope", new double[0], new String[]{"n"}));
-        var failure = assertThrows(IllegalArgumentException.class, () -> SimulationSession.fromModel(
-                model, settings(1e-4, new PeriodicSteadyStateSettings(10e-6)), ExecutionOptions.defaults()));
-        assertTrue(failure.getMessage().contains("random"), failure.getMessage());
+        var issues = SolverOptionRules.circuitIssues(model, settings(1e-4, new PeriodicSteadyStateSettings(10e-6)), false);
+        assertTrue(issues.getFirst().message().contains("random"), issues.toString());
     }
 
     @Test

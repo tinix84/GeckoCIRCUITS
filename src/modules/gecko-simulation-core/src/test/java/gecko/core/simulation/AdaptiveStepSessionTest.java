@@ -117,8 +117,6 @@ class AdaptiveStepSessionTest {
 
         var invalid = base.copy().withFeatures(SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(0, 1e-9, Double.NaN)));
         assertThrows(IllegalArgumentException.class, () -> SolverOptionRules.validateSettings(invalid));
-        assertThrows(IllegalArgumentException.class, () -> SimulationSession.fromModel(new CircuitFileParser().parse(buck()),
-                invalid, ExecutionOptions.defaults()));
 
         var preparation = new CircuitPreparation();
         var snapshot = preparation.capture(new CircuitFileParser().parse(buck()));
@@ -137,8 +135,11 @@ class AdaptiveStepSessionTest {
                 new SolverOverrides(SolverType.SOLVER_GS, null, null, SolverFeatures.none()), Map.of())));
         var config = SimulationConfig.builder().circuitFile(buck()).solverType(SolverType.SOLVER_GS).adaptiveStep(ON).build();
         assertFalse(new HeadlessSimulationEngine().runSimulation(config).isSuccess());
-        assertThrows(IllegalArgumentException.class, () -> new ElectricalTimeStep(AdaptiveStepTest.rc(), SolverType.SOLVER_GS,
-                adaptive(ON)));
+        // A run without a circuit has no preparation, so the engine applies the rules.
+        var withoutCircuit = new HeadlessSimulationEngine().runSimulation(
+                SimulationConfig.builder().solverType(SolverType.SOLVER_GS).adaptiveStep(ON).build());
+        assertFalse(withoutCircuit.isSuccess());
+        assertTrue(withoutCircuit.getErrorMessage().contains("Gear-Shichman"), withoutCircuit.getErrorMessage());
     }
 
     private static float[] output(SimulationConfig config) {
