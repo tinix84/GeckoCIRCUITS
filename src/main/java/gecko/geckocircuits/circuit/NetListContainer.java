@@ -13,6 +13,7 @@
  */
 package gecko.geckocircuits.circuit;
 
+import gecko.core.ac.AcComponent.RunMode;
 import gecko.geckocircuits.circuit.circuitcomponents.AbstractCircuitBlockInterface;
 import gecko.geckocircuits.circuit.circuitcomponents.AbstractCircuitSource;
 import gecko.geckocircuits.control.NetzlisteCONTROL;
@@ -29,22 +30,14 @@ public final class NetListContainer {
 
     static void requireLegacySourceSupport(final Iterable<? extends AbstractCircuitBlockInterface> elements) {
         for (var element : elements) {
-            if (element.isCircuitEnabled() == Enabled.ENABLED && element.getAcComponent() != null
-                    && element.getAcComponent().law() instanceof gecko.core.ac.AcComponent.Mosfet) {
-                throw new IllegalArgumentException("Use the Core backend for Level 1 MOSFET " + element.getStringID());
-            }
-            if (element.isCircuitEnabled() == Enabled.ENABLED && element.getAcComponent() != null
-                    && element.getAcComponent().law() instanceof gecko.core.ac.AcComponent.ExponentialDiode diode
-                    && diode.transientLaw()) {
-                throw new IllegalArgumentException("Use the Core backend for exponential diode " + element.getStringID());
-            }
-            if (element.isCircuitEnabled() == Enabled.ENABLED && element.getAcComponent() != null
-                    && element.getAcComponent().law() instanceof gecko.core.ac.AcComponent.Behavioural) {
-                throw new IllegalArgumentException("Use the Core backend for behavioural source " + element.getStringID());
+            // The netlist drops both kinds of element, so neither can run wrong.
+            if (element.isCircuitEnabled() != Enabled.ENABLED || !element.allParentSubcircuitsEnabled()) continue;
+            if (element.getAcComponent() != null
+                    && !element.getAcComponent().law().runModes().contains(RunMode.LEGACY)) {
+                throw new IllegalArgumentException(element.getAcComponent().law().refusal(RunMode.LEGACY, element.getStringID()));
             }
             if (element instanceof AbstractCircuitSource source
-                    && source.getSimulationDomain() == ConnectorType.LK && source.isPwlSource()
-                    && source.isCircuitEnabled() == Enabled.ENABLED) {
+                    && source.getSimulationDomain() == ConnectorType.LK && source.isPwlSource()) {
                 throw new IllegalArgumentException("Use the Core backend for PWL source " + source.getStringID());
             }
         }

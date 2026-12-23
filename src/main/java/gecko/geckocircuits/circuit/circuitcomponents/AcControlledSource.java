@@ -1,5 +1,6 @@
 package gecko.geckocircuits.circuit.circuitcomponents;
 
+import gecko.core.ac.AcComponent.RunMode;
 import gecko.core.io.CircuitTopology.Side;
 import gecko.core.io.SpicePorts;
 import gecko.geckocircuits.circuit.AbstractBlockInterface;
@@ -8,6 +9,7 @@ import gecko.geckocircuits.circuit.AcEditorDialogs;
 import gecko.geckocircuits.control.Point;
 import java.awt.Graphics2D;
 import java.awt.Window;
+import java.util.List;
 
 abstract class AcControlledSource extends AbstractCircuitBlockInterface {
     AcControlledSource(SpicePorts ports) {
@@ -20,6 +22,11 @@ abstract class AcControlledSource extends AbstractCircuitBlockInterface {
     @Override
     protected Window openDialogWindow() {
         return AcEditorDialogs.componentDialog(this);
+    }
+
+    @Override
+    public final List<? extends CircuitComponent> getCircuitCalculatorsForSimulationStart() {
+        throw new IllegalArgumentException(getAcComponentOrLiteral().law().refusal(RunMode.LEGACY, getStringID()));
     }
 
     final void drawDiamond(Graphics2D graphics) {

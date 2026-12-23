@@ -110,13 +110,8 @@ public final class SolverOptionRules {
     public static List<SettingIssue> circuitIssues(CircuitModel model, SolverSettingsCore settings, boolean alreadyRejected) {
         var issues = new ArrayList<SettingIssue>();
         var features = settings.getFeatures();
-        boolean semiconductors = model.getCircuitComponents().stream().anyMatch(component -> component.getAcComponent() != null
-                && switch (component.getAcComponent().law()) {
-                    case AcComponent.ExponentialDiode diode -> diode.transientLaw();
-                    case AcComponent.Mosfet transistor -> true;
-                    case AcComponent.Behavioural source -> true;
-                    default -> false;
-                });
+        boolean semiconductors = model.getCircuitComponents().stream().anyMatch(component ->
+                component.getAcComponent() != null && needsDeviceIteration(component.getAcComponent().law()));
         if (semiconductors && (model.getHierarchy() != null || model.isTransientUic() || features.dcOperatingPoint()
                 || features.periodicSteadyState() != null || settings.getSolverType() == SolverType.SOLVER_GS)) {
             issues.add(new SettingIssue("solver", "Use backward Euler or trapezoidal integration on a flat circuit "
@@ -140,6 +135,12 @@ public final class SolverOptionRules {
                     features.periodicSteadyState()));
         }
         return issues;
+    }
+
+    /** Tells whether the electrical step solves this law by iteration. Such a law limits the solver options. */
+    public static boolean needsDeviceIteration(AcComponent.Law law) {
+        return law instanceof AcComponent.ExponentialDiode diode && diode.transientLaw()
+                || law instanceof AcComponent.Mosfet || law instanceof AcComponent.Behavioural;
     }
 
     /**

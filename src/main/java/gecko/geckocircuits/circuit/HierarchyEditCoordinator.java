@@ -3,7 +3,6 @@ package gecko.geckocircuits.circuit;
 import gecko.core.ac.AcComponent;
 import gecko.core.ac.ParameterDefinition;
 import gecko.core.io.CircuitHierarchy;
-import gecko.core.io.importer.SpiceValue;
 import gecko.geckocircuits.circuit.circuitcomponents.AbstractCircuitTerminal;
 import gecko.geckocircuits.circuit.circuitcomponents.SubcircuitBlock;
 import gecko.geckocircuits.control.Point;
@@ -47,7 +46,7 @@ final class HierarchyEditCoordinator {
             if (owned == null || owned.law().getClass() != law.getClass()) {
                 throw new IllegalArgumentException("Invalid AC law for " + peer.getStringID());
             }
-            validateLaw(law, scope(peer));
+            law.validate(scope(peer));
         }
         group(() -> peers.forEach(peer -> peer.setAcLawLocal(law)));
     }
@@ -97,7 +96,7 @@ final class HierarchyEditCoordinator {
             }
             if (element instanceof AbstractBlockInterface block) {
                 if (block.getAcComponent() != null) {
-                    validateLaw(block.getAcComponent().law(), scope(block.getParentCircuitSheet(), newDocument, owner, newCall));
+                    block.getAcComponent().law().validate(scope(block.getParentCircuitSheet(), newDocument, owner, newCall));
                 }
                 if (!block.scalarBindings().isEmpty()) {
                     scalarValues.put(block, block.scopedScalarValues(
@@ -225,7 +224,7 @@ final class HierarchyEditCoordinator {
             var law = block.getAcComponentOrLiteral();
             block.setAcComponentWithoutUndo(law);
             for (var owner : owners) {
-                validateLaw(law.law(), scope(owner._myCircuitSheet, editor.getHierarchy(), null, null));
+                law.law().validate(scope(owner._myCircuitSheet, editor.getHierarchy(), null, null));
                 if (owner._myCircuitSheet.getLocalSheetComponents().stream().anyMatch(component -> component != source
                         && component instanceof AbstractBlockInterface peer
                         && peer.getStringID().equalsIgnoreCase(block.getStringID()))) {
@@ -367,35 +366,5 @@ final class HierarchyEditCoordinator {
         }
         editor.setDirtyFlag();
         editor._visibleCircuitSheet.repaint();
-    }
-
-    private static void validateLaw(AcComponent.Law law, Map<String, String> scope) {
-        switch (law) {
-            case AcComponent.Passive passive -> requirePositive(SpiceValue.evaluate(passive.expression(), scope));
-            case AcComponent.Inductance inductor -> inductor.evaluate(scope);
-            case AcComponent.Voltage voltage -> validateSource(voltage.dc(), voltage.magnitude(), voltage.phaseDegrees(), scope);
-            case AcComponent.Current current -> validateSource(current.dc(), current.magnitude(), current.phaseDegrees(), scope);
-            case AcComponent.IdealDiode diode -> diode.evaluate(scope);
-            case AcComponent.ExponentialDiode diode -> diode.validate(scope);
-            case AcComponent.Mosfet transistor -> transistor.evaluate(scope);
-            case AcComponent.Behavioural behavioural -> behavioural.compile(scope);
-            case AcComponent.Charge charge -> charge.compile(scope);
-            case AcComponent.Bipolar transistor -> transistor.validate(scope);
-            case AcComponent.Transconductance lawG -> SpiceValue.evaluate(lawG.expression(), scope);
-            case AcComponent.Controlled controlled -> {
-                if (controlled.laplace()) SpiceValue.transfer(controlled.expression(), scope);
-                else SpiceValue.evaluate(controlled.expression(), scope);
-            }
-        }
-    }
-
-    private static void validateSource(String dc, String magnitude, String phase, Map<String, String> scope) {
-        SpiceValue.evaluate(dc, scope);
-        SpiceValue.evaluate(phase, scope);
-        if (SpiceValue.evaluate(magnitude, scope) < 0) throw new IllegalArgumentException("Require a nonnegative AC magnitude.");
-    }
-
-    private static void requirePositive(double value) {
-        if (value <= 0) throw new IllegalArgumentException("Require a positive component value.");
     }
 }

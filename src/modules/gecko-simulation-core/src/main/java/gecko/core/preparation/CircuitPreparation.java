@@ -62,12 +62,13 @@ public final class CircuitPreparation {
             return prepareAc(base, model, request);
         }
         boolean hierarchy = model.getHierarchy() != null;
-        if ((hierarchy && !supportsTransientHierarchy(model)) || model.getCircuitComponents().stream().anyMatch(component ->
-                component.getAcComponent() != null && component.getAcComponent().law() instanceof AcComponent.Inductance)) {
+        var inductor = model.getCircuitComponents().stream().map(CircuitModel.ComponentData::getAcComponent)
+                .filter(owned -> owned != null && owned.law() instanceof AcComponent.Inductance).findFirst();
+        if ((hierarchy && !supportsTransientHierarchy(model)) || inductor.isPresent()) {
             return new PreparationResult.Rejected(new ReadinessReport(ReadinessReport.Outcome.UNSUPPORTED,
                     List.of(new Diagnostic("UNSUPPORTED_TRANSIENT_LAW", Diagnostic.Category.CAPABILITY, Diagnostic.Severity.ERROR,
                             hierarchy ? "Transient hierarchy requires ordinary R/C, constant electrical sources and root voltage observation."
-                                    : "Select AC analysis for the imported series resistance law.",
+                                    : inductor.get().law().refusal(AcComponent.RunMode.CORE_TRANSIENT, inductor.get().instance()),
                             "LK", null, "analysis", model.getFilePath()))));
         }
         for (var finding : CircuitConfiguration.normalize(model)) {
@@ -153,14 +154,10 @@ public final class CircuitPreparation {
     private static List<Diagnostic> lawIssues(CircuitModel execution) {
         var issues = new ArrayList<Diagnostic>();
         for (var component : execution.getCircuitComponents()) {
-            if (component.getAcComponent() == null) continue;
+            var owned = component.getAcComponent();
+            if (owned == null || !SolverOptionRules.needsDeviceIteration(owned.law())) continue;
             try {
-                switch (component.getAcComponent().law()) {
-                    case AcComponent.ExponentialDiode diode when diode.transientLaw() -> diode.validate(execution.rootParameterMap());
-                    case AcComponent.Mosfet transistor -> transistor.evaluate(execution.rootParameterMap());
-                    case AcComponent.Behavioural source -> source.compile(execution.rootParameterMap());
-                    default -> { }
-                }
+                owned.law().validate(execution.rootParameterMap());
             } catch (IllegalArgumentException error) {
                 issues.add(invalidSetting(component.getName(), error.getMessage()));
             }
