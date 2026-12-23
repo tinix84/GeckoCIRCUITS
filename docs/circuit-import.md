@@ -104,7 +104,7 @@ Some device laws are off by default. In the desktop, select them in the options 
 
 An `.asc` import with bipolar transistors needs a file with local `.model` cards. Select the file in the dialog, or use `--model-cards` after `--symbols`. An `.asc` import with exponential diodes can read a diode model library. Select the file in the dialog, or use `--diode-library` after `--symbols`.
 
-The import stops with a message when a choice cannot apply to the circuit. The open circuit does not change.
+The import stops with a message for an invalid combination of choices. It also stops when a transient circuit has no exponential diode for that choice, or when bipolar transistors have no AC analysis. The open circuit does not change.
 
 ## Linear alternating current analysis
 

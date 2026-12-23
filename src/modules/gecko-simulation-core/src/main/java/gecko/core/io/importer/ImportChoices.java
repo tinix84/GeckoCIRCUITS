@@ -67,9 +67,8 @@ public record ImportChoices(Set<OptInLaw> laws, Path modelCards, Path diodeLibra
         }
     }
 
-    /** PLECS models have no opt-in law. The behavioural source choice has no effect there. */
-    void requirePlecs() {
-        requireNetlist();
+    /** Refuses the transistor laws for command line input that is not a .cir netlist or an LTspice schematic. */
+    void refuseTransistors() {
         refuseMosfets();
         if (has(OptInLaw.BIPOLAR_TRANSISTORS)) throw bipolarWithoutAc();
     }

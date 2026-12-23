@@ -57,6 +57,19 @@ class ImportChoicesTest {
         }
     }
 
+    @Test
+    void theCommandLineRefusesTransistorsForAnUnknownExtension() throws Exception {
+        var input = Files.writeString(directory.resolve("amplifier.net"),
+                "V1 a 0 0 AC 1\nR1 a b 1k\nC1 b 0 1u\n.ac dec 1 1 10\n");
+        var accepted = directory.resolve("accepted.ipes");
+        assertEquals(0, Main.run(new String[]{input.toString(), accepted.toString()}, System.out, System.err));
+        for (OptInLaw law : Set.of(OptInLaw.BIPOLAR_TRANSISTORS, OptInLaw.LEVEL_ONE_MOSFETS)) {
+            var output = directory.resolve(law + ".ipes");
+            assertEquals(1, Main.run(new String[]{input.toString(), output.toString(), law.flag()}, System.out, System.err));
+            assertFalse(Files.exists(output));
+        }
+    }
+
     private static void assertRefused(String message, Executable action) {
         assertEquals(message, assertThrows(IllegalArgumentException.class, action).getMessage());
     }

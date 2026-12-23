@@ -39,7 +39,9 @@ record LtspiceImportOptions(AcInputOrigin origin, ImportChoices choices) {
         var modelCards = new JTextField(30);
         var diodeLibrary = new JTextField(30);
         var panel = new JPanel(new GridLayout(0, 1, 0, 4));
-        panel.add(new JLabel("Originating AC configuration"));
+        var profileLabel = new JLabel("Originating AC configuration");
+        profileLabel.setLabelFor(profile);
+        panel.add(profileLabel);
         panel.add(profile);
         laws.values().forEach(panel::add);
         addFile(panel, "Bipolar model card file (optional)", modelCards, directory);
@@ -50,11 +52,12 @@ record LtspiceImportOptions(AcInputOrigin origin, ImportChoices choices) {
                 .map(Map.Entry::getKey).collect(Collectors.toSet());
         return new LtspiceImportOptions(TESTED.equals(profile.getSelectedItem())
                 ? AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C : AcInputOrigin.UNSELECTED_ASC,
-                new ImportChoices(selected, path(modelCards), path(diodeLibrary)));
+                new ImportChoices(selected, path(modelCards, directory), path(diodeLibrary, directory)));
     }
 
     private static void addFile(JPanel panel, String label, JTextField field, File directory) {
         var browse = new JButton("Browse…");
+        browse.getAccessibleContext().setAccessibleName("Browse: " + label);
         browse.addActionListener(event -> {
             var chooser = new JFileChooser(directory);
             chooser.setDialogTitle(label);
@@ -69,7 +72,8 @@ record LtspiceImportOptions(AcInputOrigin origin, ImportChoices choices) {
         panel.add(row);
     }
 
-    private static Path path(JTextField field) {
-        return field.getText().isBlank() ? null : Path.of(field.getText().strip());
+    /** A relative path starts at the folder of the schematic. */
+    private static Path path(JTextField field, File directory) {
+        return field.getText().isBlank() ? null : directory.toPath().resolve(field.getText().strip());
     }
 }

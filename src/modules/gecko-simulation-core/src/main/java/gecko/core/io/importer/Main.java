@@ -74,8 +74,8 @@ public final class Main {
             } else {
                 String source = Files.readString(input, StandardCharsets.UTF_8);
                 var choices = new ImportChoices(laws, null, null);
+                if (!lowerName.endsWith(".cir")) choices.refuseTransistors();
                 if (lowerName.endsWith(".plecs")) {
-                    choices.requirePlecs();
                     model = new PlecsImporter().convert(source, inputName);
                     choices.requireUse(model);
                 } else {
