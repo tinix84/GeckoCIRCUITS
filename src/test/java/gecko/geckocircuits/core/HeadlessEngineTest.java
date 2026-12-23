@@ -23,10 +23,11 @@ import org.junit.jupiter.api.Test;
 
 import gecko.geckocircuits.math.Matrix;
 import gecko.geckocircuits.math.LUDecomposition;
-import gecko.geckocircuits.circuit.matrix.SolverContext;
-import gecko.geckocircuits.circuit.matrix.StamperRegistry;
-import gecko.geckocircuits.circuit.matrix.IMatrixStamper;
-import gecko.geckocircuits.circuit.circuitcomponents.CircuitTyp;
+import gecko.core.circuit.matrix.SolverContext;
+import gecko.core.circuit.matrix.StamperRegistry;
+import gecko.core.circuit.matrix.IMatrixStamper;
+import gecko.core.allg.SolverType;
+import gecko.core.circuit.circuitcomponents.CircuitTypCore;
 
 /**
  * Tests verifying that the simulation engine can run in headless mode
@@ -104,9 +105,9 @@ class HeadlessEngineTest {
 
             StamperRegistry registry = StamperRegistry.createDefault();
 
-            assertNotNull(registry.getStamper(CircuitTyp.LK_R), "Resistor");
-            assertNotNull(registry.getStamper(CircuitTyp.LK_C), "Capacitor");
-            assertNotNull(registry.getStamper(CircuitTyp.LK_L), "Inductor");
+            assertNotNull(registry.getStamper(CircuitTypCore.LK_R), "Resistor");
+            assertNotNull(registry.getStamper(CircuitTypCore.LK_C), "Capacitor");
+            assertNotNull(registry.getStamper(CircuitTypCore.LK_L), "Inductor");
         }
 
         @Test
@@ -114,10 +115,10 @@ class HeadlessEngineTest {
         void stampingHeadless() {
 
             StamperRegistry registry = StamperRegistry.createDefault();
-            IMatrixStamper resistor = registry.getStamper(CircuitTyp.LK_R);
+            IMatrixStamper resistor = registry.getStamper(CircuitTypCore.LK_R);
 
             double[][] G = new double[3][3];
-            resistor.stampMatrixA(G, 0, 1, 0, new double[]{1000.0}, 1e-6);
+            resistor.stampMatrixA(G, 0, 1, 0, new double[]{1000.0}, 1e-6, SolverType.SOLVER_BE);
 
             assertTrue(G[0][0] > 0, "Should stamp conductance");
         }

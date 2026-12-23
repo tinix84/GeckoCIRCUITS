@@ -22,11 +22,14 @@ GeckoCIRCUITS
 ├── Entry Point: GeckoSim (gecko.GeckoSim)
 │   └── Operating Modes: STANDALONE (GUI), REMOTE (RMI), MMF, SIMULINK
 │
-├── Circuit Simulation Engine
+├── Simulation Core (src/modules/gecko-simulation-core, package gecko.core)
 │   ├── circuit/matrix/     → MNA matrix stamping (IMatrixStamper, StamperRegistry)
-│   ├── circuit/netlist/    → Netlist building & component definitions
-│   ├── circuit/simulation/ → Solver & integration (Backward Euler, Trapezoidal, Gear-Shichman)
-│   └── circuit/components/ → 50+ circuit component implementations
+│   ├── circuit/netlist/    → Netlist building
+│   └── simulation/         → Solver & time integration
+│
+├── Desktop Circuit Packages
+│   ├── circuit/                   → Legacy solver (LKMatrices, SimulationsKern)
+│   └── circuit/circuitcomponents/ → Circuit component definitions
 │
 ├── Control Blocks
 │   ├── control/calculators/ → 80+ control block classes (PI, PID, Gain, etc.)
@@ -50,7 +53,7 @@ GeckoCIRCUITS
 | Domain | Purpose | Extension Point | Difficulty |
 |--------|---------|-----------------|------------|
 | **Control Blocks** | Signal processing, PID, gains, logic | Extend `AbstractControlCalculatable` | Easy |
-| **Circuit Components** | Resistors, capacitors, switches, motors | Implement `IMatrixStamper`/`IStatefulStamper` | Medium |
+| **Circuit Components** | Resistors, capacitors, switches, motors | Implement `IMatrixStamper` in the simulation core | Medium |
 | **Matrix Operations** | MNA equation solving | Modify `LKMatrices`, solver implementations | Hard |
 | **Thermal Network** | Heat dissipation simulation | Similar to circuit domain (MNA-based) | Medium |
 
@@ -237,269 +240,76 @@ Where:
 
 Each component "stamps" its contribution into these matrices based on its model.
 
-### The IMatrixStamper Interface
+### Where the Code Lives
 
-Every circuit component implements this interface:
+The stampers are in the module `gecko-simulation-core`, in the package `gecko.core.circuit.matrix`. The solver that uses them is in `gecko.core.simulation`. The legacy backend of the desktop does not use stampers. It has its own solver in `LKMatrices`.
 
-```java
-public interface IMatrixStamper {
-    /**
-     * Stamp component's effect into A matrix (conductance)
-     * @param a            A matrix [nodes × nodes]
-     * @param nodeX, nodeY component nodes
-     * @param nodeZ        auxiliary node (for inductors, voltage sources)
-     * @param parameter    component parameters array
-     * @param dt           time step size (for implicit integration)
-     */
-    void stampMatrixA(double[][] a, int nodeX, int nodeY, int nodeZ,
-                      double[] parameter, double dt);
+`StamperRegistry` maps each supported component type to a class that implements `IMatrixStamper`. The solver calls only `stampMatrixA`. See the [Matrix Stampers API](../api/core/matrix-stampers.md) for the full interface.
 
-    /**
-     * Stamp component's effect into b vector (sources)
-     */
-    void stampVectorB(double[] b, int nodeX, int nodeY, int nodeZ,
-                      double[] parameter, double dt, double time,
-                      double[] previousValues);
+### Example: Temperature-Dependent Resistor
 
-    /**
-     * Calculate component current after matrix solution
-     */
-    double calculateCurrent(double nodeVoltageX, double nodeVoltageY,
-                           double[] parameter, double dt, double previousCurrent);
-
-    /**
-     * Weight factor for A-matrix: e.g., 1/R for resistor, C/dt for capacitor
-     */
-    double getAdmittanceWeight(double parameterValue, double dt);
-}
-```
-
-### Example: Resistor Stamper
+This stamper implements `R(T) = R0 * (1 + α * (T - T0))`:
 
 ```java
-// Simplified resistor implementation
-public class ResistorStamper implements IMatrixStamper {
+// File: src/modules/gecko-simulation-core/src/main/java/gecko/core/circuit/matrix/TemperatureResistorStamper.java
+package gecko.core.circuit.matrix;
 
-    @Override
-    public void stampMatrixA(double[][] a, int nodeX, int nodeY, int nodeZ,
-                            double[] parameter, double dt) {
-        double resistance = parameter[0];
-        double conductance = 1.0 / resistance;
-
-        // Stamp conductance at diagonal entries
-        a[nodeX][nodeX] += conductance;
-        a[nodeY][nodeY] += conductance;
-
-        // Stamp negative conductance at off-diagonal entries
-        a[nodeX][nodeY] -= conductance;
-        a[nodeY][nodeX] -= conductance;
-    }
-
-    @Override
-    public void stampVectorB(double[] b, int nodeX, int nodeY, int nodeZ,
-                            double[] parameter, double dt, double time,
-                            double[] previousValues) {
-        // Resistor is purely passive; no source contribution
-    }
-
-    @Override
-    public double calculateCurrent(double vx, double vy, double[] parameter,
-                                  double dt, double previousCurrent) {
-        double resistance = parameter[0];
-        return (vx - vy) / resistance;  // Ohm's law
-    }
-
-    @Override
-    public double getAdmittanceWeight(double parameterValue, double dt) {
-        return 1.0 / parameterValue;  // 1/R
-    }
-}
-```
-
-### Step-by-Step: Add a Custom Nonlinear Resistor
-
-Let's implement a temperature-dependent resistor: `R(T) = R0 * (1 + α * ΔT)`
-
-**Step 1: Create the stamper**
-
-```java
-// File: circuit/matrix/TemperatureResistorStamper.java
-package gecko.geckocircuits.circuit.matrix;
+import gecko.core.allg.SolverType;
 
 public class TemperatureResistorStamper implements IMatrixStamper {
 
+    private static final double MIN_RESISTANCE = 1e-9;
+
+    // parameter[0] = R0, parameter[1] = α, parameter[2] = T, parameter[3] = T0
+    private static double resistance(double[] parameter) {
+        double value = parameter[0] * (1.0 + parameter[1] * (parameter[2] - parameter[3]));
+        return Math.max(value, MIN_RESISTANCE);
+    }
+
     @Override
-    public void stampMatrixA(double[][] a, int nodeX, int nodeY, int nodeZ,
-                            double[] parameter, double dt) {
-        // parameter[0] = base resistance R0
-        // parameter[1] = temperature coefficient α
-        // parameter[2] = current temperature T
-        // parameter[3] = reference temperature T0
-
-        double r0 = parameter[0];
-        double alpha = parameter[1];
-        double temp = parameter[2];
-        double tempRef = parameter[3];
-
-        double resistance = r0 * (1.0 + alpha * (temp - tempRef));
-        double conductance = 1.0 / resistance;
-
-        a[nodeX][nodeX] += conductance;
-        a[nodeY][nodeY] += conductance;
-        a[nodeX][nodeY] -= conductance;
-        a[nodeY][nodeX] -= conductance;
+    public void stampMatrixA(MatrixCoefficients a, int nodeX, int nodeY, int nodeZ,
+                             double[] parameter, double dt, SolverType solverType) {
+        double conductance = 1.0 / resistance(parameter);
+        a.add(nodeX, nodeX, conductance);
+        a.add(nodeY, nodeY, conductance);
+        a.add(nodeX, nodeY, -conductance);
+        a.add(nodeY, nodeX, -conductance);
     }
 
     @Override
     public void stampVectorB(double[] b, int nodeX, int nodeY, int nodeZ,
-                            double[] parameter, double dt, double time,
-                            double[] previousValues) {
-        // No source term
+                             double[] parameter, double dt, double time,
+                             double[] previousValues) {
+        // A resistor has no source term
     }
 
     @Override
-    public double calculateCurrent(double vx, double vy, double[] parameter,
-                                  double dt, double previousCurrent) {
-        double r0 = parameter[0];
-        double alpha = parameter[1];
-        double temp = parameter[2];
-        double tempRef = parameter[3];
-
-        double resistance = r0 * (1.0 + alpha * (temp - tempRef));
-        return (vx - vy) / resistance;
+    public double calculateCurrent(double nodeVoltageX, double nodeVoltageY,
+                                   double[] parameter, double dt, double previousCurrent) {
+        return (nodeVoltageX - nodeVoltageY) / resistance(parameter);
     }
 
     @Override
-    public double getAdmittanceWeight(double parameterValue, double dt) {
-        // parameterValue is the effective resistance
-        return 1.0 / parameterValue;
+    public double getAdmittanceWeight(double resistance, double dt) {
+        return 1.0 / Math.max(resistance, MIN_RESISTANCE);
     }
 }
 ```
 
-**Step 2: Register in StamperRegistry**
+### Connect a New Component Type to the Solver
 
-```java
-// In your simulation initialization
-StamperRegistry registry = StamperRegistry.createDefault();
-registry.register(CircuitTyp.LK_R, new TemperatureResistorStamper());
-```
+1. Add the type to `CircuitTypCore`. Use the same type number in the desktop enum `CircuitTyp`.
+2. Register the stamper in `StamperRegistry.registerDefaults()`. The solver makes its own default registry, so a stamper in a different registry has no effect.
+3. If the component has a source or a history term, add it to `MatrixSolver.buildVectorB`.
+4. Add the branch current to `ComponentCurrentCalculator`.
+5. If a parameter of the stamper can change during a simulation, make sure that `ElectricalTimeStep.matrixInput` reads it. For a circuit with a wire reference, the solver builds matrix A again only when the time step or one of these values changes. The temperature in `parameter[2]` of the example is not one of them.
 
-### Stateful Components: IStatefulStamper
+### Switching Components
 
-Components that can change state (diodes, switches, thyristors) use `IStatefulStamper`:
+The stampers of the switches and diodes read the present resistance from `parameter[0]`. Two classes change that value during a simulation:
 
-```java
-public interface IStatefulStamper extends IMatrixStamper {
-    /** Check if component should turn on/off based on voltages/currents */
-    void updateState(double vx, double vy, double current, double time);
-
-    /** Returns true if state changed (matrix needs re-factorization) */
-    boolean isStateChanged();
-
-    /** Reset state-changed flag after solver convergence */
-    void resetStateChange();
-
-    /** Get current ON/OFF state */
-    boolean isOn();
-
-    /** Force a specific state */
-    void setState(boolean on);
-
-    /** Effective resistance (depends on state) */
-    double getCurrentResistance();
-}
-```
-
-**Example: Ideal Switch (On/Off)**
-
-```java
-public class IdealSwitchStamper implements IStatefulStamper {
-    private boolean _isOn = false;
-    private boolean _stateChanged = false;
-    private static final double ON_RESISTANCE = 0.001;    // 1 mΩ
-    private static final double OFF_RESISTANCE = 1e9;     // 1 GΩ
-
-    @Override
-    public void updateState(double vx, double vy, double current, double time) {
-        // Check if switch should toggle based on external signal
-        // (would be connected to a control input in practice)
-    }
-
-    @Override
-    public void stampMatrixA(double[][] a, int nodeX, int nodeY, int nodeZ,
-                            double[] parameter, double dt) {
-        double resistance = _isOn ? ON_RESISTANCE : OFF_RESISTANCE;
-        double conductance = 1.0 / resistance;
-
-        a[nodeX][nodeX] += conductance;
-        a[nodeY][nodeY] += conductance;
-        a[nodeX][nodeY] -= conductance;
-        a[nodeY][nodeX] -= conductance;
-    }
-
-    @Override
-    public void stampVectorB(double[] b, int nodeX, int nodeY, int nodeZ,
-                            double[] parameter, double dt, double time,
-                            double[] previousValues) {
-        // No source
-    }
-
-    @Override
-    public double calculateCurrent(double vx, double vy, double[] parameter,
-                                  double dt, double previousCurrent) {
-        double resistance = _isOn ? ON_RESISTANCE : OFF_RESISTANCE;
-        return (vx - vy) / resistance;
-    }
-
-    @Override
-    public double getAdmittanceWeight(double parameterValue, double dt) {
-        double resistance = _isOn ? ON_RESISTANCE : OFF_RESISTANCE;
-        return 1.0 / resistance;
-    }
-
-    // IStatefulStamper methods
-    @Override
-    public boolean isStateChanged() {
-        return _stateChanged;
-    }
-
-    @Override
-    public void resetStateChange() {
-        _stateChanged = false;
-    }
-
-    @Override
-    public boolean isOn() {
-        return _isOn;
-    }
-
-    @Override
-    public void setState(boolean on) {
-        boolean old = _isOn;
-        _isOn = on;
-        _stateChanged = (old != on);
-    }
-
-    @Override
-    public double getCurrentResistance() {
-        return _isOn ? ON_RESISTANCE : OFF_RESISTANCE;
-    }
-}
-```
-
-### Component Registration: CircuitTyp Enum
-
-New circuit components must be registered in `CircuitTyp` enum:
-
-```java
-// File: circuit/circuitcomponents/CircuitTyp.java
-public enum CircuitTyp implements AbstractComponentTyp {
-    // ... existing types ...
-    LK_R(1, ResistorCircuit.TYPE_INFO),          // Resistor
-    LK_CUSTOM_NLRES(99, MyCustomNonlinearResistor.TYPE_INFO),  // Your component
-}
-```
+- `DomainCoupler` writes it when the gate signal of an ideal switch or a MOSFET changes. For a thyristor or an IGBT, it writes only the gate value.
+- `ElectricalTimeStep` writes it when a diode, thyristor or IGBT changes its state. It then corrects matrix A and vector b in place.
 
 ---
 
@@ -570,7 +380,13 @@ public class GainCalculatorTest {
 ### Writing Circuit Component Tests
 
 ```java
-// File: src/test/java/.../ResistorStamperTest.java
+// File: src/modules/gecko-simulation-core/src/test/java/gecko/core/circuit/matrix/ResistorStamperTest.java
+package gecko.core.circuit.matrix;
+
+import gecko.core.allg.SolverType;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
 public class ResistorStamperTest {
 
     @Test
@@ -579,7 +395,7 @@ public class ResistorStamperTest {
         double[][] a = new double[3][3];
         double[] parameter = {100.0};  // 100 Ω
 
-        stamper.stampMatrixA(a, 0, 1, 2, parameter, 0.001);
+        stamper.stampMatrixA(a, 0, 1, 2, parameter, 0.001, SolverType.SOLVER_BE);
 
         // Verify conductance stamping (1/100 = 0.01)
         assertEquals(0.01, a[0][0], 1e-6);
@@ -603,14 +419,14 @@ public class ResistorStamperTest {
 ### Coverage Thresholds
 
 Core packages must maintain **60%+ instruction coverage**:
-- `circuit.matrix`
-- `circuit.netlist`
 - `circuit.simulation`
 - `control.calculators`
 - `math`
 - `datacontainer`
 
-Check `CorePackageValidationTest` for enforced boundaries—any Swing/AWT imports in these packages will fail the build.
+`CorePackageValidationTest` fails the build on a Swing or AWT import in the GUI-free desktop packages. `CoreBoundaryTest` does the same for the simulation core.
+
+The coverage limits of the simulation core are in `src/modules/gecko-simulation-core/pom.xml`.
 
 ---
 
@@ -712,15 +528,14 @@ _outputSignal[2][0] = phase_c;  // Port 2
 
 ### 4. Registry Pattern
 
-Components and stampers are registered dynamically:
+The stamper registry maps each component type to its stamper:
 
 ```java
 StamperRegistry registry = StamperRegistry.createDefault();
-registry.register(CircuitTyp.LK_CUSTOM, new MyStamper());
-IMatrixStamper stamper = registry.getStamper(CircuitTyp.LK_CUSTOM);
+IMatrixStamper stamper = registry.getStamper(CircuitTypCore.LK_R);
 ```
 
-**Benefits:** Easy to mock, test, and swap implementations
+**Benefits:** Each stamper has its own unit test
 
 ### 5. State Management Pattern
 
