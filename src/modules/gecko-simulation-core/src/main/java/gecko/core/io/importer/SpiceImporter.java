@@ -14,6 +14,7 @@ import gecko.core.io.CircuitModel.ConnectionData;
 import gecko.core.io.CircuitResource;
 import gecko.core.io.ImportIssue;
 import gecko.core.io.SpicePorts;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -30,47 +31,33 @@ import java.util.regex.Pattern;
 
 /** Imports the documented SPICE element subset and retains unsupported source evidence. */
 public final class SpiceImporter {
-    private final boolean exponentialAcDiodes;
-    private final boolean bipolarAcTransistors;
-    private final boolean levelOneMosfets;
-    private boolean behaviouralSources;
-    private Map<String, String> diodeLibrary = Map.of();
+    private final ImportChoices choices;
+    private final Map<String, String> diodeLibrary;
 
-    /** AC exponential diodes resolve a model name no local card defines from these definitions, keyed by lower-case name. */
-    void withDiodeLibrary(Map<String, String> definitions) {
-        diodeLibrary = Map.copyOf(definitions);
-    }
-
-    /** Selects the opt-in behavioural source law for B elements (ADR-0033). Without it B elements stay unsupported. */
-    public SpiceImporter withBehaviouralSources() {
-        behaviouralSources = true;
-        return this;
-    }
-
+    /** Imports without an opt-in law. */
     public SpiceImporter() {
-        this(false);
+        this(ImportChoices.NONE);
     }
 
-    public SpiceImporter(boolean exponentialAcDiodes) {
-        this(exponentialAcDiodes, false);
+    public SpiceImporter(ImportChoices choices) {
+        this(choices, Map.of());
+        choices.requireNetlist();
     }
 
-    public SpiceImporter(boolean exponentialAcDiodes, boolean bipolarAcTransistors) {
-        this(exponentialAcDiodes, bipolarAcTransistors, false);
-    }
-
-    public SpiceImporter(boolean exponentialAcDiodes, boolean bipolarAcTransistors, boolean levelOneMosfets) {
-        this.exponentialAcDiodes = exponentialAcDiodes;
-        this.bipolarAcTransistors = bipolarAcTransistors;
-        this.levelOneMosfets = levelOneMosfets;
+    /** AC exponential diodes resolve a model name no local card defines from the library, keyed by lower-case name. */
+    SpiceImporter(ImportChoices choices, Map<String, String> diodeLibrary) {
+        this.choices = choices;
+        this.diodeLibrary = Map.copyOf(diodeLibrary);
     }
 
     record Line(int number, String text) { }
     private static final Pattern ASSIGNMENT = Pattern.compile("([a-zA-Z_][a-zA-Z_0-9]*)\\s*=\\s*(\\{[^}]*}|[^\\s,=]+)");
 
     public CircuitModel convert(String source, String sourceName) {
-        return convert(sourceName, source.hashCode(), lines(source), new LinkedHashMap<>(), Map.of(),
+        var model = convert(sourceName, source.hashCode(), lines(source), new LinkedHashMap<>(), Map.of(),
                 AcInputOrigin.PORTABLE_CIR, null, List.of()).model();
+        choices.requireUse(model);
+        return model;
     }
 
     record SheetResult(CircuitModel model, List<ParameterDefinition> parameters, Map<String, String> scope,
@@ -190,6 +177,7 @@ public final class SpiceImporter {
         nodes.putIfAbsent("0", "0");
         var names = new HashSet<String>();
         var behavioural = new ArrayList<ComponentData>();
+        var sheet = new Sheet(model, nodes, parameters, definitions, origin, child, ac, transientParsed);
         for (var line : lines) {
             String text = line.text();
             String directive = keyword(text);
@@ -207,7 +195,7 @@ public final class SpiceImporter {
             try {
                 String name = fields[0];
                 if (name.contains("/") || !names.add(name.toLowerCase(Locale.ROOT))) throw new IllegalArgumentException("Require a unique component name without slashes.");
-                String behaviour = behaviouralSources && fields.length == 4 ? behaviour(name, fields[3]) : null;
+                String behaviour = choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && fields.length == 4 ? behaviour(name, fields[3]) : null;
                 SpicePorts descriptor = behaviour != null && placement == null
                         ? (Character.toUpperCase(behaviour.charAt(0)) == 'I' ? SpicePorts.CURRENT : SpicePorts.VOLTAGE)
                         : placement == null ? SpicePorts.find(Character.toUpperCase(name.charAt(0)))
@@ -217,8 +205,8 @@ public final class SpiceImporter {
                     continue;
                 }
                 if (descriptor == null || descriptor == SpicePorts.E && !ac
-                        || descriptor == SpicePorts.BJT && (!ac || !bipolarAcTransistors)
-                        || descriptor == SpicePorts.MOSFET && (ac || !transientParsed || !levelOneMosfets || child != null)) {
+                        || descriptor == SpicePorts.BJT && (!ac || !choices.has(OptInLaw.BIPOLAR_TRANSISTORS))
+                        || descriptor == SpicePorts.MOSFET && (ac || !transientParsed || !choices.has(OptInLaw.LEVEL_ONE_MOSFETS) || child != null)) {
                     issue(model, line, "UNSUPPORTED_ELEMENT", name, "Unsupported SPICE element: " + name);
                     continue;
                 }
@@ -233,176 +221,26 @@ public final class SpiceImporter {
                         ? component(type, name, 8 + index % 6 * 10, 6 + index / 6 * 14, positive, negative) : placement;
                 if (placement != null) initializeTerminals(data, positive, negative);
                 data.getImportTokens().put("uniqueObjectIdentifier", Long.toString(10000L + index));
-                List<String> aliases = List.of(positive, negative);
-                AcComponent.Law law = null;
-                var scalarBindings = new HashMap<Integer, String>();
-                if (behaviour != null) {
-                    source(data, "0", model, parameters);
-                    String expression = behaviour.substring(behaviour.indexOf('=') + 1).strip();
-                    law = new AcComponent.Behavioural(expression, kind == 'I');
-                    behavioural.add(data);
-                } else switch (kind) {
-                    case 'R', 'L', 'C' -> {
-                        String[] args = arguments(fields[3]);
-                        if (kind == 'C' && args[0].regionMatches(true, 0, "q=", 0, 2)) {
-                            if (!behaviouralSources) throw new IllegalArgumentException("A charge-defined capacitor (Q=f(x)) is unsupported.");
-                            if (!ac) throw new IllegalArgumentException("A charge-defined capacitor (Q=f(x)) requires AC analysis.");
-                            args = arguments(fields[3].split(";", 2)[0]);
-                            if (args.length > 1) throw new IllegalArgumentException("Unsupported passive component attributes.");
-                            data.setNumericParameters(new double[11]);
-                            // x is the capacitor's own voltage.
-                            law = new AcComponent.Charge(OWN_VOLTAGE.matcher(args[0].substring(2)).replaceAll(
-                                    java.util.regex.Matcher.quoteReplacement("V(" + fields[1] + "," + fields[2] + ")")));
-                            behavioural.add(data);
-                            break;
-                        }
-                        double v = SpiceValue.requirePositivePassive(value(args[0], parameters), name);
-                        double[] values = new double[type == 1 ? 3 : type == 2 ? 5 : 11];
-                        values[0] = v;
-                        if (!ac) bindIfScoped(scalarBindings, 0, args[0]);
-                        if (ac && kind == 'L') {
-                            law = acInductance(fields[3], args, origin);
-                        } else if (args.length > 1) {
-                            if (args.length > 2 || kind == 'R' || !args[1].toLowerCase(Locale.ROOT).startsWith("ic=")) {
-                                throw new IllegalArgumentException("Unsupported passive component attributes.");
-                            }
-                            values[1] = value(args[1].substring(3), parameters);
-                            if (!ac) bindIfScoped(scalarBindings, 1, args[1].substring(3));
-                        }
-                        data.setNumericParameters(values);
-                        if (ac && (kind == 'R' || kind == 'C')) law = new AcComponent.Passive(args[0]);
-                    }
-                    case 'V', 'I' -> {
-                        if (ac) {
-                            var voltage = acVoltage(fields[3]);
-                            source(data, voltage.dc(), model, parameters);
-                            if (kind == 'I' && !voltage.waveform().isEmpty()) {
-                                throw new IllegalArgumentException("Unsupported transient AC current source waveform.");
-                            }
-                            law = kind == 'V' ? voltage : new AcComponent.Current(voltage.dc(),
-                                    voltage.magnitude(), voltage.phaseDegrees());
-                        } else {
-                            String spec = fields[3].strip().toUpperCase(Locale.ROOT);
-                            if (child != null && (spec.startsWith("PULSE") || spec.startsWith("SIN")
-                                    || piecewiseLinear(spec))) {
-                                issue(model, line, "UNSUPPORTED_HIERARCHY_CONTROL", name,
-                                        "Child waveform CONTROL components and resources are unsupported.");
-                                continue;
-                            }
-                            source(data, fields[3], model, parameters);
-                            if (data.getNumericParameters()[0] == 401) bindIfScoped(scalarBindings, 1, dcValue(fields[3]));
-                        }
-                    }
-                    case 'E', 'G' -> {
-                        String[] tail = fields[3].split("\\s+", 3);
-                        if (tail.length != 3) throw new IllegalArgumentException("Require two sensing nodes and a gain.");
-                        String sensePositive = node(nodes, tail[0]), senseNegative = node(nodes, tail[1]);
-                        aliases = List.of(positive, negative, sensePositive, senseNegative);
-                        assignPorts(data, descriptor, aliases);
-                        String expression = tail[2].strip();
-                        boolean laplace = expression.matches("(?is)^laplace\\s*=.*");
-                        if (laplace) expression = expression.substring(expression.indexOf('=') + 1).strip();
-                        if (kind == 'G') {
-                            if (laplace) throw new IllegalArgumentException("Require a scalar transconductance.");
-                            law = new AcComponent.Transconductance(expression);
-                            data.setNumericParameters(new double[]{value(expression, parameters)});
-                        } else {
-                            law = new AcComponent.Controlled(expression, laplace);
-                            data.setNumericParameters(new double[]{0});
-                        }
-                    }
-                    case 'D' -> {
-                        data.setNumericParameters(AcComponent.openDeviceParameters());
-                        String modelName = fields[3].strip();
-                        String definition = definitions.get(modelName.toLowerCase(Locale.ROOT));
-                        if (definition == null && ac && exponentialAcDiodes) {
-                            // LTspice netlists the stock default as `.model D D`; other names come from its library.
-                            definition = modelName.equalsIgnoreCase("d") ? "D" : diodeLibrary.get(modelName.toLowerCase(Locale.ROOT));
-                        }
-                        if ((ac || transientParsed) && exponentialAcDiodes && !isIdealDiodeModel(".model " + modelName + " " + definition)) {
-                            if (origin.tested() && !ac) {
-                                throw new IllegalArgumentException("Use the exponential diode with unselected SPICE import.");
-                            }
-                            law = exponentialDiode(modelName, definition, !ac);
-                        } else if (ac) {
-                            var expressions = idealDiodeExpressions(definition);
-                            var diode = new AcComponent.IdealDiode(modelName, expressions.get("vfwd"),
-                                    expressions.getOrDefault("ron", ""), expressions.getOrDefault("roff", ""), origin);
-                            var evaluated = diode.evaluate(parameters);
-                            data.getNumericParameters()[1] = evaluated.forwardVoltage();
-                            data.getNumericParameters()[2] = evaluated.onResistance();
-                            data.getNumericParameters()[3] = evaluated.offResistance();
-                            law = diode;
-                        } else if (definition == null || !modelType(definition).equals("d")) {
-                            issue(model, line, "DIODE_MODEL_APPROXIMATION", name, "The diode uses the native ideal piecewise-linear model.");
-                        } else {
-                            var args = new HashMap<String, String>();
-                            if (!assignments(modelArguments(definition), args)) throw new IllegalArgumentException("The diode model parameters are invalid.");
-                            if (args.containsKey("ron")) data.getNumericParameters()[2] = value(args.get("ron"), parameters);
-                            if (args.containsKey("roff")) data.getNumericParameters()[3] = value(args.get("roff"), parameters);
-                            if (args.containsKey("vfwd")) data.getNumericParameters()[1] = value(args.get("vfwd"), parameters);
-                            if (args.isEmpty() || args.keySet().stream().anyMatch(k -> !List.of("ron", "roff", "vfwd").contains(k))) {
-                                issue(model, line, "DIODE_MODEL_APPROXIMATION", name, "The diode model uses unsupported exponential behavior.");
-                            }
-                        }
-                    }
-                    case 'M' -> {
-                        var args = arguments(fields[3]);
-                        if (args.length < 4 || !args[0].equalsIgnoreCase(args[1])) {
-                            throw new IllegalArgumentException("Require an explicit source-tied MOSFET bulk and W and L.");
-                        }
-                        String modelName = args[2];
-                        String definition = definitions.get(modelName.toLowerCase(Locale.ROOT));
-                        if (definition == null || !List.of("nmos", "pmos").contains(modelType(definition))) {
-                            throw new IllegalArgumentException("Require a local NMOS or PMOS Level 1 model.");
-                        }
-                        var dimensions = CircuitHierarchy.parameters(parameterAssignments(
-                                String.join(" ", Arrays.copyOfRange(args, 3, args.length))));
-                        if (!dimensions.keySet().equals(java.util.Set.of("w", "l"))) {
-                            throw new IllegalArgumentException("Require MOSFET instance dimensions W and L.");
-                        }
-                        var transistor = new AcComponent.Mosfet(modelName, modelType(definition).equals("pmos"),
-                                dimensions.get("w"), dimensions.get("l"),
-                                CircuitHierarchy.parameters(parameterAssignments(modelArguments(definition))));
-                        transistor.evaluate(parameters);
-                        aliases = List.of(positive, negative, node(nodes, args[0]));
-                        assignPorts(data, descriptor, aliases);
-                        data.setNumericParameters(AcComponent.openDeviceParameters());
-                        law = transistor;
-                    }
-                    case 'Q' -> {
-                        var args = arguments(fields[3]);
-                        if (args.length < 2 || args.length > 4) {
-                            throw new IllegalArgumentException("Require an emitter node, local model, and optional area.");
-                        }
-                        String emitter = node(nodes, args[0]);
-                        int modelIndex = args.length > 2 && args[1].equals("0") ? 2 : 1;
-                        if (args.length > modelIndex + 2) {
-                            throw new IllegalArgumentException("Use an implicit or grounded bipolar substrate.");
-                        }
-                        String modelName = args[modelIndex];
-                        String definition = definitions.get(modelName.toLowerCase(Locale.ROOT));
-                        if (definition == null || !List.of("npn", "pnp").contains(modelType(definition))) {
-                            throw new IllegalArgumentException("Require a local NPN or PNP model.");
-                        }
-                        String area = args.length > modelIndex + 1 ? args[modelIndex + 1] : "1";
-                        if (area.toLowerCase(Locale.ROOT).startsWith("area=")) area = area.substring(5);
-                        var transistor = new AcComponent.Bipolar(modelName, modelType(definition).equals("pnp"), area,
-                                CircuitHierarchy.parameters(parameterAssignments(modelArguments(definition))));
-                        transistor.validate(parameters);
-                        aliases = List.of(positive, negative, emitter);
-                        assignPorts(data, descriptor, aliases);
-                        data.setNumericParameters(new double[18]);
-                        law = transistor;
-                    }
-                    case 'S' -> voltageSwitch(data, fields[3], model, parameters, definitions, nodes);
+                var element = new Element(line, fields, descriptor, positive, negative, data);
+                var conversion = behaviour != null ? behaviouralSource(sheet, element, behaviour) : switch (kind) {
+                    case 'R', 'L', 'C' -> passive(sheet, element);
+                    case 'V', 'I' -> independentSource(sheet, element);
+                    case 'E', 'G' -> controlledSource(sheet, element);
+                    case 'D' -> diode(sheet, element);
+                    case 'M' -> mosfet(sheet, element);
+                    case 'Q' -> bipolar(sheet, element);
+                    case 'S' -> switchElement(sheet, element);
                     default -> throw new IllegalArgumentException("Unsupported element.");
-                }
-                if (!scalarBindings.isEmpty()) data.setScalarBindings(scalarBindings);
+                };
+                if (conversion == null) continue;
+                AcComponent.Law law = conversion.law();
+                List<String> aliases = conversion.aliases();
+                if (!conversion.scalarBindings().isEmpty()) data.setScalarBindings(conversion.scalarBindings());
                 data.setSourceLocation(model.getFilePath() + ":" + line.number());
                 if (law != null) {
                     data.setAcComponent(new AcComponent(name, descriptor.ports().stream()
                             .map(SpicePorts.PortSpec::order).toList(), aliases, false, law));
+                    if (law instanceof AcComponent.Behavioural || law instanceof AcComponent.Charge) behavioural.add(data);
                     if (placement != null) {
                         assignPorts(data, descriptor, aliases.stream().map(alias -> "").toList());
                     }
@@ -445,6 +283,214 @@ public final class SpiceImporter {
             model.getControlComponents().get(index).getPosition()[1] = 5 + circuitRows * 14 + index / 6 * 12;
         }
         return new SheetResult(model, List.copyOf(orderedParameters), Map.copyOf(parameters), requiredInputs);
+    }
+
+    /** What one element conversion reads from its sheet. */
+    private record Sheet(CircuitModel model, Map<String, String> nodes, Map<String, String> parameters,
+                         Map<String, String> definitions, AcInputOrigin origin, ChildContext child,
+                         boolean ac, boolean transientParsed) { }
+
+    /** One element statement and the component that it fills. */
+    private record Element(Line line, String[] fields, SpicePorts descriptor, String positive, String negative,
+                           ComponentData data) {
+        String name() { return fields[0]; }
+        String spec() { return fields[3]; }
+        char kind() { return descriptor.designator(); }
+
+        Conversion twoTerminal(AcComponent.Law law, Map<Integer, String> scalarBindings) {
+            return new Conversion(law, List.of(positive, negative), scalarBindings);
+        }
+
+        Conversion twoTerminal(AcComponent.Law law) { return twoTerminal(law, Map.of()); }
+    }
+
+    /** The device law, or null for a native component, with the terminal aliases in port order. */
+    private record Conversion(AcComponent.Law law, List<String> aliases, Map<Integer, String> scalarBindings) { }
+
+    /** Converts R, L and C, with the charge-defined capacitor. */
+    private Conversion passive(Sheet sheet, Element element) {
+        AcComponent.Law law = null;
+        var scalarBindings = new HashMap<Integer, String>();
+        String[] args = arguments(element.spec());
+        if (element.kind() == 'C' && args[0].regionMatches(true, 0, "q=", 0, 2)) {
+            if (!choices.has(OptInLaw.BEHAVIOURAL_SOURCES)) throw new IllegalArgumentException("A charge-defined capacitor (Q=f(x)) is unsupported.");
+            if (!sheet.ac()) throw new IllegalArgumentException("A charge-defined capacitor (Q=f(x)) requires AC analysis.");
+            args = arguments(element.spec().split(";", 2)[0]);
+            if (args.length > 1) throw new IllegalArgumentException("Unsupported passive component attributes.");
+            element.data().setNumericParameters(new double[11]);
+            // x is the capacitor's own voltage.
+            return element.twoTerminal(new AcComponent.Charge(OWN_VOLTAGE.matcher(args[0].substring(2)).replaceAll(
+                    java.util.regex.Matcher.quoteReplacement("V(" + element.fields()[1] + "," + element.fields()[2] + ")"))));
+        }
+        double v = SpiceValue.requirePositivePassive(value(args[0], sheet.parameters()), element.name());
+        double[] values = new double[element.kind() == 'R' ? 3 : element.kind() == 'L' ? 5 : 11];
+        values[0] = v;
+        if (!sheet.ac()) bindIfScoped(scalarBindings, 0, args[0]);
+        if (sheet.ac() && element.kind() == 'L') {
+            law = acInductance(element.spec(), args, sheet.origin());
+        } else if (args.length > 1) {
+            if (args.length > 2 || element.kind() == 'R' || !args[1].toLowerCase(Locale.ROOT).startsWith("ic=")) {
+                throw new IllegalArgumentException("Unsupported passive component attributes.");
+            }
+            values[1] = value(args[1].substring(3), sheet.parameters());
+            if (!sheet.ac()) bindIfScoped(scalarBindings, 1, args[1].substring(3));
+        }
+        element.data().setNumericParameters(values);
+        if (sheet.ac() && (element.kind() == 'R' || element.kind() == 'C')) law = new AcComponent.Passive(args[0]);
+        return element.twoTerminal(law, scalarBindings);
+    }
+
+    /** Converts V and I. Returns null for a waveform source that a child sheet cannot hold. */
+    private static Conversion independentSource(Sheet sheet, Element element) {
+        AcComponent.Law law = null;
+        var scalarBindings = new HashMap<Integer, String>();
+        if (sheet.ac()) {
+            var voltage = acVoltage(element.spec());
+            source(element.data(), voltage.dc(), sheet.model(), sheet.parameters());
+            if (element.kind() == 'I' && !voltage.waveform().isEmpty()) {
+                throw new IllegalArgumentException("Unsupported transient AC current source waveform.");
+            }
+            law = element.kind() == 'V' ? voltage : new AcComponent.Current(voltage.dc(),
+                    voltage.magnitude(), voltage.phaseDegrees());
+        } else {
+            String spec = element.spec().strip().toUpperCase(Locale.ROOT);
+            if (sheet.child() != null && (spec.startsWith("PULSE") || spec.startsWith("SIN")
+                    || piecewiseLinear(spec))) {
+                issue(sheet.model(), element.line(), "UNSUPPORTED_HIERARCHY_CONTROL", element.name(),
+                        "Child waveform CONTROL components and resources are unsupported.");
+                return null;
+            }
+            source(element.data(), element.spec(), sheet.model(), sheet.parameters());
+            if (element.data().getNumericParameters()[0] == 401) bindIfScoped(scalarBindings, 1, dcValue(element.spec()));
+        }
+        return element.twoTerminal(law, scalarBindings);
+    }
+
+    /** Converts E and G. */
+    private static Conversion controlledSource(Sheet sheet, Element element) {
+        AcComponent.Law law;
+        String[] tail = element.spec().split("\\s+", 3);
+        if (tail.length != 3) throw new IllegalArgumentException("Require two sensing nodes and a gain.");
+        String sensePositive = node(sheet.nodes(), tail[0]), senseNegative = node(sheet.nodes(), tail[1]);
+        var aliases = List.of(element.positive(), element.negative(), sensePositive, senseNegative);
+        assignPorts(element.data(), element.descriptor(), aliases);
+        String expression = tail[2].strip();
+        boolean laplace = expression.matches("(?is)^laplace\\s*=.*");
+        if (laplace) expression = expression.substring(expression.indexOf('=') + 1).strip();
+        if (element.kind() == 'G') {
+            if (laplace) throw new IllegalArgumentException("Require a scalar transconductance.");
+            law = new AcComponent.Transconductance(expression);
+            element.data().setNumericParameters(new double[]{value(expression, sheet.parameters())});
+        } else {
+            law = new AcComponent.Controlled(expression, laplace);
+            element.data().setNumericParameters(new double[]{0});
+        }
+        return new Conversion(law, aliases, Map.of());
+    }
+
+    /** Converts D with the exponential, ideal or native piecewise-linear law. */
+    private Conversion diode(Sheet sheet, Element element) {
+        AcComponent.Law law = null;
+        element.data().setNumericParameters(AcComponent.openDeviceParameters());
+        String modelName = element.spec().strip();
+        String definition = sheet.definitions().get(modelName.toLowerCase(Locale.ROOT));
+        if (definition == null && sheet.ac() && choices.has(OptInLaw.EXPONENTIAL_DIODES)) {
+            // LTspice netlists the stock default as `.model D D`; other names come from its library.
+            definition = modelName.equalsIgnoreCase("d") ? "D" : diodeLibrary.get(modelName.toLowerCase(Locale.ROOT));
+        }
+        if ((sheet.ac() || sheet.transientParsed()) && choices.has(OptInLaw.EXPONENTIAL_DIODES) && !isIdealDiodeModel(".model " + modelName + " " + definition)) {
+            if (sheet.origin().tested() && !sheet.ac()) {
+                throw new IllegalArgumentException("Use the exponential diode with unselected SPICE import.");
+            }
+            law = exponentialDiode(modelName, definition, !sheet.ac());
+        } else if (sheet.ac()) {
+            var expressions = idealDiodeExpressions(definition);
+            var diode = new AcComponent.IdealDiode(modelName, expressions.get("vfwd"),
+                    expressions.getOrDefault("ron", ""), expressions.getOrDefault("roff", ""), sheet.origin());
+            var evaluated = diode.evaluate(sheet.parameters());
+            element.data().getNumericParameters()[1] = evaluated.forwardVoltage();
+            element.data().getNumericParameters()[2] = evaluated.onResistance();
+            element.data().getNumericParameters()[3] = evaluated.offResistance();
+            law = diode;
+        } else if (definition == null || !modelType(definition).equals("d")) {
+            issue(sheet.model(), element.line(), "DIODE_MODEL_APPROXIMATION", element.name(), "The diode uses the native ideal piecewise-linear model.");
+        } else {
+            var args = new HashMap<String, String>();
+            if (!assignments(modelArguments(definition), args)) throw new IllegalArgumentException("The diode model parameters are invalid.");
+            if (args.containsKey("ron")) element.data().getNumericParameters()[2] = value(args.get("ron"), sheet.parameters());
+            if (args.containsKey("roff")) element.data().getNumericParameters()[3] = value(args.get("roff"), sheet.parameters());
+            if (args.containsKey("vfwd")) element.data().getNumericParameters()[1] = value(args.get("vfwd"), sheet.parameters());
+            if (args.isEmpty() || args.keySet().stream().anyMatch(k -> !List.of("ron", "roff", "vfwd").contains(k))) {
+                issue(sheet.model(), element.line(), "DIODE_MODEL_APPROXIMATION", element.name(), "The diode model uses unsupported exponential behavior.");
+            }
+        }
+        return element.twoTerminal(law);
+    }
+
+    /** Converts M with the Level 1 law. */
+    private static Conversion mosfet(Sheet sheet, Element element) {
+        var args = arguments(element.spec());
+        if (args.length < 4 || !args[0].equalsIgnoreCase(args[1])) {
+            throw new IllegalArgumentException("Require an explicit source-tied MOSFET bulk and W and L.");
+        }
+        String modelName = args[2];
+        String definition = sheet.definitions().get(modelName.toLowerCase(Locale.ROOT));
+        if (definition == null || !List.of("nmos", "pmos").contains(modelType(definition))) {
+            throw new IllegalArgumentException("Require a local NMOS or PMOS Level 1 model.");
+        }
+        var dimensions = CircuitHierarchy.parameters(parameterAssignments(
+                String.join(" ", Arrays.copyOfRange(args, 3, args.length))));
+        if (!dimensions.keySet().equals(java.util.Set.of("w", "l"))) {
+            throw new IllegalArgumentException("Require MOSFET instance dimensions W and L.");
+        }
+        var transistor = new AcComponent.Mosfet(modelName, modelType(definition).equals("pmos"),
+                dimensions.get("w"), dimensions.get("l"),
+                CircuitHierarchy.parameters(parameterAssignments(modelArguments(definition))));
+        transistor.evaluate(sheet.parameters());
+        var aliases = List.of(element.positive(), element.negative(), node(sheet.nodes(), args[0]));
+        assignPorts(element.data(), element.descriptor(), aliases);
+        element.data().setNumericParameters(AcComponent.openDeviceParameters());
+        return new Conversion(transistor, aliases, Map.of());
+    }
+
+    /** Converts Q with the Gummel-Poon law. */
+    private static Conversion bipolar(Sheet sheet, Element element) {
+        var args = arguments(element.spec());
+        if (args.length < 2 || args.length > 4) {
+            throw new IllegalArgumentException("Require an emitter node, local model, and optional area.");
+        }
+        String emitter = node(sheet.nodes(), args[0]);
+        int modelIndex = args.length > 2 && args[1].equals("0") ? 2 : 1;
+        if (args.length > modelIndex + 2) {
+            throw new IllegalArgumentException("Use an implicit or grounded bipolar substrate.");
+        }
+        String modelName = args[modelIndex];
+        String definition = sheet.definitions().get(modelName.toLowerCase(Locale.ROOT));
+        if (definition == null || !List.of("npn", "pnp").contains(modelType(definition))) {
+            throw new IllegalArgumentException("Require a local NPN or PNP model.");
+        }
+        String area = args.length > modelIndex + 1 ? args[modelIndex + 1] : "1";
+        if (area.toLowerCase(Locale.ROOT).startsWith("area=")) area = area.substring(5);
+        var transistor = new AcComponent.Bipolar(modelName, modelType(definition).equals("pnp"), area,
+                CircuitHierarchy.parameters(parameterAssignments(modelArguments(definition))));
+        transistor.validate(sheet.parameters());
+        var aliases = List.of(element.positive(), element.negative(), emitter);
+        assignPorts(element.data(), element.descriptor(), aliases);
+        element.data().setNumericParameters(new double[18]);
+        return new Conversion(transistor, aliases, Map.of());
+    }
+
+    /** Converts S to the native switch and its CONTROL blocks. */
+    private static Conversion switchElement(Sheet sheet, Element element) {
+        voltageSwitch(element.data(), element.spec(), sheet.model(), sheet.parameters(), sheet.definitions(), sheet.nodes());
+        return element.twoTerminal(null);
+    }
+
+    /** Converts a source with a V= or I= expression. */
+    private static Conversion behaviouralSource(Sheet sheet, Element element, String behaviour) {
+        source(element.data(), "0", sheet.model(), sheet.parameters());
+        String expression = behaviour.substring(behaviour.indexOf('=') + 1).strip();
+        return element.twoTerminal(new AcComponent.Behavioural(expression, element.kind() == 'I'));
     }
 
     private static AcComponent.Inductance acInductance(String value, String[] args, AcInputOrigin origin) {
@@ -809,7 +855,7 @@ public final class SpiceImporter {
     /** An AC sheet may keep the ideal diode card, or any junction diode card when exponential diodes are selected. */
     boolean admitsAcDiodeModel(String line) {
         String[] fields = line.split("\\s+", 3);
-        return isIdealDiodeModel(line) || exponentialAcDiodes && fields.length == 3 && modelType(fields[2]).equals("d");
+        return isIdealDiodeModel(line) || choices.has(OptInLaw.EXPONENTIAL_DIODES) && fields.length == 3 && modelType(fields[2]).equals("d");
     }
 
     private static AcComponent.ExponentialDiode exponentialDiode(String name, String definition, boolean transientLaw) {
