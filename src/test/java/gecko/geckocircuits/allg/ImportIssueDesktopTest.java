@@ -73,6 +73,102 @@ class ImportIssueDesktopTest {
 
     @Test
     @Timeout(90)
+    void runSettingsSurviveDesktopSaveAndABadValueDoesNotReplaceTheDocument(
+            @TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path directory) throws Exception {
+        var original = directory.resolve("settings.ipes");
+        new CircuitFileWriter().write(new SpiceImporter().convert(
+                "V1 in 0 1\nR1 in out 1k\nC1 out 0 1u\n.tran 1u 2m", "settings.cir"), original);
+        String lines = "\ntDURATION 0.25\ntOUTPUT_START 0.125\ntransientUic 1\ndt 0.0625\ntPAUSE 0.5"
+                + "\nT_pre 0.75\ndt_pre 0.03125\nsolverType 2\n";
+        var expected = List.<Object>of(0.25, 0.125, true, 0.0625, 0.5, 0.75, 0.03125, SolverType.SOLVER_GS);
+        var bad = java.util.Map.of("tDURATION 0.25", "tDURATION 1s", "tOUTPUT_START 0.125", "tOUTPUT_START -1",
+                "transientUic 1", "transientUic 2", "dt 0.0625", "dt NaN", "tPAUSE 0.5", "tPAUSE later",
+                "T_pre 0.75", "T_pre", "dt_pre 0.03125", "dt_pre broken", "solverType 2", "solverType 9");
+        runOnDesktop(window -> {
+            window.openFile(original.toString());
+            var settings = MainWindow._solverSettings;
+            settings._tDURATION.setValueWithoutUndo(0.25);
+            settings.outputStartTime.setValueWithoutUndo(0.125);
+            settings.transientUic.setValueWithoutUndo(true);
+            settings.dt.setValueWithoutUndo(0.0625);
+            settings._tPAUSE.setValueWithoutUndo(0.5);
+            settings._T_pre.setValueWithoutUndo(0.75);
+            settings._dt_pre.setValueWithoutUndo(0.03125);
+            settings.SOLVER_TYPE.setValueWithoutUndo(SolverType.SOLVER_GS);
+            var saved = directory.resolve("settings-saved.ipes");
+            window.rawSaveFile(saved.toFile());
+            String text;
+            try (var stream = new java.util.zip.GZIPInputStream(Files.newInputStream(saved))) {
+                text = new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+            assertTrue(text.contains(lines), text);
+            window.openFile(original.toString());
+            assertEquals(1e-6, settings.dt.getValue());
+            window.openFile(saved.toString());
+            assertEquals(expected, runSettings());
+
+            var elements = List.copyOf(MainWindow._se._circuitSheet.getAllElements());
+            var title = window.getTitle();
+            for (var line : bad.entrySet()) {
+                String broken = text.replace("\n" + line.getKey() + "\n", "\n" + line.getValue() + "\n");
+                var file = directory.resolve("bad-" + line.getKey().split(" ")[0] + ".ipes");
+                try (var stream = new java.util.zip.GZIPOutputStream(Files.newOutputStream(file))) {
+                    stream.write(broken.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                var error = assertThrows(IllegalArgumentException.class, () -> window.openFile(file.toString()), line.getValue());
+                int number = 1 + broken.lines().toList().indexOf(line.getValue());
+                assertTrue(error.getMessage().contains(line.getKey().split(" ")[0] + " on line " + number + " "),
+                        error.getMessage());
+                assertThrows(IllegalArgumentException.class, () -> window.openFile(
+                        new java.io.BufferedReader(new java.io.StringReader(broken))), line.getValue());
+                assertIterableEquals(elements, MainWindow._se._circuitSheet.getAllElements());
+                assertEquals(title, window.getTitle());
+                assertEquals(expected, runSettings());
+            }
+
+            String recent = GlobalFilePathes.RECENT_CIRCUITS_1;
+            var shown = new ArrayList<String>();
+            var closer = new javax.swing.Timer(50, event -> {
+                for (var open : Window.getWindows()) {
+                    if (open instanceof javax.swing.JDialog dialog && dialog.isVisible()
+                            && dialog.getContentPane().getComponent(0) instanceof javax.swing.JOptionPane pane) {
+                        shown.add(String.valueOf(pane.getMessage()));
+                        dialog.dispose();
+                    }
+                }
+            });
+            try {
+                GlobalFilePathes.RECENT_CIRCUITS_1 = directory.resolve("bad-dt.ipes").toString();
+                closer.start();
+                window.loadFileFromList_withoutSaving(1);
+            } finally {
+                closer.stop();
+                GlobalFilePathes.RECENT_CIRCUITS_1 = recent;
+            }
+            assertEquals(1, shown.size());
+            assertTrue(shown.getFirst().contains("dt on line"), shown.toString());
+            assertEquals(title, window.getTitle());
+
+            MainWindow.importComponentsFromFile(directory.resolve("bad-dt.ipes").toString(), null);
+            assertTrue(MainWindow._se._circuitSheet.getAllElements().size() > elements.size());
+            assertEquals(expected, runSettings());
+
+            String scripted = text.replace("<scripterCode>\n", "<scripterCode>\ndt = 1\ntransientUic 0\n");
+            assertNotEquals(text, scripted);
+            window.openFile(new java.io.BufferedReader(new java.io.StringReader(scripted)));
+            assertEquals(expected, runSettings());
+        });
+    }
+
+    private static List<Object> runSettings() {
+        var settings = MainWindow._solverSettings;
+        return List.of(settings._tDURATION.getValue(), settings.outputStartTime.getValue(),
+                settings.transientUic.getValue(), settings.dt.getValue(), settings._tPAUSE.getValue(),
+                settings._T_pre.getValue(), settings._dt_pre.getValue(), settings.SOLVER_TYPE.getValue());
+    }
+
+    @Test
+    @Timeout(90)
     void transientRecordingStartSurvivesDesktopSaveAndInvalidOpenIsAtomic(
             @TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path directory) throws Exception {
         var original = directory.resolve("recording.ipes");

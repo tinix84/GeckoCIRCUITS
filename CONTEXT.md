@@ -94,6 +94,10 @@ _Avoid_: Partial solve, display update
 A saved circuit in the `.ipes` format: its components, connections, parameters, and simulation settings.
 _Avoid_: Model file, netlist
 
+**Run settings**:
+The timing, start, and solver values that a Circuit file stores for a transient run.
+_Avoid_: Solver options
+
 **Simulation domain**:
 One layer of a circuit with its own nodes and connections: electrical, thermal, magnetic, or CONTROL.
 _Avoid_: Mode, sheet

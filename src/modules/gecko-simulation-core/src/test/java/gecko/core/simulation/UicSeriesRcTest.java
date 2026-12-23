@@ -155,8 +155,12 @@ class UicSeriesRcTest {
     @ParameterizedTest
     @ValueSource(strings = {"transientUic 2", "transientUic 1 0", "transientUic 1\ntransientUic 0"})
     void malformedNativeUicMarkerCannotPrepare(String token) throws Exception {
-        assertThrows(CircuitFileParser.CircuitParseException.class,
-                () -> new CircuitFileParser().parse(new BufferedReader(new StringReader(
-                        "tDURATION 0.002\ndt 0.000001\n" + token)), "bad.ipes"));
+        var model = new CircuitFileParser().parse(new BufferedReader(new StringReader(
+                "tDURATION 0.002\ndt 0.000001\n" + token)), "bad.ipes");
+        var preparation = new CircuitPreparation();
+        var rejected = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        assertFalse(rejected instanceof PreparationResult.Ready);
+        assertTrue(rejected.report().diagnostics().stream().anyMatch(d -> "transientUic".equals(d.parameterPath())
+                && ("bad.ipes: line " + (2 + token.lines().count()) + " transientUic").equals(d.sourceLocation())), rejected.report().toString());
     }
 }
