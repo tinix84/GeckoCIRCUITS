@@ -9,6 +9,8 @@ import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverType;
 import gecko.core.allg.SparseSolverSettings;
 import gecko.core.io.CircuitModel;
+import gecko.core.io.importer.ImportChoices;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import gecko.core.io.importer.SpiceImporter;
 import java.util.List;
 import java.util.Map;
@@ -32,7 +34,7 @@ class SolverOptionCombinationTest {
                 model.setPreSimulationTimeStep(5e-7);
                 yield model;
             }
-            case "diode" -> deck("V1 in 0 .6\nR1 in out 1k\nD1 out 0 d\n.model d D(Is=1e-14)" + end);
+            case "diode" -> deck("V1 in 0 .6\nR1 in out 1k\nD1 out 0 d\n.model d D(Is=1e-14)" + end, OptInLaw.EXPONENTIAL_DIODES);
             case "sine" -> deck("V1 in 0 SIN(0 1 150k)\nR1 in out 1k\nC1 out 0 1n" + end);
             case "uic" -> deck("V1 in 0 1\nR1 in out 1k\nC1 out 0 1n IC=.5" + end + " uic");
             case "uic warmup" -> {
@@ -45,7 +47,9 @@ class SolverOptionCombinationTest {
         };
     }
 
-    private static CircuitModel deck(String text) { return new SpiceImporter(true).convert(text, "options.cir"); }
+    private static CircuitModel deck(String text, OptInLaw... laws) {
+        return new SpiceImporter(ImportChoices.of(laws)).convert(text, "options.cir");
+    }
 
     private static SolverFeatures options(String name) {
         return switch (name) {

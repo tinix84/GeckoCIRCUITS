@@ -14,6 +14,7 @@ import gecko.core.io.CircuitModel.ConnectionData;
 import gecko.core.io.CircuitResource;
 import gecko.core.io.ImportIssue;
 import gecko.core.io.SpicePorts;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -30,47 +31,33 @@ import java.util.regex.Pattern;
 
 /** Imports the documented SPICE element subset and retains unsupported source evidence. */
 public final class SpiceImporter {
-    private final boolean exponentialAcDiodes;
-    private final boolean bipolarAcTransistors;
-    private final boolean levelOneMosfets;
-    private boolean behaviouralSources;
-    private Map<String, String> diodeLibrary = Map.of();
+    private final ImportChoices choices;
+    private final Map<String, String> diodeLibrary;
 
-    /** AC exponential diodes resolve a model name no local card defines from these definitions, keyed by lower-case name. */
-    void withDiodeLibrary(Map<String, String> definitions) {
-        diodeLibrary = Map.copyOf(definitions);
-    }
-
-    /** Selects the opt-in behavioural source law for B elements (ADR-0033). Without it B elements stay unsupported. */
-    public SpiceImporter withBehaviouralSources() {
-        behaviouralSources = true;
-        return this;
-    }
-
+    /** Imports without an opt-in law. */
     public SpiceImporter() {
-        this(false);
+        this(ImportChoices.NONE);
     }
 
-    public SpiceImporter(boolean exponentialAcDiodes) {
-        this(exponentialAcDiodes, false);
+    public SpiceImporter(ImportChoices choices) {
+        this(choices, Map.of());
+        choices.requireNetlist();
     }
 
-    public SpiceImporter(boolean exponentialAcDiodes, boolean bipolarAcTransistors) {
-        this(exponentialAcDiodes, bipolarAcTransistors, false);
-    }
-
-    public SpiceImporter(boolean exponentialAcDiodes, boolean bipolarAcTransistors, boolean levelOneMosfets) {
-        this.exponentialAcDiodes = exponentialAcDiodes;
-        this.bipolarAcTransistors = bipolarAcTransistors;
-        this.levelOneMosfets = levelOneMosfets;
+    /** AC exponential diodes resolve a model name no local card defines from the library, keyed by lower-case name. */
+    SpiceImporter(ImportChoices choices, Map<String, String> diodeLibrary) {
+        this.choices = choices;
+        this.diodeLibrary = Map.copyOf(diodeLibrary);
     }
 
     record Line(int number, String text) { }
     private static final Pattern ASSIGNMENT = Pattern.compile("([a-zA-Z_][a-zA-Z_0-9]*)\\s*=\\s*(\\{[^}]*}|[^\\s,=]+)");
 
     public CircuitModel convert(String source, String sourceName) {
-        return convert(sourceName, source.hashCode(), lines(source), new LinkedHashMap<>(), Map.of(),
+        var model = convert(sourceName, source.hashCode(), lines(source), new LinkedHashMap<>(), Map.of(),
                 AcInputOrigin.PORTABLE_CIR, null, List.of()).model();
+        choices.requireUse(model);
+        return model;
     }
 
     record SheetResult(CircuitModel model, List<ParameterDefinition> parameters, Map<String, String> scope,
@@ -207,7 +194,7 @@ public final class SpiceImporter {
             try {
                 String name = fields[0];
                 if (name.contains("/") || !names.add(name.toLowerCase(Locale.ROOT))) throw new IllegalArgumentException("Require a unique component name without slashes.");
-                String behaviour = behaviouralSources && fields.length == 4 ? behaviour(name, fields[3]) : null;
+                String behaviour = choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && fields.length == 4 ? behaviour(name, fields[3]) : null;
                 SpicePorts descriptor = behaviour != null && placement == null
                         ? (Character.toUpperCase(behaviour.charAt(0)) == 'I' ? SpicePorts.CURRENT : SpicePorts.VOLTAGE)
                         : placement == null ? SpicePorts.find(Character.toUpperCase(name.charAt(0)))
@@ -217,8 +204,8 @@ public final class SpiceImporter {
                     continue;
                 }
                 if (descriptor == null || descriptor == SpicePorts.E && !ac
-                        || descriptor == SpicePorts.BJT && (!ac || !bipolarAcTransistors)
-                        || descriptor == SpicePorts.MOSFET && (ac || !transientParsed || !levelOneMosfets || child != null)) {
+                        || descriptor == SpicePorts.BJT && (!ac || !choices.has(OptInLaw.BIPOLAR_TRANSISTORS))
+                        || descriptor == SpicePorts.MOSFET && (ac || !transientParsed || !choices.has(OptInLaw.LEVEL_ONE_MOSFETS) || child != null)) {
                     issue(model, line, "UNSUPPORTED_ELEMENT", name, "Unsupported SPICE element: " + name);
                     continue;
                 }
@@ -245,7 +232,7 @@ public final class SpiceImporter {
                     case 'R', 'L', 'C' -> {
                         String[] args = arguments(fields[3]);
                         if (kind == 'C' && args[0].regionMatches(true, 0, "q=", 0, 2)) {
-                            if (!behaviouralSources) throw new IllegalArgumentException("A charge-defined capacitor (Q=f(x)) is unsupported.");
+                            if (!choices.has(OptInLaw.BEHAVIOURAL_SOURCES)) throw new IllegalArgumentException("A charge-defined capacitor (Q=f(x)) is unsupported.");
                             if (!ac) throw new IllegalArgumentException("A charge-defined capacitor (Q=f(x)) requires AC analysis.");
                             args = arguments(fields[3].split(";", 2)[0]);
                             if (args.length > 1) throw new IllegalArgumentException("Unsupported passive component attributes.");
@@ -315,11 +302,11 @@ public final class SpiceImporter {
                         data.setNumericParameters(AcComponent.openDeviceParameters());
                         String modelName = fields[3].strip();
                         String definition = definitions.get(modelName.toLowerCase(Locale.ROOT));
-                        if (definition == null && ac && exponentialAcDiodes) {
+                        if (definition == null && ac && choices.has(OptInLaw.EXPONENTIAL_DIODES)) {
                             // LTspice netlists the stock default as `.model D D`; other names come from its library.
                             definition = modelName.equalsIgnoreCase("d") ? "D" : diodeLibrary.get(modelName.toLowerCase(Locale.ROOT));
                         }
-                        if ((ac || transientParsed) && exponentialAcDiodes && !isIdealDiodeModel(".model " + modelName + " " + definition)) {
+                        if ((ac || transientParsed) && choices.has(OptInLaw.EXPONENTIAL_DIODES) && !isIdealDiodeModel(".model " + modelName + " " + definition)) {
                             if (origin.tested() && !ac) {
                                 throw new IllegalArgumentException("Use the exponential diode with unselected SPICE import.");
                             }
@@ -809,7 +796,7 @@ public final class SpiceImporter {
     /** An AC sheet may keep the ideal diode card, or any junction diode card when exponential diodes are selected. */
     boolean admitsAcDiodeModel(String line) {
         String[] fields = line.split("\\s+", 3);
-        return isIdealDiodeModel(line) || exponentialAcDiodes && fields.length == 3 && modelType(fields[2]).equals("d");
+        return isIdealDiodeModel(line) || choices.has(OptInLaw.EXPONENTIAL_DIODES) && fields.length == 3 && modelType(fields[2]).equals("d");
     }
 
     private static AcComponent.ExponentialDiode exponentialDiode(String name, String definition, boolean transientLaw) {

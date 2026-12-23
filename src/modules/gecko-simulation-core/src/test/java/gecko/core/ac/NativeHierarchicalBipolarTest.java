@@ -3,6 +3,8 @@ package gecko.core.ac;
 import gecko.core.io.ArtifactDigest;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
+import gecko.core.io.importer.ImportChoices;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import gecko.core.io.importer.LtspiceImporter;
 import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
@@ -81,7 +83,7 @@ class NativeHierarchicalBipolarTest {
             Files.copy(java.util.Objects.requireNonNull(symbol), directory.resolve("voltage.asy"));
         }
         var cards = Files.writeString(directory.resolve("local.models"), ".model local NPN(Is=1e-14 Bf=100)\n");
-        var imported = new LtspiceImporter(false, cards).convert(directory.resolve("root.asc"), directory, java.util.List.of(directory));
+        var imported = new LtspiceImporter(new ImportChoices(java.util.Set.of(OptInLaw.BIPOLAR_TRANSISTORS), cards, null)).convert(directory.resolve("root.asc"), directory, java.util.List.of(directory));
         assertTrue(imported.getImportIssues().isEmpty(), imported.getImportIssues().toString());
         var model = new CircuitFileParser().parse(new ByteArrayInputStream(new CircuitFileWriter().write(imported)), "hierarchy.ipes");
         assertEquals(ArtifactDigest.sha256(Files.readAllBytes(cards)), model.getAcProvenance().dependencySha256()
@@ -105,6 +107,6 @@ class NativeHierarchicalBipolarTest {
     @Test
     void modelFilesCannotIntroduceSpiceDirectives() throws Exception {
         var cards = Files.writeString(directory.resolve("bad.models"), ".include hidden.lib\n");
-        assertThrows(IllegalArgumentException.class, () -> new LtspiceImporter(false, cards));
+        assertThrows(IllegalArgumentException.class, () -> new LtspiceImporter(new ImportChoices(java.util.Set.of(OptInLaw.BIPOLAR_TRANSISTORS), cards, null)));
     }
 }

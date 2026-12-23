@@ -18,6 +18,7 @@ import gecko.core.io.HierarchyIndex;
 import gecko.core.io.SpicePorts;
 import gecko.core.ac.AcComponent;
 import gecko.core.ac.ParameterDefinition;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import gecko.core.io.importer.SpiceImporter.Line;
 import java.io.IOException;
 import java.math.BigInteger;
@@ -41,55 +42,51 @@ import java.util.Set;
 
 /** Imports standard LTspice symbols and preserves the source wire geometry. */
 public final class LtspiceImporter {
+    private final ImportChoices choices;
     private final SpiceImporter spiceImporter;
     private final List<Line> modelCards;
     private final String modelCardDigest;
-    private String diodeLibraryDigest;
-    private boolean behaviouralSources;
+    private final String diodeLibraryDigest;
 
-    /** Resolves AC diode model names that no sheet defines from a user-supplied .model file, such as LTspice's standard.dio. */
-    public LtspiceImporter withDiodeLibrary(Path library) throws IOException {
-        byte[] bytes = Files.readAllBytes(library);
+    /** Imports without an opt-in law. */
+    public LtspiceImporter() {
+        choices = ImportChoices.NONE;
+        spiceImporter = new SpiceImporter();
+        modelCards = List.of();
+        modelCardDigest = null;
+        diodeLibraryDigest = null;
+    }
+
+    /**
+     * Reads the selected model files.
+     * @param choices the opt-in laws, the bipolar model cards and the diode model library, such as LTspice's standard.dio
+     * @throws IOException if a model file cannot be read or decoded
+     */
+    public LtspiceImporter(ImportChoices choices) throws IOException {
+        choices.requireSchematic();
+        this.choices = choices;
+        byte[] cards = choices.modelCards() == null ? null : Files.readAllBytes(choices.modelCards());
+        modelCards = cards == null ? List.of() : List.copyOf(SpiceImporter.lines(decode(cards)));
+        if (cards != null && (modelCards.isEmpty() || modelCards.stream()
+                .anyMatch(line -> !line.text().matches("(?i)^\\.model\\s+.+")))) {
+            throw new IllegalArgumentException("Require only local .model cards in the semiconductor model file.");
+        }
+        modelCardDigest = cards == null ? null : ArtifactDigest.sha256(cards);
+        byte[] library = choices.diodeLibrary() == null ? null : Files.readAllBytes(choices.diodeLibrary());
+        diodeLibraryDigest = library == null ? null : ArtifactDigest.sha256(library);
+        spiceImporter = new SpiceImporter(choices, library == null ? Map.of() : diodeModels(library));
+    }
+
+    private static Map<String, String> diodeModels(byte[] library) throws IOException {
         var definitions = new HashMap<String, String>();
-        for (Line line : SpiceImporter.lines(decode(bytes))) {
+        for (Line line : SpiceImporter.lines(decode(library))) {
             String[] fields = line.text().split("\\s+", 3);
             if (fields.length != 3 || !fields[0].equalsIgnoreCase(".model")) {
                 throw new IllegalArgumentException("Require only .model cards in the diode model library.");
             }
             definitions.putIfAbsent(fields[1].toLowerCase(Locale.ROOT), fields[2]);
         }
-        diodeLibraryDigest = ArtifactDigest.sha256(bytes);
-        spiceImporter.withDiodeLibrary(definitions);
-        return this;
-    }
-
-    /** Selects the opt-in behavioural source law for the stock bv and bi symbols (ADR-0033). */
-    public LtspiceImporter withBehaviouralSources() {
-        behaviouralSources = true;
-        spiceImporter.withBehaviouralSources();
-        return this;
-    }
-
-    public LtspiceImporter() {
-        this(false);
-    }
-
-    public LtspiceImporter(boolean exponentialAcDiodes) {
-        spiceImporter = new SpiceImporter(exponentialAcDiodes);
-        modelCards = List.of();
-        modelCardDigest = null;
-    }
-
-    /** Use an explicit local model-card file for unselected AC schematic imports. */
-    public LtspiceImporter(boolean exponentialAcDiodes, Path bipolarModelCards) throws IOException {
-        byte[] cards = Files.readAllBytes(bipolarModelCards);
-        modelCards = List.copyOf(SpiceImporter.lines(decode(cards)));
-        if (modelCards.isEmpty() || modelCards.stream()
-                .anyMatch(line -> !line.text().matches("(?i)^\\.model\\s+.+"))) {
-            throw new IllegalArgumentException("Require only local .model cards in the semiconductor model file.");
-        }
-        modelCardDigest = ArtifactDigest.sha256(cards);
-        spiceImporter = new SpiceImporter(exponentialAcDiodes, true);
+        return definitions;
     }
 
     private record Point(int x, int y) {
@@ -300,6 +297,7 @@ public final class LtspiceImporter {
                 origin, sourceDigest, definitionSources) : Map.<Long, String>of();
         model.setAcProvenance(new AcProvenance(sourceDigest, build.revision(), build.dirty(),
                 build.sourceSnapshotSha256(), build.jarSha256(), dependencies, origin, definitionSources, members));
+        choices.requireUse(model);
         return new ImportResult(model, origin.tested() ? receipt(rootSheet, sourceDigest, origin) : null);
     }
 
@@ -375,7 +373,9 @@ public final class LtspiceImporter {
      */
     public CircuitModel convert(String source, String sourceName) {
         if (modelCardDigest != null) throw new IllegalArgumentException("Require stock symbols for local semiconductor models.");
-        return convertSheet(source, sourceName, null, null, null, AcInputOrigin.UNSELECTED_ASC).model();
+        var model = convertSheet(source, sourceName, null, null, null, AcInputOrigin.UNSELECTED_ASC).model();
+        choices.requireUse(model);
+        return model;
     }
 
     private SheetImport convertSheet(String source, String sourceName, Path path, HierarchyImport hierarchy,
@@ -770,11 +770,11 @@ public final class LtspiceImporter {
             return SpicePorts.BJT;
         }
         // The stock bv and bi symbols have the pins of the voltage and current symbols.
-        if (behaviouralSources && symbol.kind().equalsIgnoreCase("bv")) return SpicePorts.VOLTAGE;
-        if (behaviouralSources && symbol.kind().equalsIgnoreCase("bi")) return SpicePorts.CURRENT;
+        if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && symbol.kind().equalsIgnoreCase("bv")) return SpicePorts.VOLTAGE;
+        if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && symbol.kind().equalsIgnoreCase("bi")) return SpicePorts.CURRENT;
         // The stock Misc\\Epoly and Misc\\Gpoly with Value={f} netlist as E or G value={f} (ADR-0033).
-        if (behaviouralSources && polySource(symbol.kind(), 'e')) return SpicePorts.VOLTAGE;
-        if (behaviouralSources && polySource(symbol.kind(), 'g')) return SpicePorts.CURRENT;
+        if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && polySource(symbol.kind(), 'e')) return SpicePorts.VOLTAGE;
+        if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && polySource(symbol.kind(), 'g')) return SpicePorts.CURRENT;
         if (symbol.kind().equalsIgnoreCase("e2")) return SpicePorts.E;
         if (symbol.kind().equalsIgnoreCase("g2")) return SpicePorts.G;
         var type = SpicePorts.valueOf(symbol.kind().toUpperCase(Locale.ROOT));

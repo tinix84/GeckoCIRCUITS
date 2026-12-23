@@ -3,6 +3,8 @@ package gecko.core.ac;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
 import gecko.core.io.CircuitModel;
+import gecko.core.io.importer.ImportChoices;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import gecko.core.io.importer.SpiceImporter;
 import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.PreparationRequest;
@@ -110,7 +112,7 @@ class NativeIdealDiodeAcTest {
     @CsvSource({"L1 leaf 0 1m Rser=10m, Use AC analysis for AC inductor L1.",
             "C1 leaf 0 Q=1u*x, Use AC analysis for charge-defined capacitor C1."})
     void namesTheLawFirstWhenATransientCannotRunIt(String element, String message) {
-        var model = new SpiceImporter().withBehaviouralSources()
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES))
                 .convert(".ac dec 1 10 100\nV1 rail 0 1 AC 1\nR1 rail leaf 1k\n" + element + "\n", "law.cir");
         assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
         model.setAcSettings(null);
@@ -122,7 +124,7 @@ class NativeIdealDiodeAcTest {
 
     @Test
     void acAnalysisNamesATransientLaw() {
-        var model = new SpiceImporter(false, false, true).convert("V1 d 0 5\nV2 g 0 5\nM1 d g 0 0 local L=1u W=1u\n"
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.LEVEL_ONE_MOSFETS)).convert("V1 d 0 5\nV2 g 0 5\nM1 d g 0 0 local L=1u W=1u\n"
                 + ".model local NMOS(Level=1 Kp=1 Vto=1)\n.tran 1u 1m\n", "mos.cir");
         assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
         model.getControlComponents().clear(); // The transient import adds a scope, and AC refuses CONTROL blocks first.

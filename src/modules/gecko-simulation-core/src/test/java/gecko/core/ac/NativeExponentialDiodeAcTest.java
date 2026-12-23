@@ -3,6 +3,8 @@ package gecko.core.ac;
 import gecko.core.io.AcMetadataCodec;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
+import gecko.core.io.importer.ImportChoices;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import gecko.core.io.importer.LtspiceImporter;
 import gecko.core.io.importer.Main;
 import gecko.core.io.importer.SpiceImporter;
@@ -35,7 +37,7 @@ class NativeExponentialDiodeAcTest {
     void exponentialModelRequiresOptInAndCannotFallBackToATransientDiode() {
         assertTrue(new SpiceImporter().convert(DECK, "diode.cir").getImportIssues().stream()
                 .anyMatch(issue -> issue.component().equals("D1")));
-        var model = new SpiceImporter(true).convert(DECK, "diode.cir");
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(DECK, "diode.cir");
         assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
         model.setAcSettings(null);
         var prep = new CircuitPreparation();
@@ -44,7 +46,7 @@ class NativeExponentialDiodeAcTest {
 
     @Test
     void persistedLawFindsForwardBiasAndStampsDiffusionChargeAndSeriesResistance() throws Exception {
-        var source = new SpiceImporter(true).convert(DECK, "diode.cir");
+        var source = new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(DECK, "diode.cir");
         assertTrue(source.getImportIssues().isEmpty(), source.getImportIssues().toString());
         var model = new CircuitFileParser().parse(new ByteArrayInputStream(new CircuitFileWriter().write(source)), "diode.ipes");
         var prep = new CircuitPreparation();
@@ -70,7 +72,7 @@ class NativeExponentialDiodeAcTest {
     @Test
     void subPicoampBiasMustConvergeInVoltageAsWellAsCurrent() {
         String deck = DECK.replace("100u AC 1m", "0.5p AC 1p").replace("D(tt=100n Rs=10m N=100m)", "D(Is=10f)");
-        var plan = new AcExecutionPlan(new SpiceImporter(true).convert(deck, "small-bias.cir"));
+        var plan = new AcExecutionPlan(new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(deck, "small-bias.cir"));
         var point = plan.diodeOperatingPoints().getFirst();
         assertTrue(point.voltageV() > 0.07);
         assertEquals(0.5e-12, point.currentA(), 1e-19);
@@ -91,14 +93,14 @@ class NativeExponentialDiodeAcTest {
                 .ac dec 10 10 1k
                 .end
                 """;
-        var point = new AcExecutionPlan(new SpiceImporter(true).convert(deck, "rounding-floor.cir"))
+        var point = new AcExecutionPlan(new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(deck, "rounding-floor.cir"))
                 .diodeOperatingPoints().getFirst();
         assertEquals(-400 * 10e3 / (1.59e6 + 10e3 + 1e-3), point.voltageV(), 1e-6);
     }
 
     @Test
     void rejectsModelEffectsOutsideTheSupportedLaw() {
-        var model = new SpiceImporter(true).convert(DECK.replace("tt=100n", "Eg=1.1"), "diode.cir");
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(DECK.replace("tt=100n", "Eg=1.1"), "diode.cir");
         assertTrue(model.getImportIssues().stream().anyMatch(issue -> issue.component().equals("D1")
                 && issue.message().contains("eg")), model.getImportIssues().toString());
     }
@@ -115,13 +117,13 @@ class NativeExponentialDiodeAcTest {
                 .ac dec 10 10 1k
                 .end
                 """;
-        var source = new SpiceImporter(true).convert(deck, "breakdown.cir");
+        var source = new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(deck, "breakdown.cir");
         assertTrue(source.getImportIssues().isEmpty(), source.getImportIssues().toString());
         var model = new CircuitFileParser().parse(new ByteArrayInputStream(new CircuitFileWriter().write(source)), "breakdown.ipes");
         assertEquals(-3, new AcExecutionPlan(model).diodeOperatingPoints().getFirst().voltageV(), 1e-6);
 
         var error = assertThrows(IllegalArgumentException.class, () -> new AcExecutionPlan(
-                new SpiceImporter(true).convert(deck.replace("V1 a 0 -3", "V1 a 0 -6"), "breakdown.cir")));
+                new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(deck.replace("V1 a 0 -3", "V1 a 0 -6"), "breakdown.cir")));
         assertTrue(error.getMessage().contains("D1") && error.getMessage().contains("reverse breakdown"), error.getMessage());
     }
 
@@ -186,7 +188,7 @@ class NativeExponentialDiodeAcTest {
 
         Files.writeString(directory.resolve("clamp.asc"), Files.readString(directory.resolve("clamp.asc"))
                 .replace("N=100m)", "N=100m Eg=1.1)"));
-        var error = assertThrows(IllegalArgumentException.class, () -> new LtspiceImporter(true).convert(
+        var error = assertThrows(IllegalArgumentException.class, () -> new LtspiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(
                 directory.resolve("root.asc"), directory, List.of(directory), AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C));
         assertTrue(error.getMessage().contains("unsupported parameters: eg"), error.getMessage());
     }

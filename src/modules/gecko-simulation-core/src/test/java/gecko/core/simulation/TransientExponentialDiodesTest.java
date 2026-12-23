@@ -7,6 +7,8 @@ import gecko.core.circuit.netlist.NetlistBuilder;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
 import gecko.core.io.CircuitModel;
+import gecko.core.io.importer.ImportChoices;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import gecko.core.io.importer.SpiceImporter;
 import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.ExecutionOptions;
@@ -133,7 +135,7 @@ class TransientExponentialDiodesTest {
     }
 
     private static CircuitModel selected(String deck) {
-        var model = new SpiceImporter(true).convert(deck, "diode.cir");
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(deck, "diode.cir");
         assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
         return model;
     }
