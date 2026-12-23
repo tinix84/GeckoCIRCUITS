@@ -287,17 +287,17 @@ public final class AcExecutionPlan {
             long sheet = HierarchyIndex.parent(component.getSavedBlock());
             var path = hierarchy.path(sheet);
             Map<String, String> parameters = scopes.getOrDefault(sheet, rootParameters);
+            AcComponent owned = component.getAcComponent();
+            if (owned != null && !owned.law().runModes().contains(AcComponent.RunMode.AC)) {
+                throw new IllegalArgumentException(owned.law().refusal(AcComponent.RunMode.AC, owned.instance()));
+            }
             SpicePorts type = SpicePorts.find("LK", component.getType());
             if (type != SpicePorts.RES && type != SpicePorts.CAP && type != SpicePorts.IND
                     && type != SpicePorts.VOLTAGE && type != SpicePorts.CURRENT && type != SpicePorts.E && type != SpicePorts.G
                     && type != SpicePorts.DIODE && type != SpicePorts.BJT) {
                 throw new IllegalArgumentException("Unsupported AC component: " + component.getName());
             }
-            AcComponent owned = component.getAcComponent();
             if (owned == null) owned = legacy(component, type);
-            if (!owned.law().runModes().contains(AcComponent.RunMode.AC)) {
-                throw new IllegalArgumentException(owned.law().refusal(AcComponent.RunMode.AC, owned.instance()));
-            }
             String instance = path.isEmpty() ? owned.instance() : String.join(":", path) + ":" + owned.instance();
             var identityPath = new ArrayList<>(path);
             identityPath.add(owned.instance());

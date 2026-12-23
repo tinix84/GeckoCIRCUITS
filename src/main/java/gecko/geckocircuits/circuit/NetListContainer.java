@@ -30,13 +30,14 @@ public final class NetListContainer {
 
     static void requireLegacySourceSupport(final Iterable<? extends AbstractCircuitBlockInterface> elements) {
         for (var element : elements) {
-            if (element.isCircuitEnabled() == Enabled.ENABLED && element.getAcComponent() != null
+            // The netlist drops both kinds of element, so neither can run wrong.
+            if (element.isCircuitEnabled() != Enabled.ENABLED || !element.allParentSubcircuitsEnabled()) continue;
+            if (element.getAcComponent() != null
                     && !element.getAcComponent().law().runModes().contains(RunMode.LEGACY)) {
                 throw new IllegalArgumentException(element.getAcComponent().law().refusal(RunMode.LEGACY, element.getStringID()));
             }
             if (element instanceof AbstractCircuitSource source
-                    && source.getSimulationDomain() == ConnectorType.LK && source.isPwlSource()
-                    && source.isCircuitEnabled() == Enabled.ENABLED) {
+                    && source.getSimulationDomain() == ConnectorType.LK && source.isPwlSource()) {
                 throw new IllegalArgumentException("Use the Core backend for PWL source " + source.getStringID());
             }
         }

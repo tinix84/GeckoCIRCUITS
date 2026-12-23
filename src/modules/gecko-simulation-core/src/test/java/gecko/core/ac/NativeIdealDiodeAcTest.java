@@ -9,6 +9,8 @@ import gecko.core.preparation.PreparationRequest;
 import java.io.ByteArrayInputStream;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -102,6 +104,31 @@ class NativeIdealDiodeAcTest {
                 diagnostic.code().equals("UNSUPPORTED_COMPONENT")
                         && diagnostic.message().equals("Use AC analysis for ideal diode D1.")),
                 result.report().toString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"L1 leaf 0 1m Rser=10m, Use AC analysis for AC inductor L1.",
+            "C1 leaf 0 Q=1u*x, Use AC analysis for charge-defined capacitor C1."})
+    void namesTheLawFirstWhenATransientCannotRunIt(String element, String message) {
+        var model = new SpiceImporter().withBehaviouralSources()
+                .convert(".ac dec 1 10 100\nV1 rail 0 1 AC 1\nR1 rail leaf 1k\n" + element + "\n", "law.cir");
+        assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
+        model.setAcSettings(null);
+        var preparation = new CircuitPreparation();
+        var report = preparation.prepare(preparation.capture(model), PreparationRequest.defaults()).report();
+        assertFalse(report.readyForHeadless());
+        assertEquals(message, report.diagnostics().getFirst().message(), report.toString());
+    }
+
+    @Test
+    void acAnalysisNamesATransientLaw() {
+        var model = new SpiceImporter(false, false, true).convert("V1 d 0 5\nV2 g 0 5\nM1 d g 0 0 local L=1u W=1u\n"
+                + ".model local NMOS(Level=1 Kp=1 Vto=1)\n.tran 1u 1m\n", "mos.cir");
+        assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
+        model.getControlComponents().clear(); // The transient import adds a scope, and AC refuses CONTROL blocks first.
+        model.setAcSettings(importDeck("V1 a 0 1 AC 1\nR1 a 0 1k\n").getAcSettings());
+        var error = assertThrows(IllegalArgumentException.class, () -> new AcExecutionPlan(model));
+        assertEquals("Use transient analysis for Level 1 MOSFET M1.", error.getMessage());
     }
 
     @Test

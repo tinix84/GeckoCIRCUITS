@@ -33,7 +33,7 @@ These parts stay with their callers: the AC matrix stamps, the Swing editors, th
 
 - The Legacy backend refuses the three laws above. A circuit that ran with a wrong device now stops with a message.
 - Saved tags and field order are part of the law. The contract test pins them, because existing Circuit files depend on them.
-- A new law needs its record, its saved tag, an AC stamp and an editor. The compiler reports each missing part, except the tag. The contract test reports a missing tag.
+- A new law needs its record, its saved tag, an AC stamp and an editor. The compiler reports each missing part, except the tag. The contract test reports a missing tag. A law that admits the Core transient also needs its device iteration and its solver limits in circuit preparation. The compiler does not report these two.
 
 ## Status
 

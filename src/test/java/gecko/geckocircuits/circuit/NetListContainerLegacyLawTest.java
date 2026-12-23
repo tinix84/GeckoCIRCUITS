@@ -4,6 +4,8 @@ import gecko.core.ac.AcComponent;
 import gecko.core.ac.AcInputOrigin;
 import gecko.geckocircuits.circuit.circuitcomponents.AbstractCircuitBlockInterface;
 import gecko.geckocircuits.circuit.circuitcomponents.CircuitTyp;
+import gecko.geckocircuits.circuit.circuitcomponents.SubcircuitBlock;
+import gecko.i18n.LangInit;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -55,6 +57,20 @@ class NetListContainerLegacyLawTest {
                 () -> NetListContainer.requireLegacySourceSupport(List.of(block)));
         assertEquals(law.refusal(AcComponent.RunMode.LEGACY, block.getStringID()), error.getMessage());
         block.setCircuitEnabled(Enabled.DISABLED);
+        NetListContainer.requireLegacySourceSupport(List.of(block));
+    }
+
+    @Test
+    void legacyBackendIgnoresALawInsideADisabledSubcircuit() {
+        LangInit.initEnglish();
+        var subcircuit = new SubcircuitBlock();
+        var block = (AbstractCircuitBlockInterface) CircuitTyp.LK_C.getTypeInfo().fabric();
+        ((AbstractBlockInterface) block).setAcComponentWithoutUndo(new AcComponent("C1", List.of(), false, new AcComponent.Charge("1u*x")));
+        block._parentCircuitSheet = subcircuit._myCircuitSheet;
+        assertThrows(IllegalArgumentException.class, () -> NetListContainer.requireLegacySourceSupport(List.of(block)));
+        // The editor command disables only the outer block.
+        subcircuit._isEnabled.setValueWithoutUndo(Enabled.DISABLED);
+        assertEquals(Enabled.ENABLED, block.isCircuitEnabled());
         NetListContainer.requireLegacySourceSupport(List.of(block));
     }
 
