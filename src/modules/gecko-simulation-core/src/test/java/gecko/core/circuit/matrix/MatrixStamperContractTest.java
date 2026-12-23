@@ -3,7 +3,11 @@ package gecko.core.circuit.matrix;
 import gecko.core.allg.SolverType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -25,6 +29,23 @@ class MatrixStamperContractTest {
     void reactiveCompanionConductancesRespectTheIntegrationMethod(SolverType method, double capacitorG, double inductorG) {
         assertConductance(new CapacitorStamper(), new double[]{0.002}, method, capacitorG);
         assertConductance(new InductorStamper(), new double[]{0.002}, method, inductorG);
+    }
+
+    static Stream<Arguments> stampersWithMinimumValue() {
+        return Stream.of(
+                Arguments.of(new CapacitorStamper(), 1e-12),
+                Arguments.of(new InductorStamper(), 1e12),
+                Arguments.of(new DiodeStamper(), 1e12),
+                Arguments.of(new IdealSwitchStamper(), 1e12),
+                Arguments.of(new MOSFETStamper(), 1e12),
+                Arguments.of(new IGBTStamper(), 1e12),
+                Arguments.of(new ThyristorStamper(), 1e12));
+    }
+
+    @ParameterizedTest
+    @MethodSource("stampersWithMinimumValue")
+    void zeroComponentValueStampsTheMinimumValue(IMatrixStamper stamper, double expected) {
+        assertConductance(stamper, new double[]{0}, SolverType.SOLVER_BE, expected);
     }
 
     @Test
