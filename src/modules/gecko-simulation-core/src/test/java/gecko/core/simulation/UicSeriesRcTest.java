@@ -161,6 +161,6 @@ class UicSeriesRcTest {
         var rejected = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
         assertFalse(rejected instanceof PreparationResult.Ready);
         assertTrue(rejected.report().diagnostics().stream().anyMatch(d -> "transientUic".equals(d.parameterPath())
-                && "bad.ipes: line 3 transientUic".equals(d.sourceLocation())), rejected.report().toString());
+                && ("bad.ipes: line " + (2 + token.lines().count()) + " transientUic").equals(d.sourceLocation())), rejected.report().toString());
     }
 }
