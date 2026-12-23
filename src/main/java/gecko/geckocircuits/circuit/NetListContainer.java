@@ -38,6 +38,10 @@ public final class NetListContainer {
                     && diode.transientLaw()) {
                 throw new IllegalArgumentException("Use the Core backend for exponential diode " + element.getStringID());
             }
+            if (element.isCircuitEnabled() == Enabled.ENABLED && element.getAcComponent() != null
+                    && element.getAcComponent().law() instanceof gecko.core.ac.AcComponent.Behavioural) {
+                throw new IllegalArgumentException("Use the Core backend for behavioural source " + element.getStringID());
+            }
             if (element instanceof AbstractCircuitSource source
                     && source.getSimulationDomain() == ConnectorType.LK && source.isPwlSource()
                     && source.isCircuitEnabled() == Enabled.ENABLED) {

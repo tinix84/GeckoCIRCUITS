@@ -136,7 +136,8 @@ final class TransientSemiconductors {
                 minus[k] = -1;
             } else {
                 plus[k] = numerical(order, node(model, netlist, name, probe.first()));
-                minus[k] = probe.second() == null ? -1 : numerical(order, node(model, netlist, name, probe.second()));
+                // Ground is node 0, which is not the solver's reference when a node order is set.
+                minus[k] = numerical(order, probe.second() == null ? 0 : node(model, netlist, name, probe.second()));
             }
         }
         int row = law.current() ? -1 : netlist.getNodeMax() + netlist.getVoltageSourceNumber(element);
