@@ -5,7 +5,6 @@ import gecko.core.ac.AcInputOrigin;
 import gecko.core.ac.AcDocumentSettings;
 import gecko.core.ac.AcSweep;
 import gecko.core.ac.ParameterDefinition;
-import gecko.core.io.importer.SpiceValue;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -124,67 +123,20 @@ public final class AcMetadataCodec {
 
     public static double[] compatibilityValues(AcComponent component, double[] saved, Map<String, String> parameters) {
         double[] values = saved.clone();
-        int slot = compatibilitySlot(component.law());
-        if (slot >= values.length) {
-            throw new IllegalArgumentException("Require compatibility slot " + slot + " on " + component.instance() + ".");
-        }
-        switch (component.law()) {
-            case AcComponent.IdealDiode law -> {
-                if (values.length < 4) {
-                    throw new IllegalArgumentException("Require compatibility slots 1 to 3 on " + component.instance() + ".");
-                }
-                var diode = law.evaluate(parameters);
-                values[1] = diode.forwardVoltage();
-                values[2] = diode.onResistance();
-                values[3] = diode.offResistance();
-            }
-            case AcComponent.ExponentialDiode law -> { }
-            case AcComponent.Mosfet law -> { }
-            case AcComponent.Behavioural law -> { }
-            case AcComponent.Charge law -> { }
-            case AcComponent.Bipolar law -> values[slot] = law.pnp() ? 0 : 1;
-            case AcComponent.Passive law -> values[slot] = SpiceValue.requirePositivePassive(
-                    SpiceValue.evaluate(law.expression(), parameters), component.instance());
-            case AcComponent.Inductance law -> values[slot] = law.origin().tested()
-                    ? law.evaluate(parameters).henries() : SpiceValue.requirePositivePassive(
-                            SpiceValue.evaluate(law.expression(), parameters), component.instance());
-            case AcComponent.Voltage law -> values[slot] = SpiceValue.evaluate(law.dc(), parameters);
-            case AcComponent.Current law -> values[slot] = SpiceValue.evaluate(law.dc(), parameters);
-            case AcComponent.Transconductance law -> values[slot] = SpiceValue.evaluate(law.expression(), parameters);
-            case AcComponent.Controlled law -> {
-                if (slot >= 0) values[slot] = SpiceValue.evaluate(law.expression(), parameters);
+        var slots = component.law().nativeSlots();
+        for (int slot : slots) {
+            if (slot >= values.length) {
+                throw new IllegalArgumentException("Require compatibility slot " + slot + " on " + component.instance() + ".");
             }
         }
+        double[] derived = component.law().nativeValues(parameters, component.instance());
+        for (int i = 0; i < derived.length; i++) values[slots.get(i)] = derived[i];
         for (double value : values) {
             if (!Double.isFinite(value)) {
                 throw new IllegalArgumentException("Require finite compatibility values on " + component.instance() + ".");
             }
         }
         return values;
-    }
-
-    /** Returns the native slots derived from the law. */
-    public static List<Integer> compatibilitySlots(AcComponent.Law law) {
-        if (law instanceof AcComponent.IdealDiode) return List.of(1, 2, 3);
-        int slot = compatibilitySlot(law);
-        return slot < 0 ? List.of() : List.of(slot);
-    }
-
-    private static int compatibilitySlot(AcComponent.Law law) {
-        return switch (law) {
-            case AcComponent.Passive passive -> 0;
-            case AcComponent.Inductance inductance -> 0;
-            case AcComponent.Transconductance transconductance -> 0;
-            case AcComponent.IdealDiode diode -> -1;
-            case AcComponent.ExponentialDiode diode -> -1;
-            case AcComponent.Bipolar transistor -> 6;
-            case AcComponent.Mosfet transistor -> -1;
-            case AcComponent.Behavioural behavioural -> -1;
-            case AcComponent.Charge charge -> -1;
-            case AcComponent.Voltage voltage -> 1;
-            case AcComponent.Current current -> 1;
-            case AcComponent.Controlled controlled -> controlled.laplace() ? -1 : 0;
-        };
     }
 
     /** Encodes model parameters into one saved field, in key order. */

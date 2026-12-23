@@ -28,7 +28,7 @@ final class TransientSemiconductors {
     }
 
     /** What the netlist stamps for a selected device: an open branch, so the iteration owns the whole law. */
-    private static final double[] DEVICE_PLACEHOLDER = {1e12, 0, 1e-6, 1e12, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    private static final double[] DEVICE_PLACEHOLDER = AcComponent.openDeviceParameters();
 
     private record Device(int element, int gate, ShockleyDiode diode, MosfetModel mosfet) {
         double gateVoltage(double[] potential, int source) {

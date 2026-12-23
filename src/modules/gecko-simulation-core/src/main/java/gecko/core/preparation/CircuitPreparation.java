@@ -154,9 +154,7 @@ public final class CircuitPreparation {
                 break;
             }
             try {
-                if (law instanceof gecko.core.ac.AcComponent.ExponentialDiode diode) diode.validate(execution.rootParameterMap());
-                if (law instanceof gecko.core.ac.AcComponent.Mosfet transistor) transistor.evaluate(execution.rootParameterMap());
-                if (law instanceof gecko.core.ac.AcComponent.Behavioural source) source.compile(execution.rootParameterMap());
+                law.validate(execution.rootParameterMap());
             } catch (IllegalArgumentException error) {
                 diagnostics.add(invalidSetting(component.getName(), error.getMessage()));
                 rejected = true;

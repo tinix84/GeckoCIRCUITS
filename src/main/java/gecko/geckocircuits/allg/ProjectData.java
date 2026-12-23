@@ -590,7 +590,7 @@ public final class ProjectData implements Serializable {
             var ac = newBlock.getAcComponent();
             if (values != null && ac != null) {
                 double[] staged = newBlock.getParameter().clone();
-                for (int slot : AcMetadataCodec.compatibilitySlots(ac.law())) staged[slot] = values[slot];
+                for (int slot : ac.law().nativeSlots()) staged[slot] = values[slot];
                 newBlock.setParameterWithoutUnDo(staged);
             }
             _allSheetComponents.add(newBlock);
