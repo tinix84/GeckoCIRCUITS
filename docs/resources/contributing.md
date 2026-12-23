@@ -63,9 +63,7 @@ src/main/java/gecko/
 ├── GeckoSim.java                  # Entry point and operating mode selection
 ├── geckocircuits/
 │   ├── allg/                      # Global settings, file management, dialogs
-│   ├── circuit/                   # Circuit components, terminals, MNA matrix
-│   │   ├── matrix/                # MNA matrix stamping and operations
-│   │   ├── netlist/               # Netlist generation and parsing
+│   ├── circuit/                   # Circuit components, terminals, schematic
 │   │   ├── simulation/            # Simulation engine and runners
 │   │   └── circuitcomponents/     # All component definitions
 │   ├── control/                   # 64+ control block calculators (pure computation)
@@ -76,12 +74,17 @@ src/main/java/gecko/
 │   └── nativec/                   # Native C integration layer
 ├── expressionscripting/           # GraalVM JavaScript expression evaluation
 └── i18n/                          # Internationalization (968+ translation keys)
+
+src/modules/gecko-simulation-core/src/main/java/gecko/core/
+├── circuit/matrix/                # MNA matrix stamping
+├── circuit/netlist/               # Netlist building
+└── simulation/                    # Solver and time integration
 ```
 
 ### Key Architectural Principles
 
 - **Pure Computation** - Control calculators in `control/calculators/` are free from GUI dependencies (Swing/AWT).
-- **MNA Solver** - The Modified Nodal Analysis matrix system is in `circuit/matrix/` with multiple solver types (Backward Euler, Trapezoidal, Gear-Shichman).
+- **MNA Solver** - The Modified Nodal Analysis matrix system is in the simulation core, in `gecko.core.circuit.matrix` and `gecko.core.simulation.solver`, with multiple solver types (Backward Euler, Trapezoidal, Gear-Shichman).
 - **Component Registry** - `StamperRegistry` manages component-to-stamper mappings for the MNA solver.
 - **Signal Caching** - `datacontainer/` package optimizes memory usage for large signal datasets.
 

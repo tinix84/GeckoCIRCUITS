@@ -56,7 +56,8 @@ The OpenAPI snapshot is [`docs/api/openapi.json`](api/openapi.json) (`scripts/sn
 | `src/test/java/gecko/systemtests/RegressionTest.java` | The 21 education circuits checked against their Golden references |
 | `src/test/resources/ipes/education/`, `src/test/resources/golden/` | Regression circuits and Golden references |
 | `src/test/java/gecko/systemtests/SimulinkCoreParityTest.java` | Core vs Legacy backend parity |
-| `src/test/java/gecko/geckocircuits/core/CorePackageValidationTest.java` | No GUI imports in the core |
+| `src/modules/gecko-simulation-core/src/test/java/gecko/core/architecture/CoreBoundaryTest.java` | No GUI imports in the core |
+| `src/test/java/gecko/geckocircuits/core/CorePackageValidationTest.java` | No GUI imports in the GUI-free desktop packages |
 
 ## Documentation site
 

@@ -60,7 +60,7 @@ System requirements: OpenJDK 21 or later, 4 GB RAM (8 GB recommended), and a dis
 ## 6. Quality requirements
 
 - The 21 education circuits must match their v2.02 Golden references within 1% before any merge to `main`.
-- The simulation core must contain no GUI imports, as checked by `CorePackageValidationTest`.
+- The simulation core must contain no GUI imports, as checked by `CoreBoundaryTest`.
 - SpotBugs must report zero bugs.
 - The build must enforce a coverage floor for the simulation core ([#66](https://github.com/tinix84/GeckoCIRCUITS/issues/66)).
 - Static-analysis targets are tracked in [#64](https://github.com/tinix84/GeckoCIRCUITS/issues/64) (PMD) and [#65](https://github.com/tinix84/GeckoCIRCUITS/issues/65) (Checkstyle).

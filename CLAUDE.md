@@ -102,7 +102,7 @@ python -m src.cli run sw-arch .  # Run architecture analysis
 - Static-analysis targets: #64 (PMD), #65 (Checkstyle)
 - Docs site: https://tinix84.github.io/GeckoCIRCUITS/
 - REST API contract: served at `/api-docs`, with a snapshot in `docs/api/openapi.json`
-- `CorePackageValidationTest` enforces zero GUI imports in gecko-simulation-core
+- `CoreBoundaryTest` enforces zero GUI imports in gecko-simulation-core
 
 ## Python Environment
 

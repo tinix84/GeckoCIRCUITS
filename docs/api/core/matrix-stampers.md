@@ -29,8 +29,8 @@ Strategy interface for stamping component contributions into MNA matrices.
 #### `stampMatrixA`
 
 ```java
-void stampMatrixA(double[][] a, int nodeX, int nodeY, int nodeZ,
-                  double[] parameter, double dt);
+void stampMatrixA(MatrixCoefficients a, int nodeX, int nodeY, int nodeZ,
+                  double[] parameter, double dt, SolverType solverType);
 ```
 
 Stamps the component's contribution into the A matrix (conductance/admittance).
@@ -46,12 +46,13 @@ Stamps the component's contribution into the A matrix (conductance/admittance).
 
 | Parameter | Description |
 |-----------|-------------|
-| `a` | The A matrix to stamp into |
+| `a` | The coefficients to add into. An overload accepts a `double[][]` |
 | `nodeX` | First node index |
 | `nodeY` | Second node index |
 | `nodeZ` | Auxiliary node index (for voltage sources, inductors) |
 | `parameter` | Component parameters array |
 | `dt` | Time step size |
+| `solverType` | Integration method |
 
 #### `stampVectorB`
 
@@ -100,7 +101,7 @@ Registry that maps circuit component types to their matrix stamper implementatio
 ```java
 StamperRegistry registry = StamperRegistry.createDefault();
 IMatrixStamper stamper = registry.getStamper(CircuitTypCore.LK_R);
-stamper.stampMatrixA(a, nodeX, nodeY, nodeZ, params, dt);
+stamper.stampMatrixA(a, nodeX, nodeY, nodeZ, params, dt, SolverType.SOLVER_BE);
 ```
 
 ### Methods
