@@ -33,6 +33,7 @@ import java.util.zip.GZIPInputStream;
 import javax.script.ScriptEngine;
 import javax.script.ScriptEngineManager;
 import javax.swing.JOptionPane;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 
 /**
@@ -639,6 +640,11 @@ public class GeckoSim {
             _win.openFile(absolutePath);
         } catch (FileNotFoundException ex) {
             Logger.getLogger(GeckoSim.class.getName()).log(Level.SEVERE, null, ex);
+        } catch (IllegalArgumentException ex) {
+            // Do not wait for the user: remote access must start also when the file is refused.
+            Logger.getLogger(GeckoSim.class.getName()).log(Level.SEVERE, ex.getMessage(), ex);
+            SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(_win, ex.getMessage(),
+                    "Open circuit", JOptionPane.ERROR_MESSAGE));
         }
     }
 

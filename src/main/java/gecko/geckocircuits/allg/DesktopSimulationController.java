@@ -175,12 +175,9 @@ public final class DesktopSimulationController {
     /** Prepares external execution with the requested end time and no pre-calculation. */
     boolean initializeExternal(SolverSettings settings, double end) throws Exception {
         SolverSettings externalSettings = new SolverSettings();
-        externalSettings.dt.setValueWithoutUndo(settings.dt.getValue());
+        externalSettings.apply(settings.toRunSettings());
         externalSettings._tDURATION.setValueWithoutUndo(end);
-        externalSettings.outputStartTime.setValueWithoutUndo(settings.outputStartTime.getValue());
-        externalSettings.transientUic.setValueWithoutUndo(settings.transientUic.getValue());
-        externalSettings._tPAUSE.setValueWithoutUndo(settings._tPAUSE.getValue());
-        externalSettings.SOLVER_TYPE.setValueWithoutUndo(settings.SOLVER_TYPE.getValue());
+        externalSettings._T_pre.setValueWithoutUndo(-1.0);
         return initializeScript(externalSettings, settings.dt.getValue(), end);
     }
 
