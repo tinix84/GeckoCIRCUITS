@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 
@@ -126,51 +127,38 @@ public final class AcExecutionPlan {
     /** A behavioural source before its probes resolve, which needs every branch current row. */
     private record PendingSource(int branch, SpiceValue.Behaviour law, long sheet, List<String> path) {
         BehaviouralDevice resolve(List<Branch> branches, CircuitTopology topology, Map<Integer, Node> groupNodes) {
-            var probes = law.probes();
-            String name = branches.get(branch).instance;
-            int[] plus = new int[probes.size()], minus = new int[probes.size()];
-            for (int k = 0; k < plus.length; k++) {
-                var probe = probes.get(k);
-                plus[k] = probe.current() ? currentRow(branches, name, probe.first()) : row(topology, groupNodes, name, probe.first());
-                minus[k] = probe.second() == null ? -1 : row(topology, groupNodes, name, probe.second());
-            }
-            return new BehaviouralDevice(branch, law, plus, minus);
-        }
+            return new BehaviouralDevice(branch, law, BehaviouralProbes.resolve(branches.get(branch).instance, law.probes(),
+                    new BehaviouralProbes.Rows() {
+                        @Override public int ground() { return BehaviouralProbes.NONE; }
 
-        private int row(CircuitTopology topology, Map<Integer, Node> groupNodes, String name, String label) {
-            if (label.equals("0") || label.equalsIgnoreCase("gnd")) return -1;
-            var group = topology.spiceLabelGroup("LK", sheet, label);
-            Node node = group == null ? null : groupNodes.get(group.id());
-            if (node == null) throw new IllegalArgumentException("The behavioural source " + name + " references the unknown node " + label + ".");
-            return node.row;
-        }
+                        @Override public OptionalInt node(String label) {
+                            var group = topology.spiceLabelGroup("LK", sheet, label);
+                            Node node = group == null ? null : groupNodes.get(group.id());
+                            return node == null ? OptionalInt.empty() : OptionalInt.of(node.row);
+                        }
 
-        private int currentRow(List<Branch> branches, String name, String source) {
-            String instance = path.isEmpty() ? source : String.join(":", path) + ":" + source;
-            for (var candidate : branches) {
-                if (candidate.instance.equalsIgnoreCase(instance) && candidate.currentRow >= 0) return candidate.currentRow;
-            }
-            throw new IllegalArgumentException("The behavioural source " + name + " reads the current of " + instance
-                    + ", which has no branch current.");
+                        @Override public OptionalInt current(String source) {
+                            String instance = path.isEmpty() ? source : String.join(":", path) + ":" + source;
+                            return branches.stream().filter(candidate -> candidate.instance.equalsIgnoreCase(instance)
+                                    && candidate.currentRow >= 0).mapToInt(Branch::currentRow).findFirst();
+                        }
+                    }));
         }
     }
 
-    /** A behavioural source (ADR-0033). Probe k reads row {@code plus[k]} minus row {@code minus[k]}; -1 is ground. */
-    private record BehaviouralDevice(int branch, SpiceValue.Behaviour law, int[] plus, int[] minus) {
-        SpiceValue.Behaviour.Point at(Complex[] bias) {
-            double[] values = new double[plus.length];
-            for (int k = 0; k < values.length; k++) values[k] = AcExecutionPlan.at(bias, plus[k]).real() - AcExecutionPlan.at(bias, minus[k]).real();
-            return law.at(values);
-        }
+    /** A behavioural source (ADR-0033). */
+    private record BehaviouralDevice(int branch, SpiceValue.Behaviour law, BehaviouralProbes probes) {
+        SpiceValue.Behaviour.Point at(Complex[] bias) { return law.at(values(bias)); }
+
+        double[] values(Complex[] bias) { return probes.values(row -> bias[row].real()); }
 
         /** Stamps the tangent at the bias: the gradient and the constant of {@code f(u) ~ J u + c}. */
         void stampBias(Complex[][] matrix, Complex[] rhs, Branch source, Complex[] bias) {
             var point = at(bias);
-            stampSlopes(matrix, source, plus, minus, point.gradient());
+            stampSlopes(matrix, source, probes, point.gradient());
             double constant = point.value();
-            for (int k = 0; k < plus.length; k++) {
-                constant -= point.gradient()[k] * (AcExecutionPlan.at(bias, plus[k]).real() - AcExecutionPlan.at(bias, minus[k]).real());
-            }
+            double[] values = values(bias);
+            for (int k = 0; k < values.length; k++) constant -= point.gradient()[k] * values[k];
             if (source.currentRow >= 0) rhs[source.currentRow] = rhs[source.currentRow].add(new Complex(constant, 0));
             else stampCurrent(rhs, source.positive, source.negative, new Complex(constant, 0));
         }
@@ -181,6 +169,7 @@ public final class AcExecutionPlan {
          */
         double capacitance(Branch capacitor, Complex[] bias) {
             double[] gradient = at(bias).gradient();
+            int[] plus = probes.plus(), minus = probes.minus();
             double capacitance = 0;
             boolean own = false;
             for (int k = 0; k < gradient.length; k++) {
@@ -201,10 +190,10 @@ public final class AcExecutionPlan {
         }
     }
 
-    private static void stampSlopes(Complex[][] matrix, Branch source, int[] plus, int[] minus, double[] slopes) {
+    private static void stampSlopes(Complex[][] matrix, Branch source, BehaviouralProbes probes, double[] slopes) {
         for (int k = 0; k < slopes.length; k++) {
             for (int side = 0; side < 2; side++) {
-                int column = side == 0 ? plus[k] : minus[k];
+                int column = side == 0 ? probes.plus()[k] : probes.minus()[k];
                 var slope = new Complex(side == 0 ? slopes[k] : -slopes[k], 0);
                 if (source.currentRow >= 0) {
                     add(matrix, source.currentRow, column, slope.scale(-1));
@@ -218,12 +207,12 @@ public final class AcExecutionPlan {
 
     /** A behavioural source linearised at the DC operating point: real controlled-source coefficients. */
     private record LinearBehavioural(BehaviouralDevice device, Branch source, double[] slopes) {
-        void stamp(Complex[][] matrix) { stampSlopes(matrix, source, device.plus, device.minus, slopes); }
+        void stamp(Complex[][] matrix) { stampSlopes(matrix, source, device.probes, slopes); }
 
         Complex current(Complex[] x) {
             Complex value = Complex.ZERO;
             for (int k = 0; k < slopes.length; k++) {
-                value = value.add(at(x, device.plus[k]).subtract(at(x, device.minus[k])).scale(slopes[k]));
+                value = value.add(at(x, device.probes.plus()[k]).subtract(at(x, device.probes.minus()[k])).scale(slopes[k]));
             }
             return value;
         }
@@ -612,10 +601,10 @@ public final class AcExecutionPlan {
                 diodeVoltagesConverged &= correction <= 1e-10 + 1e-9 * Math.abs(voltage);
             }
             for (var source : sources) {
-                for (int k = 0; k < source.plus.length; k++) {
-                    double value = at(bias, source.plus[k]).real() - at(bias, source.minus[k]).real();
-                    double correction = Math.abs(at(next, source.plus[k]).real() - at(next, source.minus[k]).real() - value);
-                    diodeVoltagesConverged &= correction <= 1e-10 + 1e-9 * Math.abs(value);
+                double[] values = source.values(bias), corrected = source.values(next);
+                for (int k = 0; k < values.length; k++) {
+                    double correction = Math.abs(corrected[k] - values[k]);
+                    diodeVoltagesConverged &= correction <= 1e-10 + 1e-9 * Math.abs(values[k]);
                 }
             }
             if (error <= 1e-12 && diodeVoltagesConverged) {

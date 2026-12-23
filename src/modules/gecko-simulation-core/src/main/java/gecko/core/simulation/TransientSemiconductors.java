@@ -1,6 +1,7 @@
 package gecko.core.simulation;
 
 import gecko.core.ac.AcComponent;
+import gecko.core.ac.BehaviouralProbes;
 import gecko.core.ac.MosfetModel;
 import gecko.core.ac.ShockleyDiode;
 import gecko.core.allg.SolverType;
@@ -13,6 +14,7 @@ import gecko.core.io.importer.SpiceValue;
 import gecko.core.simulation.solver.MatrixSolver;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalInt;
 
 /**
  * Solves selected nonlinear transient devices and behavioural sources (ADR-0033) in one Newton iteration,
@@ -37,22 +39,19 @@ final class TransientSemiconductors {
     }
 
     /**
-     * A behavioural source. Probe k reads {@code u[plus[k]] - u[minus[k]]}, with -1 for none. A voltage source owns
-     * the branch row {@code row}; a current source has row -1 and flows from x to y through the source, as in SPICE.
+     * A behavioural source. A voltage source owns the branch row {@code row}; a current source has row -1 and flows
+     * from x to y through the source, as in SPICE.
      */
-    private record Source(int element, int row, SpiceValue.Behaviour law, int[] plus, int[] minus) {
+    private record Source(int element, int row, SpiceValue.Behaviour law, BehaviouralProbes probes) {
         SpiceValue.Behaviour.Point at(double[] potential) {
-            double[] values = new double[plus.length];
-            for (int k = 0; k < values.length; k++) values[k] = potential[plus[k]] - (minus[k] < 0 ? 0 : potential[minus[k]]);
-            return law.at(values);
+            return law.at(probes.values(row -> potential[row]));
         }
 
         /** The stamped linear model {@code J u - offset} at a solution. */
         double linear(double[] slopes, double offset, double[] potential) {
             double value = -offset;
-            for (int k = 0; k < plus.length; k++) {
-                value = Math.fma(slopes[k], potential[plus[k]] - (minus[k] < 0 ? 0 : potential[minus[k]]), value);
-            }
+            double[] values = probes.values(row -> potential[row]);
+            for (int k = 0; k < values.length; k++) value = Math.fma(slopes[k], values[k], value);
             return value;
         }
     }
@@ -88,7 +87,6 @@ final class TransientSemiconductors {
         var devices = new ArrayList<Device>();
         var sources = new ArrayList<Source>();
         double[][] placeholders = new double[netlist.getElementCount()][];
-        int[] order = netlist.getNumericalNodeOrder();
         for (var component : model.getCircuitComponents()) {
             if (component.getAcComponent() == null) continue;
             var law = component.getAcComponent().law();
@@ -105,7 +103,7 @@ final class TransientSemiconductors {
                 if (gate < 0 || netlist.getType(index) != CircuitTypCore.LK_MOSFET) {
                     throw new IllegalArgumentException("The Level 1 MOSFET law requires an electrical gate.");
                 }
-                devices.add(new Device(index, order.length == 0 ? gate : order[gate], null,
+                devices.add(new Device(index, netlist.getNumericalNode(gate), null,
                         mosfet.evaluate(model.rootParameterMap())));
                 placeholders[index] = DEVICE_PLACEHOLDER;
             } else if (law instanceof AcComponent.Behavioural behavioural) {
@@ -126,52 +124,42 @@ final class TransientSemiconductors {
                     + (law.current() ? "current" : "voltage") + " source element.");
         }
         var compiled = law.compile(model.rootParameterMap());
-        var probes = compiled.probes();
-        int[] plus = new int[probes.size()], minus = new int[probes.size()];
-        int[] order = netlist.getNumericalNodeOrder();
-        for (int k = 0; k < plus.length; k++) {
-            var probe = probes.get(k);
-            if (probe.current()) {
-                plus[k] = netlist.getNodeMax() + netlist.getVoltageSourceNumber(voltageSource(netlist, name, probe.first()));
-                minus[k] = -1;
-            } else {
-                plus[k] = numerical(order, node(model, netlist, name, probe.first()));
-                // Ground is node 0, which is not the solver's reference when a node order is set.
-                minus[k] = numerical(order, probe.second() == null ? 0 : node(model, netlist, name, probe.second()));
+        var probes = BehaviouralProbes.resolve(name, compiled.probes(), new BehaviouralProbes.Rows() {
+            @Override public int ground() { return netlist.getNumericalNode(0); }
+
+            @Override public OptionalInt node(String label) {
+                var node = TransientSemiconductors.node(model, netlist, label);
+                return node.isEmpty() ? node : OptionalInt.of(netlist.getNumericalNode(node.getAsInt()));
             }
-        }
+
+            @Override public OptionalInt current(String source) { return currentRow(netlist, source); }
+        });
         int row = law.current() ? -1 : netlist.getNodeMax() + netlist.getVoltageSourceNumber(element);
-        return new Source(element, row, compiled, plus, minus);
+        return new Source(element, row, compiled, probes);
     }
 
-    private static int numerical(int[] order, int node) {
-        return order.length == 0 ? node : order[node];
-    }
-
-    /** Resolves a SPICE node name, without regard to case, through the terminal labels of the flat circuit. */
-    private static int node(CircuitModel model, CircuitNetlist netlist, String source, String label) {
-        if (label.equals("0") || label.equalsIgnoreCase("gnd")) return 0;
+    /** Finds the public node of a SPICE name, without regard to case, through the terminal labels of the flat circuit. */
+    private static OptionalInt node(CircuitModel model, CircuitNetlist netlist, String label) {
         for (var component : model.getCircuitComponents()) {
             int element = netlist.getElementIndexByName(component.getName());
             if (element < 0) continue;
             for (String terminal : component.getTerminalXLabels()) {
-                if (label.equalsIgnoreCase(terminal)) return netlist.getNodeX(element);
+                if (label.equalsIgnoreCase(terminal)) return OptionalInt.of(netlist.getNodeX(element));
             }
             for (String terminal : component.getTerminalYLabels()) {
-                if (label.equalsIgnoreCase(terminal)) return netlist.getNodeY(element);
+                if (label.equalsIgnoreCase(terminal)) return OptionalInt.of(netlist.getNodeY(element));
             }
         }
-        throw new IllegalArgumentException("The behavioural source " + source + " references the unknown node " + label + ".");
+        return OptionalInt.empty();
     }
 
-    private static int voltageSource(CircuitNetlist netlist, String source, String name) {
+    private static OptionalInt currentRow(CircuitNetlist netlist, String name) {
         for (var entry : netlist.getComponentNameToIndex().entrySet()) {
             if (entry.getKey().equalsIgnoreCase(name) && netlist.getType(entry.getValue()) == CircuitTypCore.LK_U) {
-                return entry.getValue();
+                return OptionalInt.of(netlist.getNodeMax() + netlist.getVoltageSourceNumber(entry.getValue()));
             }
         }
-        throw new IllegalArgumentException("The behavioural source " + source + " reads the current of " + name
-                + ", which is not a voltage source.");
+        return OptionalInt.empty();
     }
 
     boolean includes(int element) {
@@ -192,7 +180,7 @@ final class TransientSemiconductors {
         for (int i = 0; i < devices.size(); i++) {
             stamped.conductances[i] = 1 / netlist.getParameter(devices.get(i).element)[0];
         }
-        for (int i = 0; i < sources.size(); i++) stamped.sourceSlopes[i] = new double[sources.get(i).plus.length];
+        for (int i = 0; i < sources.size(); i++) stamped.sourceSlopes[i] = new double[sources.get(i).probes.plus().length];
         Trial trial;
         try {
             trial = evaluate(solver, netlist, width, rhs, stamped, solver.getPALT().clone());
@@ -261,8 +249,8 @@ final class TransientSemiconductors {
         int x = netlist.getNodeX(source.element), y = netlist.getNodeY(source.element);
         for (int k = 0; k < slopes.length; k++) {
             double change = slopes[k] - old[k];
-            for (int column : new int[]{source.plus[k], source.minus[k]}) {
-                if (column < 0) continue;
+            for (int column : new int[]{source.probes.plus()[k], source.probes.minus()[k]}) {
+                if (column == BehaviouralProbes.NONE) continue;
                 if (source.row >= 0) {
                     solver.addCoefficient(source.row, column, -change);
                 } else {
