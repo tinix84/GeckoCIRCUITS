@@ -72,7 +72,7 @@ jobs:
                   if self.in_td or self.in_a: self.cur.append(data.strip())
           with open('target/site/jacoco/index.html') as f: content=f.read()
           p=P(); p.feed(content)
-          core=['control.calculators','datacontainer','math','circuit.matrix','circuit.netlist','circuit.simulation','circuit.component','circuit.terminal','modelviewcontrol']
+          core=['control.calculators','datacontainer','math','circuit.simulation','modelviewcontrol']
           for row in p.rows:
               if len(row)>=3:
                   name=row[0]

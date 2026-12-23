@@ -69,6 +69,9 @@ resources/validation_report.json
 *.tmp
 .scratch/
 
+# Retired files, kept on disk
+.trash/
+
 # Local implementation and test plans
 /docs/superpowers/plans/
 # Reproducible OpenAPI client outputs. Keep generation scripts and smoke tests.

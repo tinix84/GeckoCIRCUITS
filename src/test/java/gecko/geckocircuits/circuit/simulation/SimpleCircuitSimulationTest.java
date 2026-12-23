@@ -14,10 +14,10 @@
 package gecko.geckocircuits.circuit.simulation;
 
 import gecko.geckocircuits.allg.SolverType;
-import gecko.geckocircuits.circuit.ConnectorType;
-import gecko.geckocircuits.circuit.terminal.ConnectionPath;
-import gecko.geckocircuits.circuit.terminal.ConnectionValidator;
-import gecko.geckocircuits.circuit.terminal.ITerminalPosition;
+import gecko.core.circuit.ConnectorType;
+import gecko.core.circuit.terminal.ConnectionPath;
+import gecko.core.circuit.terminal.ConnectionValidator;
+import gecko.core.circuit.terminal.ITerminalPosition;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
