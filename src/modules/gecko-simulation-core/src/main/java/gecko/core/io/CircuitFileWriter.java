@@ -28,7 +28,7 @@ public final class CircuitFileWriter {
 
     /** Returns a gzip-compressed UTF-8 circuit with embedded resource bytes. */
     public byte[] write(CircuitModel model) throws IOException {
-        RunSettings runSettings = model.getRunSettings().withPreSimulationTimeStep();
+        RunSettings runSettings = model.getRunSettings().withDefaultPreSimulationTimeStep();
         try {
             runSettings.requireOutputStart();
         } catch (IllegalArgumentException error) {

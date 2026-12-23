@@ -156,15 +156,15 @@ public final class ProjectData implements Serializable {
         _uniqueFileId = this.importASCII(ascii, isBackupRead, modelFileName, validatedAcValues);
     }
 
-    /** Reads the run settings and refuses a bad value, because the desktop cannot show it and a save would replace it. */
-    static RunSettings readRunSettings(String[] ascii) {
+    /** Refuses a file with a bad run setting, because the desktop cannot show it and a save would replace it. */
+    static void requireRunSettings(String[] ascii) {
         var reading = RunSettings.read(ascii);
         if (!reading.invalid().isEmpty()) {
             throw new IllegalArgumentException(reading.invalid().stream()
-                    .map(bad -> "The saved run setting " + bad.key() + " on line " + bad.line() + " is not valid.")
+                    .map(bad -> "The saved run setting " + bad.key() + " on line " + bad.line() + " is not valid or is repeated.")
                     .collect(java.util.stream.Collectors.joining("\n")));
         }
-        return reading.settings().requireOutputStart();
+        reading.settings().requireOutputStart();
     }
 
     static Map<Long, double[]> preflightRequiredAc(String[] ascii, String modelFileName) {
@@ -342,7 +342,7 @@ public final class ProjectData implements Serializable {
         if (isBackupRead) {
             return uniqueFileId;
         }
-        runSettings = readRunSettings(ascii);
+        runSettings = RunSettings.read(ascii).settings();
         try {
             conversionIssues = ImportIssueCodec.decodeDocument(ascii);
         } catch (CircuitParseException error) {

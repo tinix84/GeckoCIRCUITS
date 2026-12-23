@@ -51,6 +51,11 @@ class RunSettingsContractTest {
                 + element("LK", 1, "R", "10", "/1", "/0", ""))), "run-settings.ipes");
     }
 
+    private static PreparationResult prepare(CircuitModel model) {
+        var preparation = new CircuitPreparation();
+        return preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+    }
+
     private static CircuitModel saveAndOpen(CircuitModel model) throws Exception {
         return new CircuitFileParser().parse(
                 new ByteArrayInputStream(new CircuitFileWriter().write(model)), "saved.ipes");
@@ -100,10 +105,11 @@ class RunSettingsContractTest {
         assertEquals(1, issues.size(), issues.toString());
         assertEquals("INVALID_SETTING", issues.getFirst().code());
         assertEquals(path, issues.getFirst().parameterPath());
-        int line = 1 + (int) text.substring(0, text.indexOf(bad)).lines().count();
+        int line = (int) (text.substring(0, text.indexOf(bad)) + bad).lines().count();
         assertEquals("run-settings.ipes: line " + line + " " + key, issues.getFirst().sourceLocation());
-        var preparation = new CircuitPreparation();
-        var result = preparation.prepare(preparation.capture(opened), PreparationRequest.defaults());
+        String runnable = "tDURATION 0.25\ndt 0.0625\n";
+        assertInstanceOf(PreparationResult.Ready.class, prepare(parse(runnable)));
+        var result = prepare(parse(runnable.replaceAll("(?m)^" + key + " .*\n", "") + bad + "\n"));
         assertFalse(result instanceof PreparationResult.Ready);
         assertTrue(result.report().diagnostics().stream().anyMatch(item ->
                 item.code().equals("INVALID_SETTING") && path.equals(item.parameterPath())), result.report().toString());

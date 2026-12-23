@@ -116,13 +116,42 @@ class ImportIssueDesktopTest {
                     stream.write(broken.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 }
                 var error = assertThrows(IllegalArgumentException.class, () -> window.openFile(file.toString()), line.getValue());
-                assertTrue(error.getMessage().contains(line.getKey().split(" ")[0]), error.getMessage());
+                int number = 1 + broken.lines().toList().indexOf(line.getValue());
+                assertTrue(error.getMessage().contains(line.getKey().split(" ")[0] + " on line " + number + " "),
+                        error.getMessage());
                 assertThrows(IllegalArgumentException.class, () -> window.openFile(
                         new java.io.BufferedReader(new java.io.StringReader(broken))), line.getValue());
                 assertIterableEquals(elements, MainWindow._se._circuitSheet.getAllElements());
                 assertEquals(title, window.getTitle());
                 assertEquals(expected, runSettings());
             }
+
+            String recent = GlobalFilePathes.RECENT_CIRCUITS_1;
+            var shown = new ArrayList<String>();
+            var closer = new javax.swing.Timer(50, event -> {
+                for (var open : Window.getWindows()) {
+                    if (open instanceof javax.swing.JDialog dialog && dialog.isVisible()
+                            && dialog.getContentPane().getComponent(0) instanceof javax.swing.JOptionPane pane) {
+                        shown.add(String.valueOf(pane.getMessage()));
+                        dialog.dispose();
+                    }
+                }
+            });
+            try {
+                GlobalFilePathes.RECENT_CIRCUITS_1 = directory.resolve("bad-dt.ipes").toString();
+                closer.start();
+                window.loadFileFromList_withoutSaving(1);
+            } finally {
+                closer.stop();
+                GlobalFilePathes.RECENT_CIRCUITS_1 = recent;
+            }
+            assertEquals(1, shown.size());
+            assertTrue(shown.getFirst().contains("dt on line"), shown.toString());
+            assertEquals(title, window.getTitle());
+
+            MainWindow.importComponentsFromFile(directory.resolve("bad-dt.ipes").toString(), null);
+            assertTrue(MainWindow._se._circuitSheet.getAllElements().size() > elements.size());
+            assertEquals(expected, runSettings());
 
             String scripted = text.replace("<scripterCode>\n", "<scripterCode>\ndt = 1\ntransientUic 0\n");
             assertNotEquals(text, scripted);

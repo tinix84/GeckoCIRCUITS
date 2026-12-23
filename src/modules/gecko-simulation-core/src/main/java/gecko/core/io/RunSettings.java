@@ -49,12 +49,13 @@ public record RunSettings(double duration, double outputStartTime, boolean trans
                 saved.number(PRE_TIME, "preSimulationTime", -1, -1),
                 saved.number(PRE_TIME_STEP, "preSimulationTimeStep", 0, 0),
                 saved.solver());
-        return new Reading(settings.withPreSimulationTimeStep(), saved.invalid);
+        return new Reading(settings.withDefaultPreSimulationTimeStep(), saved.invalid);
     }
 
     /** Uses the time step when the pre-calculation time step is not positive. It does not copy a bad time step. */
-    RunSettings withPreSimulationTimeStep() {
-        return preSimulationTimeStep > 0 || !Double.isFinite(timeStep) ? this : new RunSettings(duration, outputStartTime, transientUic, timeStep,
+    RunSettings withDefaultPreSimulationTimeStep() {
+        if (preSimulationTimeStep > 0 || !Double.isFinite(timeStep)) return this;
+        return new RunSettings(duration, outputStartTime, transientUic, timeStep,
                 pauseTime, preSimulationTime, timeStep, solver);
     }
 
@@ -99,7 +100,10 @@ public record RunSettings(double duration, double outputStartTime, boolean trans
                 String key = line.split("\\s+", 2)[0];
                 if (!KEYS.contains(key)) continue;
                 if (lineNumbers.putIfAbsent(key, i + 1) == null) words.put(key, line.split("\\s+"));
-                else if (key.equals(UIC)) repeatedUic = true;
+                else if (key.equals(UIC) && !repeatedUic) {
+                    repeatedUic = true;
+                    lineNumbers.put(key, i + 1);
+                }
             }
         }
 

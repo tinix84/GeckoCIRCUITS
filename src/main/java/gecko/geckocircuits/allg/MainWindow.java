@@ -1012,7 +1012,7 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
             return;
         }
         try {
-            openFile(fileChooser.getFileWithCheckedEnding().getAbsolutePath());
+            openFileOrShowError(fileChooser.getFileWithCheckedEnding().getAbsolutePath());
         } catch (FileNotFoundException ex) {
             Logger.getLogger(MainWindow.class.getName()).log(Level.SEVERE, null, ex);
         }
@@ -1090,7 +1090,9 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
     private static ProjectData readProject(BufferedReader input) throws IOException {
         var lines = new ArrayList<String>();
         for (String line; (line = input.readLine()) != null;) lines.add(line);
-        return new ProjectData(lines.toArray(String[]::new), false, null);
+        String[] ascii = lines.toArray(String[]::new);
+        ProjectData.requireRunSettings(ascii);
+        return new ProjectData(ascii, false, null);
     }
 
     private void loadProject(ProjectData daten) {
@@ -1122,10 +1124,19 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
         _se.initAdditionalFiles(_se._circuitSheet.getAllElements().getClassFromContainer(AbstractBlockInterface.class));
     }
 
+    /** Opens a file that the user selected, and shows the reason if the file is refused. */
+    private void openFileOrShowError(String fileName) throws FileNotFoundException {
+        try {
+            openFile(fileName);
+        } catch (IllegalArgumentException error) {
+            JOptionPane.showMessageDialog(this, error.getMessage(), "Open circuit", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
     public void openFile(String dateiName) throws FileNotFoundException {
         if (!new File(dateiName).exists()) throw new FileNotFoundException(dateiName);
         String[] lines = getLinesArrayFromIpesFile(dateiName);
-        ProjectData.readRunSettings(lines);
+        ProjectData.requireRunSettings(lines);
         var validatedAcValues = ProjectData.preflightRequiredAc(lines, dateiName);
         documentGeneration.incrementAndGet();
         _simRunner.cancelAcAnalysis();
@@ -1238,7 +1249,7 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
                 };
                 if (!target.isEmpty() && canLeaveDocument("Warning: Open new file", SAVE_CHANGES)) {
                     _se.setConnectorTestMode(false);
-                    openFile(target);
+                    openFileOrShowError(target);
                     setAnsicht();
                 }
             } else if (befehl.equals("Move Elements")) {
@@ -1462,16 +1473,16 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
         try {
             switch (nrOfFile) {
                 case 1:
-                    this.openFile(GlobalFilePathes.RECENT_CIRCUITS_1);
+                    openFileOrShowError(GlobalFilePathes.RECENT_CIRCUITS_1);
                     break;
                 case 2:
-                    this.openFile(GlobalFilePathes.RECENT_CIRCUITS_2);
+                    openFileOrShowError(GlobalFilePathes.RECENT_CIRCUITS_2);
                     break;
                 case 3:
-                    this.openFile(GlobalFilePathes.RECENT_CIRCUITS_3);
+                    openFileOrShowError(GlobalFilePathes.RECENT_CIRCUITS_3);
                     break;
                 case 4:
-                    this.openFile(GlobalFilePathes.RECENT_CIRCUITS_4);
+                    openFileOrShowError(GlobalFilePathes.RECENT_CIRCUITS_4);
                     break;
                 default:
                     break;
@@ -1849,7 +1860,7 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
 
                 if (n == 0) {
                     try {
-                        openFile(dateiName);
+                        openFileOrShowError(dateiName);
 
                     } catch (FileNotFoundException ex) {
                         Logger.getLogger(MainWindow.class
