@@ -6,6 +6,7 @@ import gecko.core.io.CircuitTopology;
 import gecko.core.io.HierarchyIndex;
 import gecko.core.io.SpicePorts;
 import gecko.core.io.importer.SpiceValue;
+import gecko.core.math.DampedNewton;
 import gecko.core.math.LUDecomposition;
 import gecko.core.math.Matrix;
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 
@@ -126,51 +128,38 @@ public final class AcExecutionPlan {
     /** A behavioural source before its probes resolve, which needs every branch current row. */
     private record PendingSource(int branch, SpiceValue.Behaviour law, long sheet, List<String> path) {
         BehaviouralDevice resolve(List<Branch> branches, CircuitTopology topology, Map<Integer, Node> groupNodes) {
-            var probes = law.probes();
-            String name = branches.get(branch).instance;
-            int[] plus = new int[probes.size()], minus = new int[probes.size()];
-            for (int k = 0; k < plus.length; k++) {
-                var probe = probes.get(k);
-                plus[k] = probe.current() ? currentRow(branches, name, probe.first()) : row(topology, groupNodes, name, probe.first());
-                minus[k] = probe.second() == null ? -1 : row(topology, groupNodes, name, probe.second());
-            }
-            return new BehaviouralDevice(branch, law, plus, minus);
-        }
+            return new BehaviouralDevice(branch, law, BehaviouralProbes.resolve(branches.get(branch).instance, law.probes(),
+                    new BehaviouralProbes.Rows() {
+                        @Override public int ground() { return BehaviouralProbes.NONE; }
 
-        private int row(CircuitTopology topology, Map<Integer, Node> groupNodes, String name, String label) {
-            if (label.equals("0") || label.equalsIgnoreCase("gnd")) return -1;
-            var group = topology.spiceLabelGroup("LK", sheet, label);
-            Node node = group == null ? null : groupNodes.get(group.id());
-            if (node == null) throw new IllegalArgumentException("The behavioural source " + name + " references the unknown node " + label + ".");
-            return node.row;
-        }
+                        @Override public OptionalInt node(String label) {
+                            var group = topology.spiceLabelGroup("LK", sheet, label);
+                            Node node = group == null ? null : groupNodes.get(group.id());
+                            return node == null ? OptionalInt.empty() : OptionalInt.of(node.row);
+                        }
 
-        private int currentRow(List<Branch> branches, String name, String source) {
-            String instance = path.isEmpty() ? source : String.join(":", path) + ":" + source;
-            for (var candidate : branches) {
-                if (candidate.instance.equalsIgnoreCase(instance) && candidate.currentRow >= 0) return candidate.currentRow;
-            }
-            throw new IllegalArgumentException("The behavioural source " + name + " reads the current of " + instance
-                    + ", which has no branch current.");
+                        @Override public OptionalInt current(String source) {
+                            String instance = path.isEmpty() ? source : String.join(":", path) + ":" + source;
+                            return branches.stream().filter(candidate -> candidate.instance.equalsIgnoreCase(instance)
+                                    && candidate.currentRow >= 0).mapToInt(Branch::currentRow).findFirst();
+                        }
+                    }));
         }
     }
 
-    /** A behavioural source (ADR-0033). Probe k reads row {@code plus[k]} minus row {@code minus[k]}; -1 is ground. */
-    private record BehaviouralDevice(int branch, SpiceValue.Behaviour law, int[] plus, int[] minus) {
-        SpiceValue.Behaviour.Point at(Complex[] bias) {
-            double[] values = new double[plus.length];
-            for (int k = 0; k < values.length; k++) values[k] = AcExecutionPlan.at(bias, plus[k]).real() - AcExecutionPlan.at(bias, minus[k]).real();
-            return law.at(values);
-        }
+    /** A behavioural source (ADR-0033). */
+    private record BehaviouralDevice(int branch, SpiceValue.Behaviour law, BehaviouralProbes probes) {
+        SpiceValue.Behaviour.Point at(Complex[] bias) { return law.at(values(bias)); }
+
+        double[] values(Complex[] bias) { return probes.values(row -> bias[row].real()); }
 
         /** Stamps the tangent at the bias: the gradient and the constant of {@code f(u) ~ J u + c}. */
         void stampBias(Complex[][] matrix, Complex[] rhs, Branch source, Complex[] bias) {
             var point = at(bias);
-            stampSlopes(matrix, source, plus, minus, point.gradient());
+            stampSlopes(matrix, source, probes, point.gradient());
             double constant = point.value();
-            for (int k = 0; k < plus.length; k++) {
-                constant -= point.gradient()[k] * (AcExecutionPlan.at(bias, plus[k]).real() - AcExecutionPlan.at(bias, minus[k]).real());
-            }
+            double[] values = values(bias);
+            for (int k = 0; k < values.length; k++) constant -= point.gradient()[k] * values[k];
             if (source.currentRow >= 0) rhs[source.currentRow] = rhs[source.currentRow].add(new Complex(constant, 0));
             else stampCurrent(rhs, source.positive, source.negative, new Complex(constant, 0));
         }
@@ -181,6 +170,7 @@ public final class AcExecutionPlan {
          */
         double capacitance(Branch capacitor, Complex[] bias) {
             double[] gradient = at(bias).gradient();
+            int[] plus = probes.plus(), minus = probes.minus();
             double capacitance = 0;
             boolean own = false;
             for (int k = 0; k < gradient.length; k++) {
@@ -201,10 +191,10 @@ public final class AcExecutionPlan {
         }
     }
 
-    private static void stampSlopes(Complex[][] matrix, Branch source, int[] plus, int[] minus, double[] slopes) {
+    private static void stampSlopes(Complex[][] matrix, Branch source, BehaviouralProbes probes, double[] slopes) {
         for (int k = 0; k < slopes.length; k++) {
             for (int side = 0; side < 2; side++) {
-                int column = side == 0 ? plus[k] : minus[k];
+                int column = side == 0 ? probes.plus()[k] : probes.minus()[k];
                 var slope = new Complex(side == 0 ? slopes[k] : -slopes[k], 0);
                 if (source.currentRow >= 0) {
                     add(matrix, source.currentRow, column, slope.scale(-1));
@@ -216,14 +206,14 @@ public final class AcExecutionPlan {
         }
     }
 
-    /** A behavioural source linearised at the DC operating point: real controlled-source coefficients. */
+    /** A behavioural source linearised at the AC bias: real controlled-source coefficients. */
     private record LinearBehavioural(BehaviouralDevice device, Branch source, double[] slopes) {
-        void stamp(Complex[][] matrix) { stampSlopes(matrix, source, device.plus, device.minus, slopes); }
+        void stamp(Complex[][] matrix) { stampSlopes(matrix, source, device.probes, slopes); }
 
         Complex current(Complex[] x) {
             Complex value = Complex.ZERO;
             for (int k = 0; k < slopes.length; k++) {
-                value = value.add(at(x, device.plus[k]).subtract(at(x, device.minus[k])).scale(slopes[k]));
+                value = value.add(at(x, device.probes.plus()[k]).subtract(at(x, device.probes.minus()[k])).scale(slopes[k]));
             }
             return value;
         }
@@ -597,72 +587,57 @@ public final class AcExecutionPlan {
     /** Newton bias of exponential diodes and behavioural sources (ADR-0033). */
     private static Complex[] solveExponentialBias(List<Branch> branches, Map<Integer, ShockleyDiode> diodes,
             List<BehaviouralDevice> sources, int size) {
-        Complex[] bias = new Complex[size];
-        Arrays.fill(bias, Complex.ZERO);
         BiasEquations fixed = linearBiasEquations(branches, diodes, size);
-        BiasEquations equations = exponentialBiasEquations(branches, diodes, sources, fixed, bias);
-        double error = equations.residualAt(bias, fixed);
-        for (int iteration = 0; iteration <= 50; iteration++) {
-            Complex[] next = solve(equations.matrix, equations.rhs);
-            boolean diodeVoltagesConverged = true;
-            for (int index : diodes.keySet()) {
-                var branch = branches.get(index);
-                double voltage = branchVoltage(bias, branch);
-                double correction = Math.abs(branchVoltage(next, branch) - voltage);
-                diodeVoltagesConverged &= correction <= 1e-10 + 1e-9 * Math.abs(voltage);
+        var problem = new DampedNewton.Problem<BiasEquations>() {
+            @Override public DampedNewton.Trial<BiasEquations> evaluate(double[] solution) {
+                Complex[] bias = complex(solution);
+                BiasEquations equations = exponentialBiasEquations(branches, diodes, sources, fixed, bias);
+                long[] outcomes = sources.stream().mapToLong(source -> source.at(bias).branches()).toArray();
+                return new DampedNewton.Trial<>(solution, equations.residualAt(bias, fixed), outcomes, equations);
             }
-            for (var source : sources) {
-                for (int k = 0; k < source.plus.length; k++) {
-                    double value = at(bias, source.plus[k]).real() - at(bias, source.minus[k]).real();
-                    double correction = Math.abs(at(next, source.plus[k]).real() - at(next, source.minus[k]).real() - value);
-                    diodeVoltagesConverged &= correction <= 1e-10 + 1e-9 * Math.abs(value);
-                }
+
+            @Override public double[] step(DampedNewton.Trial<BiasEquations> trial) {
+                return Arrays.stream(solve(trial.state().matrix, trial.state().rhs)).mapToDouble(Complex::real).toArray();
             }
-            if (error <= 1e-12 && diodeVoltagesConverged) {
-                return bias;
+
+            @Override public boolean converged(DampedNewton.Trial<BiasEquations> trial, double[] next) {
+                return trial.error() <= 1e-12 && biasConverged(branches, diodes, sources, complex(trial.solution()), complex(next));
             }
-            if (iteration == 50) break;
-            double scale = 1;
-            boolean accepted = false;
-            for (int half = 0; half < 48; half++, scale /= 2) {
-                var trial = new Complex[size];
-                for (int row = 0; row < size; row++) {
-                    trial[row] = bias[row].add(next[row].subtract(bias[row]).scale(scale));
-                }
-                BiasEquations trialEquations;
-                try {
-                    trialEquations = exponentialBiasEquations(branches, diodes, sources, fixed, trial);
-                } catch (IllegalArgumentException outOfRange) {
-                    continue;
-                }
-                double trialError = trialEquations.residualAt(trial, fixed);
-                // A comparison that changes its result is a jump, not a descent direction: take the full step.
-                if (trialError < error || half == 0 && !sameBranches(sources, bias, trial)) {
-                    bias = trial;
-                    equations = trialEquations;
-                    error = trialError;
-                    accepted = true;
-                    break;
-                }
-            }
-            if (!accepted) throw new IllegalArgumentException("The " + biasName(sources) + " DC bias cannot reduce its residual.");
+        };
+        var result = DampedNewton.solve(problem, problem.evaluate(new double[size]), 51);
+        return switch (result.status()) {
+            case CONVERGED -> complex(result.last().solution());
+            case STALLED -> throw new IllegalArgumentException("The " + biasName(sources) + " DC bias cannot reduce its residual.");
+            case LIMIT -> throw new IllegalArgumentException("The " + biasName(sources) + " DC bias did not converge.");
+        };
+    }
+
+    private static Complex[] complex(double[] values) {
+        return Arrays.stream(values).mapToObj(value -> new Complex(value, 0)).toArray(Complex[]::new);
+    }
+
+    /** Checks the voltage of each exponential diode and the value of each probe. */
+    private static boolean biasConverged(List<Branch> branches, Map<Integer, ShockleyDiode> diodes,
+            List<BehaviouralDevice> sources, Complex[] bias, Complex[] next) {
+        for (int index : diodes.keySet()) {
+            var branch = branches.get(index);
+            if (!settled(branchVoltage(bias, branch), branchVoltage(next, branch))) return false;
         }
-        throw new IllegalArgumentException("The " + biasName(sources) + " DC bias did not converge.");
+        for (var source : sources) {
+            double[] values = source.values(bias), corrected = source.values(next);
+            for (int k = 0; k < values.length; k++) {
+                if (!settled(values[k], corrected[k])) return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean settled(double value, double next) {
+        return Math.abs(next - value) <= 1e-10 + 1e-9 * Math.abs(value);
     }
 
     private static String biasName(List<BehaviouralDevice> sources) {
         return sources.isEmpty() ? "exponential diode" : "nonlinear";
-    }
-
-    private static boolean sameBranches(List<BehaviouralDevice> sources, Complex[] bias, Complex[] trial) {
-        for (var source : sources) {
-            try {
-                if (source.at(bias).branches() != source.at(trial).branches()) return false;
-            } catch (IllegalArgumentException outOfRange) {
-                return true;
-            }
-        }
-        return true;
     }
 
     private static Complex[] solveBipolarBias(List<Branch> branches, Map<Integer, ShockleyDiode> diodes,

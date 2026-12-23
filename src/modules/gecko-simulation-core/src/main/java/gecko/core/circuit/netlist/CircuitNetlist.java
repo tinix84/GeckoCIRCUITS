@@ -55,6 +55,9 @@ public class CircuitNetlist implements INetList {
     /** @return a detached mapping from public node indexes to the desktop numerical order */
     public int[] getNumericalNodeOrder() { return numericalNodeOrder.clone(); }
 
+    /** @return the solver row of a public node; ground is public node 0, but not always solver row 0 */
+    public int getNumericalNode(int node) { return numericalNodeOrder.length == 0 ? node : numericalNodeOrder[node]; }
+
     /** Retains a detached permutation for numerical execution. Public node indexes remain unchanged. */
     public void setNumericalNodeOrder(int[] order) {
         if (order.length != nodeCount + 1) throw new IllegalArgumentException("Numerical node count does not match.");
