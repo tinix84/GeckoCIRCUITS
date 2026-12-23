@@ -177,7 +177,7 @@ public final class SimulationSession implements AutoCloseable {
      * @param options the logging choices for this session
      * @return a session whose caller must close its resources
      * @throws NullPointerException if a required argument is null
-     * @throws IllegalArgumentException if its captured settings cannot execute
+     * @throws IllegalArgumentException if the runtime state cannot be built from the circuit
      */
     public static SimulationSession open(PreparedCircuit circuit, ExecutionOptions options) {
         Objects.requireNonNull(circuit, "Prepared circuit is required.");

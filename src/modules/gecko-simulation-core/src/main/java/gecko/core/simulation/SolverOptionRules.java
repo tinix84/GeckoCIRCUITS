@@ -17,10 +17,14 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Owns every rule about solver options: the valid range of each option, the combinations that cannot run together,
- * and the options that a circuit does not support. Circuit preparation applies the rules once, before any run state
- * exists. The session and the solver do not check the options again. A run without a circuit has no preparation, so
- * the engine applies {@link #validateSettings} to it.
+ * Owns every rule about the solver options, the solver and the run timing. The rules cover:
+ * <ul>
+ *   <li>the valid range of each setting</li>
+ *   <li>the combinations that cannot run together</li>
+ *   <li>the options that a circuit does not support</li>
+ * </ul>
+ * Circuit preparation applies the rules once, before any run state exists. The session and the solver do not check
+ * the options again. A run without a circuit has no preparation, so the engine applies {@link #validateSettings} to it.
  */
 public final class SolverOptionRules {
     private static final double WHOLE_STEP = 1e-9;
@@ -28,7 +32,7 @@ public final class SolverOptionRules {
     private SolverOptionRules() { }
 
     /**
-     * Describes one option that cannot execute.
+     * Describes one setting that cannot execute.
      *
      * @param parameterPath the setting name used by preparation diagnostics
      * @param message the reason the setting cannot execute
@@ -36,7 +40,7 @@ public final class SolverOptionRules {
     public record SettingIssue(String parameterPath, String message) { }
 
     /**
-     * Checks every rule that needs no circuit: the timing of both phases, the solver, and the opt-in features.
+     * Checks every rule that needs no circuit: the timing of both phases, the solver, and the solver options.
      * A finite, nonpositive warmup time disables its unused step setting.
      *
      * @param settings the captured execution settings
@@ -73,7 +77,7 @@ public final class SolverOptionRules {
     }
 
     /**
-     * Checks the opt-in features against each other, the solver and the resolved timing. Invalid timing itself is not
+     * Checks the solver options against each other, the solver and the resolved timing. Invalid timing itself is not
      * a finding here. The check of the CONTROL subsystem paths needs the circuit, see {@link #circuitIssues}.
      *
      * @param settings the resolved execution settings
@@ -89,11 +93,8 @@ public final class SolverOptionRules {
         if (features.zeroCrossing() && settings.getSolverType() == SolverType.SOLVER_GS) {
             issues.add(new SettingIssue("zeroCrossing", "Zero-crossing location does not support the Gear-Shichman solver."));
         }
-        issues.addAll(periodicSteadyStateIssues(features.periodicSteadyState(), settings.getStepWidth(),
-                settings.getSimulationDuration(), settings.getPreCalculationTime(), samplePeriod,
-                features.controlSubsystemPeriods()));
-        issues.addAll(adaptiveStepIssues(features.adaptiveStep(), settings.getSolverType(), settings.getStepWidth(),
-                settings.getPreCalculationTime(), settings.getPreCalculationStepWidth()));
+        issues.addAll(periodicSteadyStateIssues(settings));
+        issues.addAll(adaptiveStepIssues(settings));
         return issues;
     }
 
@@ -159,19 +160,14 @@ public final class SolverOptionRules {
      * Checks the adaptive-step settings against the grid steps, before any allocation.
      * An explicit clamp must be finite and positive, the smallest step cannot exceed the largest, and the
      * largest cannot exceed the main grid step or, when a warmup exists, the warmup grid step.
-     *
-     * @param adaptive the settings, or null for off
-     * @param solver the solver type, which cannot be Gear-Shichman
-     * @param step the main grid step in seconds
-     * @param preTime the pre-calculation time, zero or negative for none
-     * @param preStep the warmup grid step in seconds
-     * @return one issue per violation, each with its parameter path
      */
-    private static List<SettingIssue> adaptiveStepIssues(AdaptiveStepSettings adaptive, SolverType solver, double step,
-            double preTime, double preStep) {
+    private static List<SettingIssue> adaptiveStepIssues(SolverSettingsCore settings) {
         var issues = new ArrayList<SettingIssue>();
+        var adaptive = settings.getFeatures().adaptiveStep();
         if (adaptive == null) return issues;
-        if (solver == SolverType.SOLVER_GS) {
+        double step = settings.getStepWidth();
+        double preStep = settings.getPreCalculationStepWidth();
+        if (settings.getSolverType() == SolverType.SOLVER_GS) {
             issues.add(new SettingIssue("adaptiveStep", "The adaptive step does not support the Gear-Shichman solver."));
         }
         if (!(adaptive.tolerance() > 0 && adaptive.tolerance() <= AdaptiveStepSettings.MAX_TOLERANCE)) {
@@ -188,7 +184,7 @@ public final class SolverOptionRules {
         if (maxValid && !Double.isNaN(adaptive.maxStep())) {
             if (adaptive.maxStep() > step) {
                 issues.add(new SettingIssue("adaptiveStep.maxStep", "Largest step must not exceed the main step."));
-            } else if (preTime > 0 && positive(preStep) && adaptive.maxStep() > preStep) {
+            } else if (settings.getPreCalculationTime() > 0 && positive(preStep) && adaptive.maxStep() > preStep) {
                 issues.add(new SettingIssue("adaptiveStep.maxStep", "Largest step must not exceed the warmup step."));
             }
         }
@@ -198,19 +194,15 @@ public final class SolverOptionRules {
     /**
      * Checks the scalar periodic steady-state settings against the resolved step, duration and sample period.
      * A null setting is off and has no issues.
-     *
-     * @param pss the settings, or null
-     * @param step the main electrical step in seconds
-     * @param duration the main duration in seconds
-     * @param preTime the pre-calculation time, which cannot combine with the search
-     * @param samplePeriod the CONTROL sample period, zero for every step
-     * @param subsystemPeriods the sample period by CONTROL subsystem sheet path, each a divisor of the period
-     * @return one issue per violation, each with its parameter path
      */
-    private static List<SettingIssue> periodicSteadyStateIssues(PeriodicSteadyStateSettings pss, double step,
-            double duration, double preTime, double samplePeriod, Map<String, Double> subsystemPeriods) {
+    private static List<SettingIssue> periodicSteadyStateIssues(SolverSettingsCore settings) {
         var issues = new ArrayList<SettingIssue>();
+        var features = settings.getFeatures();
+        var pss = features.periodicSteadyState();
         if (pss == null) return issues;
+        double step = settings.getStepWidth();
+        double duration = settings.getSimulationDuration();
+        double samplePeriod = features.controlSamplePeriod();
         double period = pss.period();
         boolean periodValid = positive(period);
         if (!periodValid) issues.add(new SettingIssue("periodicSteadyState.period", "Period must be finite and positive."));
@@ -220,7 +212,7 @@ public final class SolverOptionRules {
         if (pss.maxPeriods() < PeriodicSteadyStateSettings.MIN_PERIODS || pss.maxPeriods() > PeriodicSteadyStateSettings.MAX_PERIODS) {
             issues.add(new SettingIssue("periodicSteadyState.maxPeriods", "Period limit must be from 3 to 1000000."));
         }
-        if (preTime > 0) {
+        if (settings.getPreCalculationTime() > 0) {
             issues.add(new SettingIssue("preSimulationTime", "Pre-calculation time cannot combine with the periodic steady-state search."));
         }
         if (periodValid && positive(step)) {
@@ -235,7 +227,7 @@ public final class SolverOptionRules {
         if (periodValid && positive(samplePeriod) && !isWholeMultiple(period, samplePeriod)) {
             issues.add(new SettingIssue("periodicSteadyState.period", "Period must be a whole multiple of the CONTROL sample period."));
         }
-        for (var entry : subsystemPeriods.entrySet()) {
+        for (var entry : features.controlSubsystemPeriods().entrySet()) {
             Double value = entry.getValue();
             if (!periodValid || value == null || !positive(value)) continue;
             if (!isWholeMultiple(period, value)) {

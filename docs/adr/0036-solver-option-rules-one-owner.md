@@ -3,7 +3,7 @@
 ADR-0036 · Claude Opus 5.6 for tinix84 · 2026-12-23 · Status: Proposed · Version 0.1
 Audience: Simulation Core and REST maintainers.
 
-**Decision:** One immutable value holds the solver options and goes unchanged to the solver. One module holds their rules. Circuit preparation applies the rules, and execution does not check the options again.
+**Decision:** One immutable value holds the solver options and goes to the solver. One module holds their rules. Circuit preparation applies the rules, and execution does not check the options again.
 
 ## Context
 
@@ -34,7 +34,9 @@ An engine run without a Circuit file has no preparation. The engine applies the 
 - A new option needs one component and one `with` method in `SolverFeatures`, its rule in `SolverOptionRules`, and its use in the solver. The builder of `SimulationConfig` also needs a method if a Java caller must set the option.
 - A test that opens a session directly from a circuit model gets no refusal for a bad option. A test of a refusal uses the preparation interface or `SolverOptionRules`.
 - The meaning, the defaults and the numerical results of the options do not change.
-- The REST API exposes only the periodic steady state. Issue [#260](https://github.com/tinix84/GeckoCIRCUITS/issues/260) covers the other options.
+- A run with a Circuit file and an invalid step or duration now fails with the message of preparation. Before, the engine failed first with its own message.
+- A run without a Circuit file uses the same rules and messages as preparation. When several settings are invalid, the first message can be different from before.
+- The session still turns on the DC start for a periodic steady-state search. This is part of the search ([ADR-0017](0017-periodic-steady-state.md)), not a rule.
 
 ## Status
 

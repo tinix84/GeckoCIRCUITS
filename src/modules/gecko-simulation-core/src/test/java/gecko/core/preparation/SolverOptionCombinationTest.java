@@ -56,8 +56,8 @@ class SolverOptionCombinationTest {
             case "dc start" -> features(0, false, true, null, null);
             case "pss" -> features(0, false, false, PSS, null);
             case "adaptive" -> features(0, false, false, null, new AdaptiveStepSettings());
-            case "sparse" -> new SolverFeatures(0, false, false, null, null, new SparseSolverSettings(), Map.of());
-            case "unknown sheet" -> new SolverFeatures(0, false, false, null, null, null, Map.of("nowhere", 1e-6));
+            case "sparse" -> SolverFeatures.none().withSparseSolver(new SparseSolverSettings());
+            case "unknown sheet" -> SolverFeatures.none().withControlSubsystemPeriods(Map.of("nowhere", 1e-6));
             case "pss, off-step period" -> features(0, false, false, new PeriodicSteadyStateSettings(2.5e-6, 1e-4, 100), null);
             case "pss, off-sample period" -> features(3e-6, false, false, PSS, null);
             case "adaptive, largest step above warmup step" ->
@@ -69,7 +69,8 @@ class SolverOptionCombinationTest {
 
     private static SolverFeatures features(double samplePeriod, boolean zeroCrossing, boolean dcStart,
             PeriodicSteadyStateSettings pss, AdaptiveStepSettings adaptive) {
-        return new SolverFeatures(samplePeriod, zeroCrossing, dcStart, pss, adaptive, null, Map.of());
+        return SolverFeatures.none().withControlSamplePeriod(samplePeriod).withZeroCrossing(zeroCrossing)
+                .withDcOperatingPoint(dcStart).withPeriodicSteadyState(pss).withAdaptiveStep(adaptive);
     }
 
     private static PreparationResult prepare(String circuit, SolverType solver, String options) {

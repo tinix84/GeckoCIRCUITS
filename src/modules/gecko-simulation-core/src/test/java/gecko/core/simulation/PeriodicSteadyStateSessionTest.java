@@ -254,10 +254,10 @@ class PeriodicSteadyStateSessionTest {
 
     @Test
     void aControlSineThatDoesNotCompleteWholeCyclesIsRejectedBeforeAllocation() {
-        var issues = SolverOptionRules.circuitIssues(sineThroughDelay(130e3, 7.5e-6),
-                settings(1e-4, new PeriodicSteadyStateSettings(10e-6)), false);
-        assertEquals("periodicSteadyState.period", issues.getFirst().parameterPath());
-        assertTrue(issues.getFirst().message().contains("sine"), issues.toString());
+        var refused = PeriodicSteadyStateForcingTest.refusal(sineThroughDelay(130e3, 7.5e-6),
+                settings(1e-4, new PeriodicSteadyStateSettings(10e-6)));
+        assertEquals("periodicSteadyState.period", refused.parameterPath());
+        assertTrue(refused.message().contains("sine"), refused.toString());
     }
 
     @Test
@@ -286,8 +286,8 @@ class PeriodicSteadyStateSessionTest {
         var model = new CircuitModel();
         model.addControlComponent(component(4, "noise", new double[]{405, 1, 1, 0, 0, 0.5, 0}, new String[0], "n"));
         model.addControlComponent(component(5, "scope", new double[0], new String[]{"n"}));
-        var issues = SolverOptionRules.circuitIssues(model, settings(1e-4, new PeriodicSteadyStateSettings(10e-6)), false);
-        assertTrue(issues.getFirst().message().contains("random"), issues.toString());
+        var refused = PeriodicSteadyStateForcingTest.refusal(model, settings(1e-4, new PeriodicSteadyStateSettings(10e-6)));
+        assertTrue(refused.message().contains("random"), refused.toString());
     }
 
     @Test

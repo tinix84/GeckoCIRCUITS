@@ -92,7 +92,7 @@ public final class SolverSettingsCore {
         return this;
     }
 
-    /** Replaces every opt-in feature. Circuit preparation validates them, see {@link SolverFeatures}. */
+    /** Replaces every solver option. This method does not check them, see {@link SolverFeatures}. */
     public SolverSettingsCore withFeatures(SolverFeatures features) {
         this.features = Objects.requireNonNull(features, "Solver features are required.");
         return this;

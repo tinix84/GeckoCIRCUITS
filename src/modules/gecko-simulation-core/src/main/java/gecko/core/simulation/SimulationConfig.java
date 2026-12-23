@@ -195,7 +195,11 @@ public final class SimulationConfig {
          * @return this builder
          */
         public Builder controlSamplePeriod(double period) {
-            this.solverSettings.withFeatures(solverSettings.getFeatures().withControlSamplePeriod(period));
+            return options(options -> options.withControlSamplePeriod(period));
+        }
+
+        private Builder options(java.util.function.UnaryOperator<gecko.core.allg.SolverFeatures> change) {
+            solverSettings.withFeatures(change.apply(solverSettings.getFeatures()));
             return this;
         }
 
@@ -211,8 +215,7 @@ public final class SimulationConfig {
         public Builder controlSubsystemPeriod(String sheetPath, double period) {
             var periods = new java.util.TreeMap<>(this.solverSettings.getFeatures().controlSubsystemPeriods());
             periods.put(java.util.Objects.requireNonNull(sheetPath, "A sheet path is required."), period);
-            this.solverSettings.withFeatures(solverSettings.getFeatures().withControlSubsystemPeriods(periods));
-            return this;
+            return options(options -> options.withControlSubsystemPeriods(periods));
         }
 
         /**
@@ -223,8 +226,7 @@ public final class SimulationConfig {
          * @return this builder
          */
         public Builder zeroCrossing(boolean enabled) {
-            this.solverSettings.withFeatures(solverSettings.getFeatures().withZeroCrossing(enabled));
-            return this;
+            return options(options -> options.withZeroCrossing(enabled));
         }
 
         /**
@@ -235,8 +237,7 @@ public final class SimulationConfig {
          * @return this builder
          */
         public Builder dcOperatingPoint(boolean enabled) {
-            this.solverSettings.withFeatures(solverSettings.getFeatures().withDcOperatingPoint(enabled));
-            return this;
+            return options(options -> options.withDcOperatingPoint(enabled));
         }
 
         /**
@@ -249,8 +250,7 @@ public final class SimulationConfig {
          * @return this builder
          */
         public Builder periodicSteadyState(gecko.core.allg.PeriodicSteadyStateSettings settings) {
-            this.solverSettings.withFeatures(solverSettings.getFeatures().withPeriodicSteadyState(settings));
-            return this;
+            return options(options -> options.withPeriodicSteadyState(settings));
         }
 
         /**
@@ -261,8 +261,7 @@ public final class SimulationConfig {
          * @return this builder
          */
         public Builder adaptiveStep(gecko.core.allg.AdaptiveStepSettings settings) {
-            this.solverSettings.withFeatures(solverSettings.getFeatures().withAdaptiveStep(settings));
-            return this;
+            return options(options -> options.withAdaptiveStep(settings));
         }
 
         /**
@@ -274,8 +273,7 @@ public final class SimulationConfig {
          * @return this builder
          */
         public Builder sparseSolver(SparseSolverSettings settings) {
-            this.solverSettings.withFeatures(solverSettings.getFeatures().withSparseSolver(settings));
-            return this;
+            return options(options -> options.withSparseSolver(settings));
         }
 
         /**

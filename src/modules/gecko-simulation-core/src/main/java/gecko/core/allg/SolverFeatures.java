@@ -5,8 +5,9 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Opt-in solver features that circuit files do not describe. Each feature is off by default.
- * This one value goes unchanged from the caller through Circuit preparation to the solver.
+ * The solver options: opt-in features that circuit files do not describe. Each option is off by default.
+ * This one value goes from the caller through Circuit preparation to the solver. Only the periodic steady-state
+ * search changes it, see {@code periodicSteadyState}.
  * {@link gecko.core.simulation.SolverOptionRules} owns the rules about valid values and combinations.
  * To add a feature, add a component and its {@code with} method here.
  *
