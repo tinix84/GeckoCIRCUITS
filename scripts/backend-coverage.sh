@@ -16,7 +16,6 @@ NC='\033[0m' # No Color
 
 # Backend packages (pure logic, no GUI)
 BACKEND_PACKAGES=(
-    "gecko.geckocircuits.circuit.matrix"
     "gecko.geckocircuits.control.calculators"
     "gecko.geckocircuits.math"
     "gecko.geckocircuits.datacontainer"

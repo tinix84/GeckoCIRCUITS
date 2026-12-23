@@ -4,7 +4,7 @@ Date: 2026-02-12
 
 The Swing desktop stays the primary tool for interactive work, and the REST API is added beside it rather than replacing it.
 Both run the same numerical code, which lives in `gecko-simulation-core` and may not import AWT or Swing.
-`CorePackageValidationTest` fails the build on such an import, and the REST module's Maven enforcer bans GUI dependencies.
+`CoreBoundaryTest` fails the build on such an import, and the REST module's Maven enforcer bans GUI dependencies.
 
 Computation classes that used to call desktop singletons now depend on a small interface, such as `LossFileAccessor` or `ExternalStorageConverter`.
 The desktop supplies an adapter that delegates to its windows and dialogs, while headless callers and tests supply their own.

@@ -23,13 +23,14 @@ import org.junit.jupiter.api.Test;
 // Import only from core packages - no GUI dependencies
 import gecko.geckocircuits.math.Matrix;
 import gecko.geckocircuits.math.LUDecomposition;
-import gecko.geckocircuits.circuit.matrix.SolverContext;
-import gecko.geckocircuits.circuit.matrix.ResistorStamper;
-import gecko.geckocircuits.circuit.matrix.CapacitorStamper;
-import gecko.geckocircuits.circuit.matrix.InductorStamper;
-import gecko.geckocircuits.circuit.matrix.IMatrixStamper;
-import gecko.geckocircuits.circuit.matrix.StamperRegistry;
-import gecko.geckocircuits.circuit.circuitcomponents.CircuitTyp;
+import gecko.core.circuit.matrix.SolverContext;
+import gecko.core.circuit.matrix.ResistorStamper;
+import gecko.core.circuit.matrix.CapacitorStamper;
+import gecko.core.circuit.matrix.InductorStamper;
+import gecko.core.circuit.matrix.IMatrixStamper;
+import gecko.core.circuit.matrix.StamperRegistry;
+import gecko.core.allg.SolverType;
+import gecko.core.circuit.circuitcomponents.CircuitTypCore;
 
 /**
  * Integration test demonstrating the Core API can run without GUI.
@@ -165,7 +166,7 @@ class CoreApiIntegrationTest {
             IMatrixStamper stamper = new ResistorStamper();
             double[] params = {RESISTANCE};  // R = 1kΩ
 
-            stamper.stampMatrixA(G, 1, 2, 0, params, DT);
+            stamper.stampMatrixA(G, 1, 2, 0, params, DT, SolverType.SOLVER_BE);
 
             double conductance = 1.0 / RESISTANCE;
             assertEquals(conductance, G[1][1], 1e-15);
@@ -181,7 +182,7 @@ class CoreApiIntegrationTest {
             IMatrixStamper stamper = new CapacitorStamper();
             double[] params = {CAPACITANCE};  // C = 1µF
 
-            stamper.stampMatrixA(G, 2, 0, 0, params, DT);
+            stamper.stampMatrixA(G, 2, 0, 0, params, DT, SolverType.SOLVER_BE);
 
             // Capacitor conductance for BE: G = C/dt (stamper uses BE internally)
             double gC = CAPACITANCE / DT;  // 1e-6 / 1e-5 = 0.1
@@ -210,9 +211,9 @@ class CoreApiIntegrationTest {
             StamperRegistry registry = StamperRegistry.createDefault();
 
             // Verify registry returns stampers for basic types
-            assertNotNull(registry.getStamper(CircuitTyp.LK_R), "Should have resistor stamper");
-            assertNotNull(registry.getStamper(CircuitTyp.LK_C), "Should have capacitor stamper");
-            assertNotNull(registry.getStamper(CircuitTyp.LK_L), "Should have inductor stamper");
+            assertNotNull(registry.getStamper(CircuitTypCore.LK_R), "Should have resistor stamper");
+            assertNotNull(registry.getStamper(CircuitTypCore.LK_C), "Should have capacitor stamper");
+            assertNotNull(registry.getStamper(CircuitTypCore.LK_L), "Should have inductor stamper");
         }
 
         @Test
@@ -221,11 +222,11 @@ class CoreApiIntegrationTest {
             StamperRegistry registry = StamperRegistry.createDefault();
 
             // Get resistor stamper and verify it works
-            IMatrixStamper resistorStamper = registry.getStamper(CircuitTyp.LK_R);
+            IMatrixStamper resistorStamper = registry.getStamper(CircuitTypCore.LK_R);
             double[][] testMatrix = new double[3][3];
             double[] params = {1000.0};  // 1kΩ
 
-            resistorStamper.stampMatrixA(testMatrix, 0, 1, 0, params, 1e-6);
+            resistorStamper.stampMatrixA(testMatrix, 0, 1, 0, params, 1e-6, SolverType.SOLVER_BE);
 
             // Verify stamping occurred
             assertTrue(testMatrix[0][0] > 0, "Stamping should add conductance");
@@ -436,7 +437,7 @@ class CoreApiIntegrationTest {
             double[][] G = new double[3][3];
             double[] params = {inductance};
 
-            stamper.stampMatrixA(G, 1, 2, 0, params, dt);
+            stamper.stampMatrixA(G, 1, 2, 0, params, dt, SolverType.SOLVER_BE);
 
             // Inductor conductance for BE: G_L = dt/L
             double gL = dt / inductance;  // 1e-6 / 1e-3 = 1e-3
