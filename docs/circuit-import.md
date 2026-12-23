@@ -78,7 +78,7 @@ Select the profile for an ASC from LTspice 26.1.1 with the Normal solver and 27 
 
 1. In the desktop, select **File > Import LTspice ASC**.
 2. Select the ASC file and the stock symbol directory.
-3. Select **LTspice 26.1.1, Normal solver, 27 °C**.
+3. Select **LTspice 26.1.1, Normal solver, 27 °C** in the options dialog.
 4. Save the imported circuit as an IPES file.
 
 To select the same profile from the command line, use `--profile` after `--symbols`.
@@ -90,6 +90,21 @@ java -cp src/modules/gecko-simulation-core/target/gecko-simulation-core-1.0-SNAP
 The profile applies to uncoupled linear AC inductors. It uses 0.001 Ω when the ASC omits `Rser`. An explicit expression can evaluate to zero or a positive value. The native file keeps the selected profile and the resistance setting. Open the inductor dialog to see the effective resistance or to select **Use imported default**.
 
 The profile rejects model definitions, coupled or nonlinear devices, simulator options, and inductor attributes such as `Rpar`. A portable CIR or an ASC without a selected profile requires an explicit positive `Rser` for AC execution.
+
+### Select the import choices
+
+Some device laws are off by default. In the desktop, select them in the options dialog of the import. From the command line, add the flags at the end of the command.
+
+| Import choice | Flag | Input |
+|---|---|---|
+| Exponential diodes | `--exponential-diodes` | `.cir`, `.asc` |
+| Bipolar transistors | `--bipolar-transistors` | `.cir`, `.asc` with a model card file |
+| Level 1 MOSFETs | `--level-one-mosfets` | `.cir` (command line only) |
+| Behavioural sources | `--behavioural-sources` | `.cir`, `.asc` |
+
+An `.asc` import with bipolar transistors needs a file with local `.model` cards. Select the file in the dialog, or use `--model-cards` after `--symbols`. An `.asc` import with exponential diodes can read a diode model library. Select the file in the dialog, or use `--diode-library` after `--symbols`.
+
+The import stops with a message when a choice cannot apply to the circuit. The open circuit does not change.
 
 ## Linear alternating current analysis
 
