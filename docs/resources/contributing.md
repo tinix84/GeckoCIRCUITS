@@ -85,7 +85,7 @@ src/modules/gecko-simulation-core/src/main/java/gecko/core/
 
 - **Pure Computation** - Control calculators in `control/calculators/` are free from GUI dependencies (Swing/AWT).
 - **MNA Solver** - The Modified Nodal Analysis matrix system is in the simulation core, in `gecko.core.circuit.matrix` and `gecko.core.simulation.solver`, with multiple solver types (Backward Euler, Trapezoidal, Gear-Shichman). The legacy backend of the desktop has its own solver in `LKMatrices`.
-- **Component Registry** - `StamperRegistry` manages component-to-stamper mappings for the MNA solver.
+- **Component Registry** - `StamperRegistry` manages component-to-stamper mappings for the MNA solver. Add a new stamper to the simulation core. See the [developer guide](developer-guide.md#connect-a-new-component-type-to-the-solver).
 - **Signal Caching** - `datacontainer/` package optimizes memory usage for large signal datasets.
 
 ## Pull Request Process
