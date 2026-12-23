@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.IntStream;
 
 /** Source identity and active constitutive law owned by one component. */
 public record AcComponent(String instance, List<Integer> spiceOrders, List<String> aliases, boolean mirrored, Law law) {
@@ -21,11 +22,16 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
     }
 
     private static List<Integer> terminalOrders(Law law) {
-        if (law instanceof Bipolar || law instanceof Mosfet) return List.of(1, 2, 3);
-        return law instanceof Controlled || law instanceof Transconductance ? List.of(1, 2, 3, 4) : List.of(1, 2);
+        return IntStream.rangeClosed(1, law.terminalCount()).boxed().toList();
     }
 
-    public sealed interface Law permits Passive, Inductance, Voltage, Current, Controlled, Transconductance, IdealDiode, ExponentialDiode, Bipolar, Mosfet, Behavioural, Charge { }
+    /** One device law. It states every fact that its callers need, so a new law does not compile without them (ADR-0034). */
+    public sealed interface Law permits Passive, Inductance, Voltage, Current, Controlled, Transconductance, IdealDiode, ExponentialDiode, Bipolar, Mosfet, Behavioural, Charge {
+        /** The name of the law in a message to the user. */
+        String displayName();
+
+        int terminalCount();
+    }
 
     /** An opt-in LTspice charge-defined capacitor, {@code Q = expression} of probes, for AC only (ADR-0033). */
     public record Charge(String expression) implements Law {
@@ -36,6 +42,9 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         public SpiceValue.Behaviour compile(Map<String, String> parameters) {
             return SpiceValue.behaviour(expression, parameters);
         }
+
+        @Override public String displayName() { return "charge-defined capacitor"; }
+        @Override public int terminalCount() { return 2; }
     }
 
     /** An opt-in LTspice behavioural source: {@code V = expression} or, when {@code current}, {@code I = expression} (ADR-0033). */
@@ -47,9 +56,16 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         public SpiceValue.Behaviour compile(Map<String, String> parameters) {
             return SpiceValue.behaviour(expression, parameters);
         }
+
+        @Override public String displayName() { return "behavioural source"; }
+        @Override public int terminalCount() { return 2; }
     }
 
-    public record Passive(String expression) implements Law { }
+    public record Passive(String expression) implements Law {
+        @Override public String displayName() { return "passive element"; }
+        @Override public int terminalCount() { return 2; }
+    }
+
     public record Inductance(String expression, Resistance resistance, AcInputOrigin origin) implements Law {
         public Inductance {
             Objects.requireNonNull(resistance);
@@ -75,6 +91,9 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
                     : ohms == 0 ? ResistanceMode.EXPLICIT_ZERO : ResistanceMode.EXPLICIT_POSITIVE;
             return new EvaluatedInductance(inductance, ohms, mode);
         }
+
+        @Override public String displayName() { return "AC inductor"; }
+        @Override public int terminalCount() { return 2; }
     }
 
     public sealed interface Resistance permits ImportedDefault, ExplicitResistance { }
@@ -95,8 +114,16 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
     }
     public record EvaluatedInductance(double henries, double ohms, ResistanceMode mode) { }
 
-    public record Voltage(String dc, String waveform, String magnitude, String phaseDegrees) implements Law { }
-    public record Current(String dc, String magnitude, String phaseDegrees) implements Law { }
+    public record Voltage(String dc, String waveform, String magnitude, String phaseDegrees) implements Law {
+        @Override public String displayName() { return "voltage source"; }
+        @Override public int terminalCount() { return 2; }
+    }
+
+    public record Current(String dc, String magnitude, String phaseDegrees) implements Law {
+        @Override public String displayName() { return "current source"; }
+        @Override public int terminalCount() { return 2; }
+    }
+
     public record IdealDiode(String modelName, String forwardVoltage, String onResistance, String offResistance,
                              AcInputOrigin origin) implements Law {
         public IdealDiode {
@@ -121,9 +148,12 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
             }
             return new EvaluatedDiode(vfwd, ron, roff);
         }
+
+        @Override public String displayName() { return "ideal diode"; }
+        @Override public int terminalCount() { return 2; }
     }
 
-    /** Imported nominal-temperature AC bipolar transistor with collector, base, and emitter terminals. */
+    /** Imported Level 1 MOSFET with drain, gate, and source terminals. */
     public record Mosfet(String modelName, boolean pChannel, String width, String length,
                          Map<String, String> parameters) implements Law {
         public Mosfet {
@@ -134,6 +164,9 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         public MosfetModel evaluate(Map<String, String> scope) {
             return MosfetModel.from(this, scope);
         }
+
+        @Override public String displayName() { return "Level 1 MOSFET"; }
+        @Override public int terminalCount() { return 3; }
     }
 
     private static void requireLocalModelName(String modelName) {
@@ -142,6 +175,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         }
     }
 
+    /** Imported nominal-temperature AC bipolar transistor with collector, base, and emitter terminals. */
     public record Bipolar(String modelName, boolean pnp, String area, Map<String, String> parameters) implements Law {
         public Bipolar {
             requireLocalModelName(modelName);
@@ -149,6 +183,9 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         }
 
         public void validate(Map<String, String> scope) { BipolarJunction.from(this, scope); }
+
+        @Override public String displayName() { return "bipolar transistor"; }
+        @Override public int terminalCount() { return 3; }
     }
 
     /** An explicitly selected, nominal-temperature AC diode law. */
@@ -206,16 +243,26 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
                     breakdownVoltage.isEmpty() ? Double.POSITIVE_INFINITY : SpiceValue.evaluate(breakdownVoltage, parameters),
                     breakdownCurrent.isEmpty() ? 1e-10 : SpiceValue.evaluate(breakdownCurrent, parameters));
         }
+
+        @Override public String displayName() { return "exponential diode"; }
+        @Override public int terminalCount() { return 2; }
     }
 
     public record EvaluatedDiode(double forwardVoltage, double onResistance, double offResistance) {
         double conductance(boolean on) { return 1 / (on ? onResistance : offResistance); }
     }
 
-    public record Controlled(String expression, boolean laplace) implements Law { }
+    public record Controlled(String expression, boolean laplace) implements Law {
+        @Override public String displayName() { return "voltage-controlled voltage source"; }
+        @Override public int terminalCount() { return 4; }
+    }
+
     public record Transconductance(String expression) implements Law {
         public Transconductance {
             if (expression.isBlank()) throw new IllegalArgumentException("Enter a transconductance expression.");
         }
+
+        @Override public String displayName() { return "voltage-controlled current source"; }
+        @Override public int terminalCount() { return 4; }
     }
 }
