@@ -2,7 +2,7 @@ package gecko.core.preparation;
 
 import gecko.core.circuit.ControlTypCore;
 import gecko.core.simulation.ControlBlockDescriptor;
-import gecko.core.simulation.SimulationTiming;
+import gecko.core.simulation.SolverOptionRules;
 import gecko.core.allg.SolverSettingsCore;
 import gecko.core.circuit.circuitcomponents.CircuitTypCore;
 import gecko.core.circuit.matrix.StamperRegistry;
@@ -68,11 +68,15 @@ final class CircuitReadiness {
     }
 
     static void appendTimingDiagnostics(CircuitModel model, List<Diagnostic> diagnostics) {
-        var settings = new SolverSettingsCore(model.getSolverType(), model.getTimeStep(), model.getSimulationDuration())
-                .withPreCalculation(model.getPreSimulationTime(), model.getPreSimulationTimeStep());
-        for (var issue : SimulationTiming.settingsIssues(settings)) {
+        for (var issue : SolverOptionRules.settingsIssues(fileSettings(model))) {
             appendUnique(diagnostics, setting(issue.parameterPath(), issue.message()));
         }
+    }
+
+    /** The solver settings that a circuit file describes, with every opt-in feature off. */
+    static SolverSettingsCore fileSettings(CircuitModel model) {
+        return new SolverSettingsCore(model.getSolverType(), model.getTimeStep(), model.getSimulationDuration())
+                .withPreCalculation(model.getPreSimulationTime(), model.getPreSimulationTimeStep());
     }
 
     private static void appendUnique(List<Diagnostic> diagnostics, Diagnostic diagnostic) {

@@ -369,6 +369,6 @@ class DcOperatingPointTest {
     @Test
     void invalidSettingsAreNotAffectedByTheFlag() {
         var settings = new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 1e-4).withDcOperatingPoint(true);
-        assertTrue(SimulationTiming.settingsIssues(settings).isEmpty());
+        assertTrue(SolverOptionRules.settingsIssues(settings).isEmpty());
     }
 }

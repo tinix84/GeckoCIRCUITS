@@ -134,12 +134,9 @@ final class ElectricalTimeStep {
     ElectricalTimeStep(CircuitNetlist netlist, SolverType solverType, SolverFeatures features, boolean uic,
             TransientSemiconductors nonlinearDevices) {
         this.nonlinearDevices = nonlinearDevices;
-        if (nonlinearDevices != null && (solverType == SolverType.SOLVER_GS || features.dcOperatingPoint() || uic)) {
-            throw new IllegalArgumentException("Use backward Euler or trapezoidal integration without DC start or UIC for transient semiconductor models.");
-        }
         this.adaptive = features.adaptiveStep();
         if (adaptive != null && solverType == SolverType.SOLVER_GS) {
-            throw new IllegalArgumentException(SimulationTiming.GS_ADAPTIVE_MESSAGE);
+            throw new IllegalArgumentException(SolverOptionRules.GS_ADAPTIVE_MESSAGE);
         }
         this.zeroCrossing = features.zeroCrossing() || adaptive != null;
         this.netlist = netlist;

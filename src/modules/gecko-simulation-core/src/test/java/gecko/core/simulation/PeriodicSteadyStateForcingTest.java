@@ -204,7 +204,7 @@ class PeriodicSteadyStateForcingTest {
         assertTrue(sineIssues(10e-6, 0).isEmpty(), "a zero-frequency sine is constant");
     }
 
-    private static List<SimulationTiming.SettingIssue> sineIssues(double period, double frequency) {
+    private static List<SolverOptionRules.SettingIssue> sineIssues(double period, double frequency) {
         return PeriodicSteadyStateValidation.circuitIssues(period, null,
                 List.of(new SignalCalculatorSinus(0, 1, frequency, 0, 0, .5)));
     }

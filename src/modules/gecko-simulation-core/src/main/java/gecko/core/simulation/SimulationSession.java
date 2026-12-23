@@ -100,7 +100,7 @@ public final class SimulationSession implements AutoCloseable {
             ControlRuntime suppliedControl) {
         this.options = Objects.requireNonNull(options, "Execution options are required.");
         settings = Objects.requireNonNull(settings, "Solver settings are required.").copy();
-        SimulationTiming.validateSettings(settings);
+        SolverOptionRules.validateSettings(settings);
         double dt = settings.getStepWidth();
         double duration = settings.getSimulationDuration();
         recordingWindow = new RecordingWindow(model == null ? 0 : model.getOutputStartTime());

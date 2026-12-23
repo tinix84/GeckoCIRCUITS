@@ -109,7 +109,7 @@ class PeriodicSteadyStateBuckTest {
         }
         var bad = new SolverSettingsCore(model.getSolverType(), DT, PERIOD).withControlSamplePeriod(3e-6)
                 .withPeriodicSteadyState(new PeriodicSteadyStateSettings(31e-6));
-        assertTrue(SimulationTiming.settingsIssues(bad).stream()
+        assertTrue(SolverOptionRules.settingsIssues(bad).stream()
                 .anyMatch(issue -> issue.parameterPath().equals("periodicSteadyState.period")));
     }
 

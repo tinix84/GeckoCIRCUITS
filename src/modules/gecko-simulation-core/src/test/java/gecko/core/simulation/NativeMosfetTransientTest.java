@@ -102,18 +102,22 @@ class NativeMosfetTransientTest {
     }
 
     @Test
-    void timestepRejectsUnsupportedSolverAndInitialConditionsWithAMosfet() throws Exception {
-        var model = prepare(DECK.formatted("5", "2", "NMOS", "1"), SolverType.SOLVER_BE)
-                .execution().newRunModel();
-        var netlist = NetlistBuilder.buildFromCircuitModel(model);
-        var devices = TransientSemiconductors.from(model, netlist);
-        assertNotNull(devices);
-        assertThrows(IllegalArgumentException.class,
-                () -> new ElectricalTimeStep(netlist, SolverType.SOLVER_GS, SolverFeatures.none(), false, devices));
-        assertThrows(IllegalArgumentException.class, () -> new ElectricalTimeStep(netlist, SolverType.SOLVER_BE,
-                new SolverFeatures(0, false, true), false, devices));
-        assertThrows(IllegalArgumentException.class,
-                () -> new ElectricalTimeStep(netlist, SolverType.SOLVER_BE, SolverFeatures.none(), true, devices));
+    void preparationRejectsUnsupportedSolverAndInitialConditionsWithAMosfet() throws Exception {
+        String deck = DECK.formatted("5", "2", "NMOS", "1");
+        assertSolverRejected(deck, SolverType.SOLVER_GS, SolverFeatures.none(), false);
+        assertSolverRejected(deck, SolverType.SOLVER_BE, new SolverFeatures(0, false, true), false);
+        assertSolverRejected(deck, SolverType.SOLVER_BE, SolverFeatures.none(), true);
+    }
+
+    private static void assertSolverRejected(String deck, SolverType type, SolverFeatures features, boolean uic) throws Exception {
+        var model = prepare(deck, SolverType.SOLVER_BE).execution().newRunModel();
+        model.setTransientUic(uic);
+        var preparation = new CircuitPreparation();
+        var result = preparation.prepare(preparation.capture(model),
+                new PreparationRequest(new SolverOverrides(type, null, null, features), Map.of()));
+        assertInstanceOf(PreparationResult.Rejected.class, result);
+        assertTrue(result.report().diagnostics().stream().anyMatch(item -> "solver".equals(item.parameterPath())
+                && item.message().contains("transient semiconductor models")), result.report().toString());
     }
 
     private static void assertDrainCurrent(String deck, SolverType type, double expected) throws Exception {

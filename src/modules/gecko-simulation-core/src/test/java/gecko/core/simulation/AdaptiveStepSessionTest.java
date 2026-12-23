@@ -79,44 +79,44 @@ class AdaptiveStepSessionTest {
         }
     }
 
-    private static List<String> paths(List<SimulationTiming.SettingIssue> issues) {
-        return issues.stream().map(SimulationTiming.SettingIssue::parameterPath).toList();
+    private static List<String> paths(List<SolverOptionRules.SettingIssue> issues) {
+        return issues.stream().map(SolverOptionRules.SettingIssue::parameterPath).toList();
     }
 
     @Test
     void everyInvalidSettingIsReportedBeforeAnyAllocation() throws Exception {
         double step = 1e-6;
         var base = new SolverSettingsCore(SolverType.SOLVER_BE, step, 1e-4);
-        assertEquals(List.of(), paths(SimulationTiming.settingsIssues(base.copy().withAdaptiveStep(ON))));
-        assertEquals(List.of(), paths(SimulationTiming.settingsIssues(base.copy().withAdaptiveStep(new AdaptiveStepSettings()))));
-        assertEquals(List.of("adaptiveStep"), paths(SimulationTiming.settingsIssues(
+        assertEquals(List.of(), paths(SolverOptionRules.settingsIssues(base.copy().withAdaptiveStep(ON))));
+        assertEquals(List.of(), paths(SolverOptionRules.settingsIssues(base.copy().withAdaptiveStep(new AdaptiveStepSettings()))));
+        assertEquals(List.of("adaptiveStep"), paths(SolverOptionRules.settingsIssues(
                 new SolverSettingsCore(SolverType.SOLVER_GS, step, 1e-4).withAdaptiveStep(ON))));
         for (double tolerance : new double[]{0, -1e-3, 0.1000001, Double.NaN, Double.POSITIVE_INFINITY}) {
-            assertEquals(List.of("adaptiveStep.tolerance"), paths(SimulationTiming.settingsIssues(
+            assertEquals(List.of("adaptiveStep.tolerance"), paths(SolverOptionRules.settingsIssues(
                     base.copy().withAdaptiveStep(new AdaptiveStepSettings(tolerance)))), "tolerance " + tolerance);
         }
-        assertEquals(List.of(), paths(SimulationTiming.settingsIssues(base.copy().withAdaptiveStep(new AdaptiveStepSettings(0.1)))));
+        assertEquals(List.of(), paths(SolverOptionRules.settingsIssues(base.copy().withAdaptiveStep(new AdaptiveStepSettings(0.1)))));
         for (double bad : new double[]{0, -1e-9, Double.POSITIVE_INFINITY}) {
-            assertEquals(List.of("adaptiveStep.minStep"), paths(SimulationTiming.settingsIssues(
+            assertEquals(List.of("adaptiveStep.minStep"), paths(SolverOptionRules.settingsIssues(
                     base.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, bad, Double.NaN)))), "min " + bad);
-            assertEquals(List.of("adaptiveStep.maxStep"), paths(SimulationTiming.settingsIssues(
+            assertEquals(List.of("adaptiveStep.maxStep"), paths(SolverOptionRules.settingsIssues(
                     base.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, Double.NaN, bad)))), "max " + bad);
         }
-        assertEquals(List.of("adaptiveStep.minStep"), paths(SimulationTiming.settingsIssues(
+        assertEquals(List.of("adaptiveStep.minStep"), paths(SolverOptionRules.settingsIssues(
                 base.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 5e-7, 2e-7)))));
-        assertEquals(List.of("adaptiveStep.minStep"), paths(SimulationTiming.settingsIssues(
+        assertEquals(List.of("adaptiveStep.minStep"), paths(SolverOptionRules.settingsIssues(
                 base.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 2e-6, Double.NaN)))), "min above the default maximum");
-        assertEquals(List.of("adaptiveStep.maxStep"), paths(SimulationTiming.settingsIssues(
+        assertEquals(List.of("adaptiveStep.maxStep"), paths(SolverOptionRules.settingsIssues(
                 base.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 1e-9, 2e-6)))), "max above the main step");
         var warmup = base.copy().withPreCalculation(1e-4, 2e-7);
-        assertEquals(List.of("adaptiveStep.maxStep"), paths(SimulationTiming.settingsIssues(
+        assertEquals(List.of("adaptiveStep.maxStep"), paths(SolverOptionRules.settingsIssues(
                 warmup.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 1e-9, 5e-7)))), "max above the warmup step");
-        assertEquals(List.of(), paths(SimulationTiming.settingsIssues(warmup.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 1e-9, 2e-7)))));
-        assertEquals(List.of(), paths(SimulationTiming.settingsIssues(warmup.copy().withAdaptiveStep(ON))),
+        assertEquals(List.of(), paths(SolverOptionRules.settingsIssues(warmup.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 1e-9, 2e-7)))));
+        assertEquals(List.of(), paths(SolverOptionRules.settingsIssues(warmup.copy().withAdaptiveStep(ON))),
                 "an unset maximum follows the grid of each phase");
 
         var invalid = base.copy().withAdaptiveStep(new AdaptiveStepSettings(0, 1e-9, Double.NaN));
-        assertThrows(IllegalArgumentException.class, () -> SimulationTiming.validateSettings(invalid));
+        assertThrows(IllegalArgumentException.class, () -> SolverOptionRules.validateSettings(invalid));
         assertThrows(IllegalArgumentException.class, () -> SimulationSession.fromModel(new CircuitFileParser().parse(buck()),
                 invalid, ExecutionOptions.defaults()));
 

@@ -74,9 +74,6 @@ public record SolverFeatures(double controlSamplePeriod, boolean zeroCrossing, b
     /** @return every feature off */
     public static SolverFeatures none() { return NONE; }
 
-    /** @return true when the global sample period can execute. Subsystem periods are checked against the circuit. */
-    boolean valid() { return Double.isFinite(controlSamplePeriod) && controlSamplePeriod >= 0; }
-
     /** Writes the feature values into execution settings. */
     SolverSettingsCore applyTo(SolverSettingsCore settings) {
         return settings.withControlSamplePeriod(controlSamplePeriod).withZeroCrossing(zeroCrossing)

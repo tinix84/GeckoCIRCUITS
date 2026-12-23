@@ -45,10 +45,7 @@ public final class PreparedCircuit {
     public SolverSettingsCore solverSettings() {
         requireTransient();
         var model = circuit.toModel();
-        return features.applyTo(new SolverSettingsCore(model.getSolverType(), model.getTimeStep(),
-                model.getSimulationDuration())
-                .withPreCalculation(model.getPreSimulationTime(), model.getPreSimulationTimeStep())
-                .withPauseTime(model.getPauseTime()));
+        return features.applyTo(CircuitReadiness.fileSettings(model).withPauseTime(model.getPauseTime()));
     }
 
     private void requireTransient() {

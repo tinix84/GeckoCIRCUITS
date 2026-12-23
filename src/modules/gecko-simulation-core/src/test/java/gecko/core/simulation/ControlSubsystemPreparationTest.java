@@ -133,8 +133,10 @@ class ControlSubsystemPreparationTest {
     @Test
     void aSubsystemPeriodMustAlsoDivideThePeriodicSteadyStatePeriod() {
         var pss = new gecko.core.allg.PeriodicSteadyStateSettings(1e-3, 1e-4, 10);
-        assertEquals(List.of(), SimulationTiming.periodicSteadyStateIssues(pss, 1e-6, 1e-3, 0, 0, Map.of("a", 100e-6)));
-        var issues = SimulationTiming.periodicSteadyStateIssues(pss, 1e-6, 1e-3, 0, 0, Map.of("a", 300e-6));
+        assertEquals(List.of(), SolverOptionRules.settingsIssues(
+                ControlSubsystemRateTest.settings(1e-6, 1e-3, 0, Map.of("a", 100e-6)).withPeriodicSteadyState(pss)));
+        var issues = SolverOptionRules.settingsIssues(
+                ControlSubsystemRateTest.settings(1e-6, 1e-3, 0, Map.of("a", 300e-6)).withPeriodicSteadyState(pss));
         assertEquals("periodicSteadyState.period", issues.get(0).parameterPath());
         assertTrue(issues.get(0).message().contains("'a'"));
     }

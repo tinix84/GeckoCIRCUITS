@@ -213,12 +213,12 @@ class PeriodicSteadyStateSessionTest {
         assertPath("periodicSteadyState.tolerance", new PeriodicSteadyStateSettings(10e-6, Double.NaN, 10));
         assertPath("periodicSteadyState.maxPeriods", new PeriodicSteadyStateSettings(10e-6, 1e-4, 2));
         assertPath("periodicSteadyState.maxPeriods", new PeriodicSteadyStateSettings(10e-6, 1e-4, 1_000_001));
-        assertTrue(SimulationTiming.settingsIssues(settings(1e-4, new PeriodicSteadyStateSettings(10e-6, 0.1, 3))).isEmpty());
-        assertTrue(SimulationTiming.settingsIssues(settings(1e-4, new PeriodicSteadyStateSettings(10e-6, 1e-4, 1_000_000))).isEmpty());
+        assertTrue(SolverOptionRules.settingsIssues(settings(1e-4, new PeriodicSteadyStateSettings(10e-6, 0.1, 3))).isEmpty());
+        assertTrue(SolverOptionRules.settingsIssues(settings(1e-4, new PeriodicSteadyStateSettings(10e-6, 1e-4, 1_000_000))).isEmpty());
     }
 
     private static void assertPath(String path, PeriodicSteadyStateSettings search) {
-        var issues = SimulationTiming.settingsIssues(settings(1e-4, search));
+        var issues = SolverOptionRules.settingsIssues(settings(1e-4, search));
         assertTrue(issues.stream().anyMatch(issue -> issue.parameterPath().equals(path)), issues + " for " + search);
     }
 
@@ -226,14 +226,14 @@ class PeriodicSteadyStateSessionTest {
     void theTotalStepCountIncludingTheMainPhaseIsBounded() {
         // The main phase alone fits (2.1e9 steps). With 1e6 periods of 100 steps the total does not.
         var huge = settings(2100, new PeriodicSteadyStateSettings(100e-6, 1e-4, 1_000_000));
-        var issues = SimulationTiming.settingsIssues(huge);
+        var issues = SolverOptionRules.settingsIssues(huge);
         assertTrue(issues.stream().anyMatch(issue -> issue.parameterPath().equals("periodicSteadyState.maxPeriods")), issues.toString());
     }
 
     @Test
     void aPreCalculationTimeCannotCombineWithTheSearch() {
         var combined = settings(1e-4, new PeriodicSteadyStateSettings(10e-6)).withPreCalculation(1e-4, 1e-6);
-        assertTrue(SimulationTiming.settingsIssues(combined).stream()
+        assertTrue(SolverOptionRules.settingsIssues(combined).stream()
                 .anyMatch(issue -> issue.parameterPath().equals("preSimulationTime")));
         assertThrows(IllegalArgumentException.class,
                 () -> SimulationSession.fromModel(constantModel(), combined, ExecutionOptions.defaults()));
@@ -242,9 +242,9 @@ class PeriodicSteadyStateSessionTest {
     @Test
     void theSearchPeriodMustBeAWholeMultipleOfTheControlSamplePeriod() {
         var good = settings(1e-4, new PeriodicSteadyStateSettings(30e-6)).withControlSamplePeriod(3e-6);
-        assertTrue(SimulationTiming.settingsIssues(good).isEmpty());
+        assertTrue(SolverOptionRules.settingsIssues(good).isEmpty());
         var bad = settings(1e-4, new PeriodicSteadyStateSettings(31e-6)).withControlSamplePeriod(3e-6);
-        assertTrue(SimulationTiming.settingsIssues(bad).stream()
+        assertTrue(SolverOptionRules.settingsIssues(bad).stream()
                 .anyMatch(issue -> issue.parameterPath().equals("periodicSteadyState.period")));
         try (var session = SimulationSession.fromModel(constantModel(), good, ExecutionOptions.defaults())) {
             session.run();

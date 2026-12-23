@@ -330,7 +330,7 @@ class AdaptiveStepTest {
     void gearShichmanIsRejectedBeforeAnyAllocation() {
         var failure = assertThrows(IllegalArgumentException.class,
                 () -> new ElectricalTimeStep(rc(), SolverType.SOLVER_GS, adaptive(1e-3, MIN, GRID)));
-        assertEquals(SimulationTiming.GS_ADAPTIVE_MESSAGE, failure.getMessage());
+        assertEquals(SolverOptionRules.GS_ADAPTIVE_MESSAGE, failure.getMessage());
     }
 
     @Test
