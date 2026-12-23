@@ -111,7 +111,7 @@ stamper.stampMatrixA(a, nodeX, nodeY, nodeZ, params, dt, SolverType.SOLVER_BE);
 | `createDefault()` | `StamperRegistry` | Factory with all standard stampers |
 | `getStamper(type)` | `IMatrixStamper` | Get stamper for component type |
 | `register(type, stamper)` | `void` | Register custom stamper |
-| `getSupportedTypes()` | `Set<CircuitTypCore>` | All registered types |
+| `getRegisteredTypes()` | `Set<CircuitTypCore>` | All registered types |
 | `hasStamper(type)` | `boolean` | Check if type is registered |
 
 ---

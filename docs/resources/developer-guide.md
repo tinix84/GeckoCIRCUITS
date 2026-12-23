@@ -28,8 +28,8 @@ GeckoCIRCUITS
 │   └── simulation/         → Solver & time integration
 │
 ├── Desktop Circuit Packages
-│   ├── circuit/simulation/ → Solver & integration (Backward Euler, Trapezoidal, Gear-Shichman)
-│   └── circuit/components/ → 50+ circuit component implementations
+│   ├── circuit/                   → Legacy solver (LKMatrices, SimulationsKern)
+│   └── circuit/circuitcomponents/ → Circuit component definitions
 │
 ├── Control Blocks
 │   ├── control/calculators/ → 80+ control block classes (PI, PID, Gain, etc.)
@@ -242,9 +242,9 @@ Each component "stamps" its contribution into these matrices based on its model.
 
 ### Where the Code Lives
 
-The electrical solver is in the module `gecko-simulation-core`, in the package `gecko.core.circuit.matrix` and in `gecko.core.simulation`. The desktop has no copy of these classes.
+The stampers are in the module `gecko-simulation-core`, in the package `gecko.core.circuit.matrix`. The solver that uses them is in `gecko.core.simulation`. The legacy backend of the desktop does not use stampers. It has its own solver in `LKMatrices`.
 
-Each component type has a class that implements `IMatrixStamper`. The solver calls only `stampMatrixA`. See the [Matrix Stampers API](../api/core/matrix-stampers.md) for the full interface.
+`StamperRegistry` maps each supported component type to a class that implements `IMatrixStamper`. The solver calls only `stampMatrixA`. See the [Matrix Stampers API](../api/core/matrix-stampers.md) for the full interface.
 
 ### Example: Temperature-Dependent Resistor
 
@@ -302,13 +302,14 @@ public class TemperatureResistorStamper implements IMatrixStamper {
 2. Register the stamper in `StamperRegistry.registerDefaults()`. The solver makes its own default registry, so a stamper in a different registry has no effect.
 3. If the component has a source or a history term, add it to `MatrixSolver.buildVectorB`.
 4. Add the branch current to `ComponentCurrentCalculator`.
+5. If a parameter of the stamper can change during a simulation, make sure that `ElectricalTimeStep.matrixInput` reads it. For a circuit with a wire reference, the solver builds matrix A again only when the time step or one of these values changes. The temperature in `parameter[2]` of the example is not one of them.
 
 ### Switching Components
 
-The stampers of the switches and diodes read the present resistance from `parameter[0]`. The solver writes that value before it builds the matrix:
+The stampers of the switches and diodes read the present resistance from `parameter[0]`. Two classes change that value during a simulation:
 
 - `DomainCoupler` writes it when the gate signal of an ideal switch or a MOSFET changes. For a thyristor or an IGBT, it writes only the gate value.
-- `ElectricalTimeStep` writes it when a diode, thyristor or IGBT changes its state.
+- `ElectricalTimeStep` writes it when a diode, thyristor or IGBT changes its state. It then corrects matrix A and vector b in place.
 
 ---
 
@@ -534,7 +535,7 @@ StamperRegistry registry = StamperRegistry.createDefault();
 IMatrixStamper stamper = registry.getStamper(CircuitTypCore.LK_R);
 ```
 
-**Benefits:** Easy to mock, test, and swap implementations
+**Benefits:** Each stamper has its own unit test
 
 ### 5. State Management Pattern
 
