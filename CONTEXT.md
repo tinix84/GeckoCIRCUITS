@@ -128,3 +128,11 @@ _Avoid_: Pv chip, heat source
 **CONTROL subsystem**:
 The CONTROL blocks of one sheet path and of its nested sheets that have no sample period of their own. Blocks outside every configured subsystem use the global sample period.
 _Avoid_: Task, rate group, sheet
+
+**Device law**:
+The constitutive relation that one imported electrical component owns, together with every fact about it: its terminals, saved form, native slots, run modes and label.
+_Avoid_: Model type, component kind
+
+**Run mode**:
+One way to solve a circuit: AC analysis, a transient on the Core backend, or a transient on the Legacy backend. A device law states the run modes that admit it.
+_Avoid_: Simulation type, capability flag

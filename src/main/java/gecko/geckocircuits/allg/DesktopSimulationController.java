@@ -138,7 +138,7 @@ public final class DesktopSimulationController {
         if (backend == Backend.LEGACY) return false;
         Route route = route(editor, settings);
         String circuit = route.circuit();
-        if (!route.core()) return fallback(backend, circuit, route.fallback());
+        if (!route.core()) return fallback(backend, circuit, route);
         if (SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException("Script simulation initialization must run outside the Swing event thread");
         }
@@ -333,7 +333,7 @@ public final class DesktopSimulationController {
         if (backend == Backend.LEGACY) return false;
         Route route = route(editor, settings);
         String circuit = route.circuit();
-        if (!route.core()) return fallback(backend, circuit, route.fallback());
+        if (!route.core()) return fallback(backend, circuit, route);
 
         SessionHost host = SessionHost.open(route.ready().execution(), ExecutionOptions.defaults());
         NetListContainer netlist = null;
@@ -584,7 +584,7 @@ public final class DesktopSimulationController {
         if (backend == Backend.LEGACY) return false;
         Route route = route(editor, settings);
         String circuit = route.circuit();
-        if (!route.core()) return fallback(backend, circuit, route.fallback());
+        if (!route.core()) return fallback(backend, circuit, route);
         if (SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException("Run synchronous core calculations outside the Swing event thread");
         }
@@ -666,8 +666,13 @@ public final class DesktopSimulationController {
         }
     }
 
-    /** A desktop routing decision: {@code ready} for core, otherwise the legacy fallback reason. */
-    public record Route(String circuit, PreparationResult.Ready ready, String fallback) {
+    /**
+     * A desktop routing decision: {@code ready} for core, otherwise the legacy fallback reason. {@code fallback} holds
+     * the codes and {@code detail} also holds the messages for the user.
+     */
+    public record Route(String circuit, PreparationResult.Ready ready, String fallback, String detail) {
+        private Route(String circuit, PreparationResult.Ready ready, String fallback) { this(circuit, ready, fallback, fallback); }
+
         public boolean core() { return ready != null; }
     }
 
@@ -690,7 +695,9 @@ public final class DesktopSimulationController {
         var preparation = new CircuitPreparation().prepare(snapshot, PreparationRequest.defaults());
         if (preparation instanceof PreparationResult.Ready ready) return new Route(circuit, ready, null);
         return new Route(circuit, null, preparation.report().diagnostics().stream()
-                .map(diagnostic -> diagnostic.code().toString()).distinct().collect(Collectors.joining(",")));
+                .map(diagnostic -> diagnostic.code().toString()).distinct().collect(Collectors.joining(",")),
+                preparation.report().diagnostics().stream().map(diagnostic -> diagnostic.code() + ": " + diagnostic.message())
+                        .distinct().collect(Collectors.joining("; ")));
     }
 
     /** Core sample rows by signal name: the first core row wins; script runs also accept scope channel names. */
@@ -712,6 +719,10 @@ public final class DesktopSimulationController {
             if (rows[row] < 0) return name;
         }
         return null;
+    }
+
+    private boolean fallback(Backend backend, String circuit, Route route) {
+        return fallback(backend, circuit, backend == Backend.CORE ? route.detail() : route.fallback());
     }
 
     private boolean fallback(Backend backend, String circuit, String reason) {

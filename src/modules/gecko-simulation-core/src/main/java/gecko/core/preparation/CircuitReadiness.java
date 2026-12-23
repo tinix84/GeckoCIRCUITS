@@ -1,5 +1,6 @@
 package gecko.core.preparation;
 
+import gecko.core.ac.AcComponent.RunMode;
 import gecko.core.circuit.ControlTypCore;
 import gecko.core.simulation.ControlBlockDescriptor;
 import gecko.core.simulation.SimulationTiming;
@@ -193,19 +194,16 @@ final class CircuitReadiness {
         topology.getCircuitComponents().clear();
         List<CircuitModel.ComponentData> unknown = new ArrayList<>();
         for (var component : model.getCircuitComponents()) {
-            boolean diodeAcLaw = component.getAcComponent() != null
-                    && (component.getAcComponent().law() instanceof gecko.core.ac.AcComponent.IdealDiode
-                    || component.getAcComponent().law() instanceof gecko.core.ac.AcComponent.ExponentialDiode diode && !diode.transientLaw());
-            if (!diodeAcLaw && (component.getType() == 9 || (CircuitTypCore.isValidTypeNumber(component.getType())
+            var law = component.getAcComponent() == null ? null : component.getAcComponent().law();
+            boolean refused = law != null && !law.runModes().contains(RunMode.CORE_TRANSIENT);
+            if (!refused && (component.getType() == 9 || (CircuitTypCore.isValidTypeNumber(component.getType())
                     && registry.hasStamper(CircuitTypCore.fromTypeNumber(component.getType()))))) {
                 topology.addCircuitComponent(component);
             } else {
                 unknown.add(component);
-                String message = diodeAcLaw
-                        ? (component.getAcComponent().law() instanceof gecko.core.ac.AcComponent.IdealDiode
-                                ? "Use AC analysis for this ideal diode law." : "Use AC analysis for this exponential diode law.")
+                String message = refused ? law.refusal(RunMode.CORE_TRANSIENT, component.getName())
                         : component.getType() == CircuitTypCore.LK_VCCS.getTypeNumber()
-                                ? "Use AC analysis for the voltage-controlled current source."
+                                ? "Use AC analysis for voltage-controlled current source " + component.getName() + "."
                         : "The headless engine does not support this component type.";
                 diagnostics.add(new Diagnostic("UNSUPPORTED_COMPONENT", Diagnostic.Category.CAPABILITY, Diagnostic.Severity.ERROR,
                         message, "LK", component.getName(), null,

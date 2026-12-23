@@ -213,7 +213,7 @@ public final class SpiceImporter {
                         : placement == null ? SpicePorts.find(Character.toUpperCase(name.charAt(0)))
                         : SpicePorts.find("LK", placement.getType());
                 if (descriptor == SpicePorts.G && !ac) {
-                    issue(model, line, "UNSUPPORTED_ELEMENT", name, "Use AC analysis for the voltage-controlled current source.");
+                    issue(model, line, "UNSUPPORTED_ELEMENT", name, "Use AC analysis for voltage-controlled current source " + name + ".");
                     continue;
                 }
                 if (descriptor == null || descriptor == SpicePorts.E && !ac
@@ -312,7 +312,7 @@ public final class SpiceImporter {
                         }
                     }
                     case 'D' -> {
-                        data.setNumericParameters(new double[]{1e12, 0, 1e-6, 1e12, 0, 0, 0, 0, 0, 0, 0, 0, 1});
+                        data.setNumericParameters(AcComponent.openDeviceParameters());
                         String modelName = fields[3].strip();
                         String definition = definitions.get(modelName.toLowerCase(Locale.ROOT));
                         if (definition == null && ac && exponentialAcDiodes) {
@@ -367,7 +367,7 @@ public final class SpiceImporter {
                         transistor.evaluate(parameters);
                         aliases = List.of(positive, negative, node(nodes, args[0]));
                         assignPorts(data, descriptor, aliases);
-                        data.setNumericParameters(new double[]{1e12, 0, 1e-6, 1e12, 0, 0, 0, 0, 0, 0, 0, 0, 1});
+                        data.setNumericParameters(AcComponent.openDeviceParameters());
                         law = transistor;
                     }
                     case 'Q' -> {

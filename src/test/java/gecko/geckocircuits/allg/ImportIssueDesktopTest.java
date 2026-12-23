@@ -222,6 +222,7 @@ class ImportIssueDesktopTest {
                 var route = DesktopSimulationController.route(MainWindow._se, MainWindow._solverSettings);
                 assertFalse(route.core());
                 assertTrue(route.fallback().contains(code));
+                assertTrue(route.detail().contains(code + ": " + expected.getFirst().message()), route.detail());
                 assertDesktopRejects(window, code);
 
                 Path saved = directory.resolve("partial-saved.ipes");

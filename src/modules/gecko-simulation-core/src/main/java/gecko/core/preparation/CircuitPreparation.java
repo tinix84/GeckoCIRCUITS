@@ -60,12 +60,13 @@ public final class CircuitPreparation {
             return prepareAc(base, model, request);
         }
         boolean hierarchy = model.getHierarchy() != null;
-        if ((hierarchy && !supportsTransientHierarchy(model)) || model.getCircuitComponents().stream().anyMatch(component ->
-                component.getAcComponent() != null && component.getAcComponent().law() instanceof gecko.core.ac.AcComponent.Inductance)) {
+        var inductor = model.getCircuitComponents().stream().map(CircuitModel.ComponentData::getAcComponent)
+                .filter(owned -> owned != null && owned.law() instanceof gecko.core.ac.AcComponent.Inductance).findFirst();
+        if ((hierarchy && !supportsTransientHierarchy(model)) || inductor.isPresent()) {
             return new PreparationResult.Rejected(new ReadinessReport(ReadinessReport.Outcome.UNSUPPORTED,
                     List.of(new Diagnostic("UNSUPPORTED_TRANSIENT_LAW", Diagnostic.Category.CAPABILITY, Diagnostic.Severity.ERROR,
                             hierarchy ? "Transient hierarchy requires ordinary R/C, constant electrical sources and root voltage observation."
-                                    : "Select AC analysis for the imported series resistance law.",
+                                    : inductor.get().law().refusal(gecko.core.ac.AcComponent.RunMode.CORE_TRANSIENT, inductor.get().instance()),
                             "LK", null, "analysis", model.getFilePath()))));
         }
         for (var finding : CircuitConfiguration.normalize(model)) {
@@ -154,9 +155,7 @@ public final class CircuitPreparation {
                 break;
             }
             try {
-                if (law instanceof gecko.core.ac.AcComponent.ExponentialDiode diode) diode.validate(execution.rootParameterMap());
-                if (law instanceof gecko.core.ac.AcComponent.Mosfet transistor) transistor.evaluate(execution.rootParameterMap());
-                if (law instanceof gecko.core.ac.AcComponent.Behavioural source) source.compile(execution.rootParameterMap());
+                law.validate(execution.rootParameterMap());
             } catch (IllegalArgumentException error) {
                 diagnostics.add(invalidSetting(component.getName(), error.getMessage()));
                 rejected = true;
