@@ -218,6 +218,23 @@ public class CircuitModel {
 
     // Getters and setters for simulation parameters
 
+    /** Returns the settings that a Circuit file stores for a run. */
+    public RunSettings getRunSettings() {
+        return new RunSettings(simulationDuration, outputStartTime, transientUic, timeStep, pauseTime,
+                preSimulationTime, preSimulationTimeStep, solverType);
+    }
+
+    public void setRunSettings(RunSettings settings) {
+        simulationDuration = settings.duration();
+        outputStartTime = settings.outputStartTime();
+        transientUic = settings.transientUic();
+        timeStep = settings.timeStep();
+        pauseTime = settings.pauseTime();
+        preSimulationTime = settings.preSimulationTime();
+        preSimulationTimeStep = settings.preSimulationTimeStep();
+        solverType = settings.solver();
+    }
+
     public double getSimulationDuration() {
         return simulationDuration;
     }
