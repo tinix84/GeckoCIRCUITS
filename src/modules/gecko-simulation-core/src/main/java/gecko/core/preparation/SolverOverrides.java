@@ -1,5 +1,6 @@
 package gecko.core.preparation;
 
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverType;
 
 /** Optional settings. Null fields inherit the captured values. */

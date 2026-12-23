@@ -1,10 +1,10 @@
 package gecko.core.simulation;
 
 import gecko.core.allg.AdaptiveStepSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverType;
 import gecko.core.allg.SparseSolverSettings;
 import gecko.core.circuit.netlist.CircuitNetlist;
-import gecko.core.preparation.SolverFeatures;
 import gecko.core.simulation.solver.MatrixSolver.Backend;
 import gecko.core.testutil.SyntheticCircuitBuilder;
 import org.junit.jupiter.api.Test;
@@ -31,7 +31,7 @@ class MmcSubmoduleScalingTest {
         CircuitNetlist denseNet = arm();
         assertEquals(2 * SUBMODULES + 2, sparseNet.getNodeMax());
         var sparse = new ElectricalTimeStep(sparseNet, SolverType.SOLVER_BE,
-                new SolverFeatures(0, false, false, null, null, new SparseSolverSettings()));
+                SolverFeatures.none().withSparseSolver(new SparseSolverSettings()));
         var dense = new ElectricalTimeStep(denseNet, SolverType.SOLVER_BE);
         assertEquals(Backend.SPARSE, sparse.linearSolverReport().backend(), "AUTO selects sparse above 100 nodes");
         assertEquals(Backend.DENSE, dense.linearSolverReport().backend());
@@ -74,11 +74,11 @@ class MmcSubmoduleScalingTest {
     @Test
     void theArmRunsWithEventLocationAndTheAdaptiveStepOnSparseCompanionSolvers() {
         var adaptive = new AdaptiveStepSettings(1e-3, 1e-8, Double.NaN);
-        var features = new SolverFeatures(0, true, false, null, adaptive, new SparseSolverSettings());
+        var features = SolverFeatures.none().withZeroCrossing(true).withAdaptiveStep(adaptive).withSparseSolver(new SparseSolverSettings());
         CircuitNetlist netlist = arm();
         var step = new ElectricalTimeStep(netlist, SolverType.SOLVER_BE, features);
         CircuitNetlist denseNet = arm();
-        var dense = new ElectricalTimeStep(denseNet, SolverType.SOLVER_BE, new SolverFeatures(0, true, false, null, adaptive));
+        var dense = new ElectricalTimeStep(denseNet, SolverType.SOLVER_BE, SolverFeatures.none().withZeroCrossing(true).withAdaptiveStep(adaptive));
         PhysicalTrace denseTrace = new PhysicalTrace();
         PhysicalTrace sparseTrace = new PhysicalTrace();
         for (int index = 0; index < 20; index++) {

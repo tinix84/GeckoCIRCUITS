@@ -1,5 +1,6 @@
 package gecko.core.simulation;
 
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverSettingsCore;
 import gecko.core.allg.SolverType;
 import gecko.core.io.CircuitFileParser;
@@ -17,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Settings, prepared-circuit, session and engine paths of zero-crossing location. */
 class ZeroCrossingSessionTest {
-    private static final SolverFeatures ON = new SolverFeatures(0, true);
+    private static final SolverFeatures ON = SolverFeatures.none().withZeroCrossing(true);
 
     private static CircuitModel model(String circuit) throws Exception {
         var resource = Objects.requireNonNull(ZeroCrossingSessionTest.class.getResource("/ipes/" + circuit + ".ipes"));
@@ -34,21 +35,20 @@ class ZeroCrossingSessionTest {
 
     @Test
     void theSettingFlowsFromTheBuilderThroughPreparationToTheSession() throws Exception {
-        assertFalse(SimulationConfig.builder().build().getSolverSettings().isZeroCrossing(), "off by default");
+        assertFalse(SimulationConfig.builder().build().getSolverSettings().getFeatures().zeroCrossing(), "off by default");
         assertFalse(SimulationConfig.builder().build().explicitSolverOverrides().features().zeroCrossing());
         var config = SimulationConfig.builder().zeroCrossing(true).build();
-        assertTrue(config.getSolverSettings().isZeroCrossing());
+        assertTrue(config.getSolverSettings().getFeatures().zeroCrossing());
         assertTrue(config.explicitSolverOverrides().features().zeroCrossing());
-        assertTrue(config.getSolverSettings().copy().isZeroCrossing(), "copy keeps the setting");
+        assertTrue(config.getSolverSettings().copy().getFeatures().zeroCrossing(), "copy keeps the setting");
         assertFalse(SolverFeatures.none().zeroCrossing());
-        assertEquals(new SolverFeatures(1e-5, false), new SolverFeatures(1e-5));
 
         var prepared = prepare("buck_simple", features(ON));
-        assertTrue(prepared.solverSettings().isZeroCrossing());
-        prepared.solverSettings().withZeroCrossing(false);
-        assertTrue(prepared.solverSettings().isZeroCrossing(), "settings are detached");
-        assertFalse(prepare("buck_simple", SolverOverrides.none()).solverSettings().isZeroCrossing());
-        assertFalse(prepare("buck_simple", features(new SolverFeatures(0, false))).solverSettings().isZeroCrossing());
+        assertTrue(prepared.solverSettings().getFeatures().zeroCrossing());
+        prepared.solverSettings().withFeatures(SolverFeatures.none().withZeroCrossing(false));
+        assertTrue(prepared.solverSettings().getFeatures().zeroCrossing(), "settings are detached");
+        assertFalse(prepare("buck_simple", SolverOverrides.none()).solverSettings().getFeatures().zeroCrossing());
+        assertFalse(prepare("buck_simple", features(SolverFeatures.none())).solverSettings().getFeatures().zeroCrossing());
 
         try (var session = SimulationSession.open(prepared, ExecutionOptions.defaults())) {
             session.run();
@@ -93,7 +93,7 @@ class ZeroCrossingSessionTest {
         assertTrue(report.diagnostics().stream().anyMatch(item -> item.code().equals("INVALID_SETTING")
                 && "zeroCrossing".equals(item.parameterPath())), report.toString());
         assertInstanceOf(PreparationResult.Ready.class, preparation.prepare(snapshot, new PreparationRequest(
-                new SolverOverrides(SolverType.SOLVER_GS, null, null, new SolverFeatures(0, false)), Map.of())));
+                new SolverOverrides(SolverType.SOLVER_GS, null, null, SolverFeatures.none()), Map.of())));
         for (var method : List.of(SolverType.SOLVER_BE, SolverType.SOLVER_TRZ)) {
             assertInstanceOf(PreparationResult.Ready.class, preparation.prepare(snapshot, new PreparationRequest(
                     new SolverOverrides(method, null, null, ON), Map.of())));
@@ -104,13 +104,13 @@ class ZeroCrossingSessionTest {
         var fromFile = preparation.prepare(preparation.capture(fileModel), new PreparationRequest(features(ON), Map.of()));
         assertInstanceOf(PreparationResult.Rejected.class, fromFile, "a file solver of GS is rejected as well");
 
-        var settings = new SolverSettingsCore(SolverType.SOLVER_GS, 1e-6, 1e-4).withZeroCrossing(true);
+        var settings = new SolverSettingsCore(SolverType.SOLVER_GS, 1e-6, 1e-4).withFeatures(SolverFeatures.none().withZeroCrossing(true));
         var issues = SolverOptionRules.settingsIssues(settings);
         assertEquals(List.of("zeroCrossing"), issues.stream().map(SolverOptionRules.SettingIssue::parameterPath).toList());
         assertThrows(IllegalArgumentException.class, () -> SolverOptionRules.validateSettings(settings));
         assertThrows(IllegalArgumentException.class,
                 () -> SimulationSession.fromModel(model("buck_simple"), settings, ExecutionOptions.defaults()));
-        assertTrue(SolverOptionRules.settingsIssues(settings.copy().withZeroCrossing(false)).isEmpty());
+        assertTrue(SolverOptionRules.settingsIssues(settings.copy().withFeatures(SolverFeatures.none().withZeroCrossing(false))).isEmpty());
         var config = SimulationConfig.builder().circuitFile(Path.of(ZeroCrossingSessionTest.class
                 .getResource("/ipes/buck_simple.ipes").toURI()).toString()).solverType(SolverType.SOLVER_GS).zeroCrossing(true).build();
         assertFalse(new HeadlessSimulationEngine().runSimulation(config).isSuccess());

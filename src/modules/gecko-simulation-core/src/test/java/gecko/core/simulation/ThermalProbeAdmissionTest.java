@@ -3,6 +3,7 @@ package gecko.core.simulation;
 import static org.junit.jupiter.api.Assertions.*;
 
 import gecko.core.allg.PeriodicSteadyStateSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverSettingsCore;
 import gecko.core.allg.SolverType;
 import gecko.core.io.CircuitModel;
@@ -141,7 +142,7 @@ class ThermalProbeAdmissionTest {
         var search = new PeriodicSteadyStateSettings(1e-4, 1e-6, 10);
         var preparation = new CircuitPreparation();
         var result = preparation.prepare(preparation.capture(model), new PreparationRequest(
-                new SolverOverrides(null, null, null, new SolverFeatures(0, false, false, search, null)), Map.of()));
+                new SolverOverrides(null, null, null, SolverFeatures.none().withPeriodicSteadyState(search)), Map.of()));
         return result.report();
     }
 
@@ -162,7 +163,7 @@ class ThermalProbeAdmissionTest {
         var inactive = ThermalFixture.model(disabled(ThermalFixture.thermalBlocks(ThermalFixture.SWITCH_ID, ThermalFixture.DIODE_ID)
                 .replaceAll("(?s)c\\n<ElementCONTROL>.*", "")));
         var search = new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 1e-3)
-                .withPeriodicSteadyState(new PeriodicSteadyStateSettings(1e-4, 1e-6, 10));
+                .withFeatures(SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(1e-4, 1e-6, 10)));
         assertTrue(SolverOptionRules.circuitIssues(inactive, search, false).stream()
                 .noneMatch(issue -> issue.message().contains("THERMAL")));
         assertTrue(SolverOptionRules.circuitIssues(ThermalFixture.model(), search, false).stream()

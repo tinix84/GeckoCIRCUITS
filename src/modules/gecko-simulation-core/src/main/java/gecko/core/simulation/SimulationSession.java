@@ -9,7 +9,6 @@ import gecko.core.datacontainer.DataContainerGlobal;
 import gecko.core.io.CircuitModel;
 import gecko.core.preparation.ExecutionOptions;
 import gecko.core.preparation.PreparedCircuit;
-import gecko.core.preparation.SolverFeatures;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -106,10 +105,10 @@ public final class SimulationSession implements AutoCloseable {
         recordingWindow = new RecordingWindow(model == null ? 0 : model.getOutputStartTime());
         uic = model != null && model.isTransientUic();
         initialObservationPending = uic;
-        zeroCrossing = settings.isZeroCrossing() || settings.getAdaptiveStep() != null;
-        PeriodicSteadyStateSettings search = settings.getPeriodicSteadyState();
+        PeriodicSteadyStateSettings search = settings.getFeatures().periodicSteadyState();
         // The search seeds itself from the DC operating point. The caller's settings stay as given.
-        boolean dcStart = settings.isDcOperatingPoint() || search != null;
+        var features = search == null ? settings.getFeatures() : settings.getFeatures().withDcOperatingPoint(true);
+        zeroCrossing = features.zeroCrossing() || features.adaptiveStep() != null;
         periodic = search != null;
         searching = periodic;
         monitor = periodic ? new PeriodicStateMonitor(search.tolerance(), search.maxPeriods(),
@@ -135,8 +134,8 @@ public final class SimulationSession implements AutoCloseable {
             ThermalNetwork constructedThermal = ThermalNetwork.build(model, constructedNetlist, settings.getSolverType());
             if (constructedControl == null) {
                 constructedControl = ControlRuntime.fromDeferred(model, dt, constructedNetlist,
-                        settings.getControlSamplePeriod(), constructedThermal == null ? null : constructedThermal.netlist(),
-                        settings.getControlSubsystemPeriods());
+                        features.controlSamplePeriod(), constructedThermal == null ? null : constructedThermal.netlist(),
+                        features.controlSubsystemPeriods());
             }
             if (periodic) {
                 var issues = PeriodicSteadyStateValidation.circuitIssues(search.period(), constructedNetlist,
@@ -159,16 +158,14 @@ public final class SimulationSession implements AutoCloseable {
             boolean hasElectrical = constructedNetlist != null && constructedNetlist.getElementCount() > 0;
             if (hasElectrical) constructedControl.seedSources(constructedNetlist);
             if (constructedThermal != null) constructedControl.seedThermalSources(constructedThermal);
-            if (hasElectrical && dcStart) {
+            if (hasElectrical && features.dcOperatingPoint()) {
                 // The DC solve needs the gates the first step will use. Initializing CONTROL here is the same
                 // call the first step makes, so the default order is unchanged when the feature is off.
                 constructedControl.initializeAtSimulationStart();
                 constructedControl.applyPendingGates(constructedNetlist);
             }
             ElectricalTimeStep constructedElectrical = hasElectrical
-                    ? new ElectricalTimeStep(constructedNetlist, settings.getSolverType(),
-                            new SolverFeatures(0, settings.isZeroCrossing(), dcStart, null,
-                                    settings.getAdaptiveStep(), settings.getSparseSolver()), uic,
+                    ? new ElectricalTimeStep(constructedNetlist, settings.getSolverType(), features, uic,
                             TransientSemiconductors.from(model, constructedNetlist)) : null;
             netlist = constructedNetlist;
             thermal = constructedThermal;

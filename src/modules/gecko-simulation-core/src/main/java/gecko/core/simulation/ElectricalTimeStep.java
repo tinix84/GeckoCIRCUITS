@@ -19,7 +19,7 @@ import gecko.core.circuit.SourceType;
 import gecko.core.circuit.circuitcomponents.CircuitTypCore;
 import gecko.core.circuit.netlist.CircuitNetlist;
 import gecko.core.circuit.netlist.INetList;
-import gecko.core.preparation.SolverFeatures;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.simulation.solver.ComponentCurrentCalculator;
 import gecko.core.simulation.solver.MatrixSolver;
 import gecko.core.simulation.solver.InitialConditionSolver;
@@ -120,7 +120,7 @@ final class ElectricalTimeStep {
     }
 
     ElectricalTimeStep(CircuitNetlist netlist, SolverType solverType, boolean zeroCrossing) {
-        this(netlist, solverType, new SolverFeatures(0, zeroCrossing));
+        this(netlist, solverType, SolverFeatures.none().withZeroCrossing(zeroCrossing));
     }
 
     ElectricalTimeStep(CircuitNetlist netlist, SolverType solverType, SolverFeatures features) {

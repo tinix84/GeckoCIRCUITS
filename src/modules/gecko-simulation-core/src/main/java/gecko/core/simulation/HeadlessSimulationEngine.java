@@ -220,7 +220,7 @@ public class HeadlessSimulationEngine {
                 new ExecutionOptions(config.isDataLoggingEnabled(), config.getDataLoggingInterval()))) {
             phase = session.status().phase();
             hasPreCalculation = phase == SimulationSession.Phase.WARMUP;
-            var search = settings.getPeriodicSteadyState();
+            var search = settings.getFeatures().periodicSteadyState();
             // The search bound is only an upper limit for progress. The main phase replaces it on convergence.
             overallEndTime = search != null ? session.status().endTime() + duration
                     : hasPreCalculation ? settings.getPreCalculationTime() + duration : duration;
@@ -298,8 +298,8 @@ public class HeadlessSimulationEngine {
                         .metadata("zeroCrossingRetained", report.retained())
                         .metadata("zeroCrossingDropped", report.dropped());
             }
-            if (settings.getAdaptiveStep() != null) success.metadata("adaptiveStep", session.adaptiveStepReport());
-            if (settings.getSparseSolver() != null && session.linearSolverReport() != null) {
+            if (settings.getFeatures().adaptiveStep() != null) success.metadata("adaptiveStep", session.adaptiveStepReport());
+            if (settings.getFeatures().sparseSolver() != null && session.linearSolverReport() != null) {
                 success.metadata("linearSolver", session.linearSolverReport());
             }
             return success.build();

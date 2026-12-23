@@ -67,7 +67,7 @@ public final class SolverOptionRules {
         if (mainCapacity > 0 && (long) mainCapacity + warmupCapacity > SimulationTiming.MAXIMUM_STEPS) {
             issues.add(new SettingIssue("duration", "Combined simulation step count is too large."));
         }
-        issues.addAll(ControlSubsystems.keyIssues(settings.getControlSubsystemPeriods()));
+        issues.addAll(ControlSubsystems.keyIssues(settings.getFeatures().controlSubsystemPeriods()));
         issues.addAll(featureIssues(settings));
         return List.copyOf(issues);
     }
@@ -81,17 +81,18 @@ public final class SolverOptionRules {
      */
     public static List<SettingIssue> featureIssues(SolverSettingsCore settings) {
         var issues = new ArrayList<SettingIssue>();
-        double samplePeriod = settings.getControlSamplePeriod();
+        var features = settings.getFeatures();
+        double samplePeriod = features.controlSamplePeriod();
         if (!Double.isFinite(samplePeriod) || samplePeriod < 0) {
             issues.add(new SettingIssue("controlSamplePeriod", "CONTROL sample period must be finite and non-negative"));
         }
-        if (settings.isZeroCrossing() && settings.getSolverType() == SolverType.SOLVER_GS) {
+        if (features.zeroCrossing() && settings.getSolverType() == SolverType.SOLVER_GS) {
             issues.add(new SettingIssue("zeroCrossing", "Zero-crossing location does not support the Gear-Shichman solver."));
         }
-        issues.addAll(periodicSteadyStateIssues(settings.getPeriodicSteadyState(), settings.getStepWidth(),
+        issues.addAll(periodicSteadyStateIssues(features.periodicSteadyState(), settings.getStepWidth(),
                 settings.getSimulationDuration(), settings.getPreCalculationTime(), samplePeriod,
-                settings.getControlSubsystemPeriods()));
-        issues.addAll(adaptiveStepIssues(settings.getAdaptiveStep(), settings.getSolverType(), settings.getStepWidth(),
+                features.controlSubsystemPeriods()));
+        issues.addAll(adaptiveStepIssues(features.adaptiveStep(), settings.getSolverType(), settings.getStepWidth(),
                 settings.getPreCalculationTime(), settings.getPreCalculationStepWidth()));
         return issues;
     }
@@ -108,6 +109,7 @@ public final class SolverOptionRules {
      */
     public static List<SettingIssue> circuitIssues(CircuitModel model, SolverSettingsCore settings, boolean alreadyRejected) {
         var issues = new ArrayList<SettingIssue>();
+        var features = settings.getFeatures();
         boolean semiconductors = model.getCircuitComponents().stream().anyMatch(component -> component.getAcComponent() != null
                 && switch (component.getAcComponent().law()) {
                     case AcComponent.ExponentialDiode diode -> diode.transientLaw();
@@ -115,8 +117,8 @@ public final class SolverOptionRules {
                     case AcComponent.Behavioural source -> true;
                     default -> false;
                 });
-        if (semiconductors && (model.getHierarchy() != null || model.isTransientUic() || settings.isDcOperatingPoint()
-                || settings.getPeriodicSteadyState() != null || settings.getSolverType() == SolverType.SOLVER_GS)) {
+        if (semiconductors && (model.getHierarchy() != null || model.isTransientUic() || features.dcOperatingPoint()
+                || features.periodicSteadyState() != null || settings.getSolverType() == SolverType.SOLVER_GS)) {
             issues.add(new SettingIssue("solver", "Use backward Euler or trapezoidal integration on a flat circuit "
                     + "without DC start, periodic steady state, or UIC for transient semiconductor models."));
         }
@@ -130,12 +132,12 @@ public final class SolverOptionRules {
             if (problem != null) issues.add(new SettingIssue("transientUic", problem));
         }
         double step = settings.getStepWidth();
-        double samplePeriod = settings.getControlSamplePeriod();
-        var subsystemPeriods = settings.getControlSubsystemPeriods();
+        double samplePeriod = features.controlSamplePeriod();
+        var subsystemPeriods = features.controlSubsystemPeriods();
         issues.addAll(controlSubsystemIssues(model, step, samplePeriod, subsystemPeriods));
         if (!alreadyRejected && issues.isEmpty()) {
             issues.addAll(periodicSteadyStateCircuitIssues(model, step, samplePeriod, subsystemPeriods,
-                    settings.getPeriodicSteadyState()));
+                    features.periodicSteadyState()));
         }
         return issues;
     }
@@ -325,8 +327,9 @@ public final class SolverOptionRules {
     }
 
     private static String uicProblem(CircuitModel model, SolverSettingsCore settings) {
-        if (settings.isDcOperatingPoint() || settings.getPeriodicSteadyState() != null
-                || settings.getAdaptiveStep() != null || settings.isZeroCrossing()
+        var features = settings.getFeatures();
+        if (features.dcOperatingPoint() || features.periodicSteadyState() != null
+                || features.adaptiveStep() != null || features.zeroCrossing()
                 || settings.getPreCalculationTime() > 0 || settings.getSolverType() != SolverType.SOLVER_BE) {
             return "UIC requires fixed backward Euler and cannot be combined with DC or other startup features.";
         }

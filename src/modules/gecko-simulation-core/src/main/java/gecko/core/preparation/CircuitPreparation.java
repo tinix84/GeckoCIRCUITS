@@ -99,7 +99,7 @@ public final class CircuitPreparation {
         if (!SimulationTiming.validOutputStart(model.getOutputStartTime(), model.getSimulationDuration())) {
             diagnostics.add(invalidSetting("outputStartTime", "Output start time must be finite and between zero and the stop time"));
         }
-        var solverSettings = settings.features().applyTo(CircuitReadiness.fileSettings(model));
+        var solverSettings = CircuitReadiness.fileSettings(model).withFeatures(settings.features());
         SolverOptionRules.featureIssues(solverSettings).forEach(issue -> diagnostics.add(invalidSetting(issue)));
         model.getImportIssues().removeIf(issue -> issue.code().equals("INVALID_SETTING")
                 && switch (issue.parameterPath() == null ? "" : issue.parameterPath()) {

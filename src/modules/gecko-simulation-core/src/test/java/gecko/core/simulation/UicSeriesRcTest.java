@@ -1,5 +1,6 @@
 package gecko.core.simulation;
 
+import gecko.core.allg.SolverFeatures;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
 import gecko.core.io.importer.SpiceImporter;
@@ -84,7 +85,7 @@ class UicSeriesRcTest {
                 prep.prepare(prep.capture(conflicting), PreparationRequest.defaults()));
         var source = new SpiceImporter().convert(deck(0) + "\n.tran 1u 2u uic", "uic.cir");
         var dc = new PreparationRequest(new SolverOverrides(null, null, null,
-                new SolverFeatures(0, false, true)), Map.of());
+                SolverFeatures.none().withDcOperatingPoint(true)), Map.of());
         var rejection = assertInstanceOf(PreparationResult.Rejected.class, prep.prepare(prep.capture(source), dc));
         assertTrue(rejection.report().diagnostics().stream().anyMatch(d -> "transientUic".equals(d.parameterPath())));
     }
@@ -97,11 +98,11 @@ class UicSeriesRcTest {
         var snapshot = prep.capture(model);
         var requests = java.util.List.of(
                 new PreparationRequest(new SolverOverrides(gecko.core.allg.SolverType.SOLVER_TRZ, null, null), Map.of()),
-                new PreparationRequest(new SolverOverrides(null, null, null, new SolverFeatures(0, true)), Map.of()),
+                new PreparationRequest(new SolverOverrides(null, null, null, SolverFeatures.none().withZeroCrossing(true)), Map.of()),
                 new PreparationRequest(new SolverOverrides(null, null, null,
-                        new SolverFeatures(0, false, false, new gecko.core.allg.PeriodicSteadyStateSettings(1e-6))), Map.of()),
+                        SolverFeatures.none().withPeriodicSteadyState(new gecko.core.allg.PeriodicSteadyStateSettings(1e-6))), Map.of()),
                 new PreparationRequest(new SolverOverrides(null, null, null,
-                        new SolverFeatures(0, false, false, null, new gecko.core.allg.AdaptiveStepSettings())), Map.of()),
+                        SolverFeatures.none().withAdaptiveStep(new gecko.core.allg.AdaptiveStepSettings())), Map.of()),
                 new PreparationRequest(SolverOverrides.none(), Map.of("R1.resistance", 0.0)));
         for (var request : requests) {
             var rejected = assertInstanceOf(PreparationResult.Rejected.class, prep.prepare(snapshot, request));

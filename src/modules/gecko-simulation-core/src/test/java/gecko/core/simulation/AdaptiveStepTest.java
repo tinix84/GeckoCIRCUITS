@@ -1,11 +1,11 @@
 package gecko.core.simulation;
 
 import gecko.core.allg.AdaptiveStepSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverType;
 import gecko.core.circuit.SourceType;
 import gecko.core.circuit.circuitcomponents.CircuitTypCore;
 import gecko.core.circuit.netlist.CircuitNetlist;
-import gecko.core.preparation.SolverFeatures;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -23,7 +23,7 @@ class AdaptiveStepTest {
     static final double MIN = 0.1e-6;
 
     static SolverFeatures adaptive(double tolerance, double min, double max) {
-        return new SolverFeatures(0, false, false, null, new AdaptiveStepSettings(tolerance, min, max));
+        return SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(tolerance, min, max));
     }
 
     /** DC 1 V, a resistor and a capacitor to ground. Node 2 is the capacitor voltage. */
@@ -337,7 +337,7 @@ class AdaptiveStepTest {
     void anAdaptiveStepWithTheFeatureOffIsTheLegacyStep() {
         CircuitNetlist a = rc();
         CircuitNetlist b = rc();
-        ElectricalTimeStep off = new ElectricalTimeStep(a, SolverType.SOLVER_TRZ, new SolverFeatures(0, false, false, null, null));
+        ElectricalTimeStep off = new ElectricalTimeStep(a, SolverType.SOLVER_TRZ, SolverFeatures.none());
         ElectricalTimeStep legacy = new ElectricalTimeStep(b, SolverType.SOLVER_TRZ);
         for (int index = 0; index < 50; index++) {
             off.advanceInterval(GRID, index * GRID, null);

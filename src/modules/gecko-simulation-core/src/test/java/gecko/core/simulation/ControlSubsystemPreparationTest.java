@@ -6,7 +6,9 @@ import static gecko.core.simulation.ControlSubsystemRateTest.row;
 import static gecko.core.simulation.ControlSubsystemRateTest.sheet;
 import static org.junit.jupiter.api.Assertions.*;
 
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverSettingsCore;
+import gecko.core.allg.SolverType;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
 import gecko.core.io.CircuitModel;
@@ -37,7 +39,7 @@ class ControlSubsystemPreparationTest {
     private static PreparationResult prepare(CircuitModel model, double global, Map<String, Double> periods) {
         var preparation = new CircuitPreparation();
         return preparation.prepare(preparation.capture(model), new PreparationRequest(
-                new SolverOverrides(null, null, null, new SolverFeatures(global, false, false, null, null, null, periods)),
+                new SolverOverrides(null, null, null, SolverFeatures.none().withControlSamplePeriod(global).withControlSubsystemPeriods(periods)),
                 Map.of()));
     }
 
@@ -134,9 +136,11 @@ class ControlSubsystemPreparationTest {
     void aSubsystemPeriodMustAlsoDivideThePeriodicSteadyStatePeriod() {
         var pss = new gecko.core.allg.PeriodicSteadyStateSettings(1e-3, 1e-4, 10);
         assertEquals(List.of(), SolverOptionRules.settingsIssues(
-                ControlSubsystemRateTest.settings(1e-6, 1e-3, 0, Map.of("a", 100e-6)).withPeriodicSteadyState(pss)));
+                new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 1e-3).withFeatures(
+                        SolverFeatures.none().withPeriodicSteadyState(pss).withControlSubsystemPeriods(Map.of("a", 100e-6)))));
         var issues = SolverOptionRules.settingsIssues(
-                ControlSubsystemRateTest.settings(1e-6, 1e-3, 0, Map.of("a", 300e-6)).withPeriodicSteadyState(pss));
+                new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 1e-3).withFeatures(
+                        SolverFeatures.none().withPeriodicSteadyState(pss).withControlSubsystemPeriods(Map.of("a", 300e-6))));
         assertEquals("periodicSteadyState.period", issues.get(0).parameterPath());
         assertTrue(issues.get(0).message().contains("'a'"));
     }
@@ -239,18 +243,11 @@ class ControlSubsystemPreparationTest {
     // --- settings plumbing --------------------------------------------------------------------------------------
 
     @Test
-    void everyOldConstructorHasNoSubsystemPeriodsAndTheMapIsDetachedAndSorted() {
+    void theMapIsEmptyByDefaultDetachedAndSorted() {
         assertEquals(Map.of(), SolverFeatures.none().controlSubsystemPeriods());
-        assertEquals(Map.of(), new SolverFeatures(1e-5).controlSubsystemPeriods());
-        assertEquals(Map.of(), new SolverFeatures(1e-5, true).controlSubsystemPeriods());
-        assertEquals(Map.of(), new SolverFeatures(1e-5, true, true).controlSubsystemPeriods());
-        assertEquals(Map.of(), new SolverFeatures(1e-5, true, true, null).controlSubsystemPeriods());
-        assertEquals(Map.of(), new SolverFeatures(1e-5, true, true, null, null).controlSubsystemPeriods());
-        assertEquals(Map.of(), new SolverFeatures(1e-5, true, true, null, null, null).controlSubsystemPeriods());
-        assertEquals(SolverFeatures.none(), new SolverFeatures(0, false, false, null, null, null, Map.of()));
-        assertEquals(SolverFeatures.none(), new SolverFeatures(0, false, false, null, null, null, null));
+        assertEquals(SolverFeatures.none(), SolverFeatures.none().withControlSubsystemPeriods(null));
         var source = new HashMap<String, Double>(Map.of("b", 2e-5, "a", 1e-5));
-        var features = new SolverFeatures(0, false, false, null, null, null, source);
+        var features = SolverFeatures.none().withControlSubsystemPeriods(source);
         source.put("c", 3e-5);
         assertEquals(List.of("a", "b"), List.copyOf(features.controlSubsystemPeriods().keySet()));
         assertThrows(UnsupportedOperationException.class, () -> features.controlSubsystemPeriods().put("c", 1.0));
@@ -259,20 +256,20 @@ class ControlSubsystemPreparationTest {
 
     @Test
     void theMapSurvivesSettingsCopiesConfigAndPreparedCircuits() throws Exception {
-        var settings = new SolverSettingsCore().withControlSubsystemPeriods(Map.of("fast", 10e-6));
-        assertEquals(Map.of("fast", 10e-6), settings.copy().getControlSubsystemPeriods());
-        assertEquals(Map.of(), new SolverSettingsCore().getControlSubsystemPeriods());
+        var settings = new SolverSettingsCore().withFeatures(SolverFeatures.none().withControlSubsystemPeriods(Map.of("fast", 10e-6)));
+        assertEquals(Map.of("fast", 10e-6), settings.copy().getFeatures().controlSubsystemPeriods());
+        assertEquals(Map.of(), new SolverSettingsCore().getFeatures().controlSubsystemPeriods());
         var config = SimulationConfig.builder().controlSubsystemPeriod("slow", 100e-6).controlSubsystemPeriod("fast", 10e-6).build();
-        assertEquals(List.of("fast", "slow"), List.copyOf(config.getSolverSettings().getControlSubsystemPeriods().keySet()));
-        assertEquals(config.getSolverSettings().getControlSubsystemPeriods(),
+        assertEquals(List.of("fast", "slow"), List.copyOf(config.getSolverSettings().getFeatures().controlSubsystemPeriods().keySet()));
+        assertEquals(config.getSolverSettings().getFeatures().controlSubsystemPeriods(),
                 config.explicitSolverOverrides().features().controlSubsystemPeriods());
         assertEquals(Map.of(), SimulationConfig.builder().build().explicitSolverOverrides().features().controlSubsystemPeriods());
         var ready = assertInstanceOf(PreparationResult.Ready.class,
                 prepare(twoSheets(), 0, Map.of("fast", 10e-6, "slow", 100e-6)));
         var prepared = ready.execution();
-        assertEquals(Map.of("fast", 10e-6, "slow", 100e-6), prepared.solverSettings().getControlSubsystemPeriods());
-        prepared.solverSettings().withControlSubsystemPeriods(Map.of());
-        assertEquals(2, prepared.solverSettings().getControlSubsystemPeriods().size(), "settings are detached");
+        assertEquals(Map.of("fast", 10e-6, "slow", 100e-6), prepared.solverSettings().getFeatures().controlSubsystemPeriods());
+        prepared.solverSettings().withFeatures(SolverFeatures.none().withControlSubsystemPeriods(Map.of()));
+        assertEquals(2, prepared.solverSettings().getFeatures().controlSubsystemPeriods().size(), "settings are detached");
         for (int run = 0; run < 2; run++) {
             try (var session = SimulationSession.open(prepared, ExecutionOptions.defaults())) {
                 session.run();

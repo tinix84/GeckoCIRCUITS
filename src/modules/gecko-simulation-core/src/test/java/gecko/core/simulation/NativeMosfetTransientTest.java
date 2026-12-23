@@ -2,6 +2,7 @@ package gecko.core.simulation;
 
 import gecko.core.ac.AcComponent;
 import gecko.core.allg.AdaptiveStepSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverType;
 import gecko.core.circuit.netlist.NetlistBuilder;
 import gecko.core.io.CircuitFileParser;
@@ -11,7 +12,6 @@ import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.ExecutionOptions;
 import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
-import gecko.core.preparation.SolverFeatures;
 import gecko.core.preparation.SolverOverrides;
 import java.io.ByteArrayInputStream;
 import java.util.Map;
@@ -51,7 +51,7 @@ class NativeMosfetTransientTest {
                 .replace("Vs s 0 3", "Vs s 0 PWL(0 0 100n 3 200n 2)")
                 .replace("Vg g s 2", "Vg g s PWL(0 .5 100n 2 200n 1.5)")
                 .replace("Vd d s 5", "Vd supply s 5\nRload supply d 500");
-        var features = adaptive ? new SolverFeatures(0, false, false, null, new AdaptiveStepSettings(1e-3))
+        var features = adaptive ? SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(1e-3))
                 : SolverFeatures.none();
         var ready = prepare(deck, adaptive ? SolverType.SOLVER_TRZ : SolverType.SOLVER_BE, features);
         try (var session = SimulationSession.open(ready.execution(), ExecutionOptions.defaults())) {
@@ -105,7 +105,7 @@ class NativeMosfetTransientTest {
     void preparationRejectsUnsupportedSolverAndInitialConditionsWithAMosfet() throws Exception {
         String deck = DECK.formatted("5", "2", "NMOS", "1");
         assertSolverRejected(deck, SolverType.SOLVER_GS, SolverFeatures.none(), false);
-        assertSolverRejected(deck, SolverType.SOLVER_BE, new SolverFeatures(0, false, true), false);
+        assertSolverRejected(deck, SolverType.SOLVER_BE, SolverFeatures.none().withDcOperatingPoint(true), false);
         assertSolverRejected(deck, SolverType.SOLVER_BE, SolverFeatures.none(), true);
     }
 

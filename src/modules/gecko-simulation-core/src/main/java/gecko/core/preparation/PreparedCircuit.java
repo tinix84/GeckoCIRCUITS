@@ -1,5 +1,6 @@
 package gecko.core.preparation;
 
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverSettingsCore;
 import gecko.core.ac.AcExecutionPlan;
 import gecko.core.io.CircuitModel;
@@ -45,7 +46,7 @@ public final class PreparedCircuit {
     public SolverSettingsCore solverSettings() {
         requireTransient();
         var model = circuit.toModel();
-        return features.applyTo(CircuitReadiness.fileSettings(model).withPauseTime(model.getPauseTime()));
+        return CircuitReadiness.fileSettings(model).withPauseTime(model.getPauseTime()).withFeatures(features);
     }
 
     private void requireTransient() {
