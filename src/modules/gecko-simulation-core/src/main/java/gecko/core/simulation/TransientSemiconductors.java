@@ -11,8 +11,10 @@ import gecko.core.circuit.netlist.CircuitNetlist;
 import gecko.core.circuit.netlist.INetList;
 import gecko.core.io.CircuitModel;
 import gecko.core.io.importer.SpiceValue;
+import gecko.core.math.DampedNewton;
 import gecko.core.simulation.solver.MatrixSolver;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.OptionalInt;
 
@@ -58,14 +60,8 @@ final class TransientSemiconductors {
 
     private record Point(double current, double conductance, double gateSlope, double junctionVoltage,
                          double charge, double chargeCurrent) { }
-    private record Trial(double[] potential, Point[] points, SpiceValue.Behaviour.Point[] sourcePoints, double error) {
-        boolean sameBranches(Trial other) {
-            for (int i = 0; i < sourcePoints.length; i++) {
-                if (sourcePoints[i].branches() != other.sourcePoints[i].branches()) return false;
-            }
-            return true;
-        }
-    }
+    /** The device and source laws at one trial solution. */
+    private record Laws(Point[] points, SpiceValue.Behaviour.Point[] sourcePoints) { }
     /** The linear models currently stamped into the solver, which the residual corrects to the true laws. */
     private record Stamped(double[] conductances, double[] gateSlopes, double[] offsets, double[][] sourceSlopes,
                            double[] sourceOffsets) { }
@@ -181,70 +177,64 @@ final class TransientSemiconductors {
             stamped.conductances[i] = 1 / netlist.getParameter(devices.get(i).element)[0];
         }
         for (int i = 0; i < sources.size(); i++) stamped.sourceSlopes[i] = new double[sources.get(i).probes.plus().length];
-        Trial trial;
+        var problem = new DampedNewton.Problem<Laws>() {
+            @Override public DampedNewton.Trial<Laws> evaluate(double[] potential) {
+                return TransientSemiconductors.this.evaluate(solver, netlist, width, rhs, stamped, potential);
+            }
+
+            @Override public double[] step(DampedNewton.Trial<Laws> trial) {
+                System.arraycopy(rhs, 0, solver.getb(), 0, rhs.length);
+                for (int i = 0; i < devices.size(); i++) stampDevice(solver, netlist, i, trial, stamped);
+                for (int i = 0; i < sources.size(); i++) stampSource(solver, netlist, i, trial, stamped);
+                solver.setMatrixChanged();
+                solver.solve();
+                return solver.getP();
+            }
+
+            @Override public boolean converged(DampedNewton.Trial<Laws> trial, double[] next) {
+                return trial.error() <= 1e-12 && solutionConverged(netlist.getNodeMax(), trial.solution(), next);
+            }
+        };
+        DampedNewton.Trial<Laws> start;
         try {
-            trial = evaluate(solver, netlist, width, rhs, stamped, solver.getPALT().clone());
+            start = problem.evaluate(solver.getPALT().clone());
         } catch (IllegalArgumentException outOfRange) {
             if (sources.isEmpty()) throw outOfRange;
             // A law that is not finite at the last solution, such as 1/v(x) from 0 V, starts from the sources set to zero.
             solver.solve();
-            trial = evaluate(solver, netlist, width, rhs, stamped, solver.getP().clone());
+            start = problem.evaluate(solver.getP().clone());
         }
-        for (int iteration = 0; iteration < 50; iteration++) {
-            System.arraycopy(rhs, 0, solver.getb(), 0, rhs.length);
-            for (int i = 0; i < devices.size(); i++) {
-                var device = devices.get(i);
-                int x = netlist.getNodeX(device.element), y = netlist.getNodeY(device.element);
-                var point = trial.points[i];
-                double next = point.conductance();
-                stampConductance(solver, x, y, next - stamped.conductances[i]);
-                stamped.conductances[i] = next;
-                if (device.gate >= 0) {
-                    stampGate(solver, x, y, device.gate, point.gateSlope() - stamped.gateSlopes[i]);
-                    stamped.gateSlopes[i] = point.gateSlope();
-                }
-                double terminal = trial.potential[x] - trial.potential[y];
-                double offset = Math.fma(point.conductance(), terminal,
-                        Math.fma(stamped.gateSlopes[i], device.gateVoltage(trial.potential, y), -point.current()));
-                stamped.offsets[i] = offset;
-                solver.getb()[x] += offset;
-                solver.getb()[y] -= offset;
-            }
-            for (int i = 0; i < sources.size(); i++) stampSource(solver, netlist, i, trial, stamped);
-            solver.setMatrixChanged();
-            solver.solve();
-            if (trial.error <= 1e-12 && solutionConverged(netlist.getNodeMax(), trial.potential, solver.getP())) {
-                System.arraycopy(trial.potential, 0, solver.getP(), 0, rhs.length);
-                return;
-            }
-            Trial accepted = null;
-            double fraction = 1;
-            for (int half = 0; half < 48; half++, fraction /= 2) {
-                double[] candidate = new double[rhs.length];
-                for (int row = 0; row < rhs.length; row++) {
-                    candidate[row] = Math.fma(fraction, solver.getP()[row] - trial.potential[row], trial.potential[row]);
-                }
-                try {
-                    var next = evaluate(solver, netlist, width, rhs, stamped, candidate);
-                    // A comparison that changes its result is a jump, not a descent direction: take the full step.
-                    if (next.error < trial.error || half == 0 && !next.sameBranches(trial)) {
-                        accepted = next;
-                        break;
-                    }
-                } catch (IllegalArgumentException outOfRange) {
-                    // A smaller Newton step may stay within the finite junction range.
-                }
-            }
-            if (accepted == null) break;
-            trial = accepted;
+        var result = DampedNewton.solve(problem, start, 50);
+        if (result.status() != DampedNewton.Status.CONVERGED) throw new Nonconvergence(time, width, result.last().error());
+        System.arraycopy(result.last().solution(), 0, solver.getP(), 0, rhs.length);
+    }
+
+    /** Replaces the stamped linear model of one device with its tangent at the trial solution. */
+    private void stampDevice(MatrixSolver solver, INetList netlist, int index, DampedNewton.Trial<Laws> trial,
+            Stamped stamped) {
+        var device = devices.get(index);
+        int x = netlist.getNodeX(device.element), y = netlist.getNodeY(device.element);
+        var point = trial.state().points[index];
+        double next = point.conductance();
+        stampConductance(solver, x, y, next - stamped.conductances[index]);
+        stamped.conductances[index] = next;
+        if (device.gate >= 0) {
+            stampGate(solver, x, y, device.gate, point.gateSlope() - stamped.gateSlopes[index]);
+            stamped.gateSlopes[index] = point.gateSlope();
         }
-        throw new Nonconvergence(time, width, trial.error);
+        double terminal = trial.solution()[x] - trial.solution()[y];
+        double offset = Math.fma(point.conductance(), terminal,
+                Math.fma(stamped.gateSlopes[index], device.gateVoltage(trial.solution(), y), -point.current()));
+        stamped.offsets[index] = offset;
+        solver.getb()[x] += offset;
+        solver.getb()[y] -= offset;
     }
 
     /** Replaces the stamped linear model of one source with its tangent at the trial solution. */
-    private void stampSource(MatrixSolver solver, INetList netlist, int index, Trial trial, Stamped stamped) {
+    private void stampSource(MatrixSolver solver, INetList netlist, int index, DampedNewton.Trial<Laws> trial,
+            Stamped stamped) {
         var source = sources.get(index);
-        var point = trial.sourcePoints[index];
+        var point = trial.state().sourcePoints[index];
         double[] old = stamped.sourceSlopes[index], slopes = point.gradient();
         int x = netlist.getNodeX(source.element), y = netlist.getNodeY(source.element);
         for (int k = 0; k < slopes.length; k++) {
@@ -261,7 +251,7 @@ final class TransientSemiconductors {
             }
         }
         stamped.sourceSlopes[index] = slopes;
-        double offset = source.linear(slopes, 0, trial.potential) - point.value();
+        double offset = source.linear(slopes, 0, trial.solution()) - point.value();
         stamped.sourceOffsets[index] = offset;
         if (source.row >= 0) {
             solver.getb()[source.row] -= offset;
@@ -271,8 +261,8 @@ final class TransientSemiconductors {
         }
     }
 
-    private Trial evaluate(MatrixSolver solver, INetList netlist, double width, double[] rhs, Stamped stamped,
-            double[] potential) {
+    private DampedNewton.Trial<Laws> evaluate(MatrixSolver solver, INetList netlist, double width, double[] rhs,
+            Stamped stamped, double[] potential) {
         double[] residual = solver.residual(potential);
         var points = new Point[devices.size()];
         for (int i = 0; i < points.length; i++) {
@@ -306,7 +296,8 @@ final class TransientSemiconductors {
         for (int row = netlist.usesWireReference() ? 1 : 0; row < rhs.length; row++) {
             maximum = Math.max(maximum, Math.abs(residual[row]) / Math.max(Math.max(1, Math.abs(rhs[row])), 1e-2 * scale[row]));
         }
-        return new Trial(potential, points, sourcePoints, maximum);
+        long[] outcomes = Arrays.stream(sourcePoints).mapToLong(SpiceValue.Behaviour.Point::branches).toArray();
+        return new DampedNewton.Trial<>(potential, maximum, outcomes, new Laws(points, sourcePoints));
     }
 
     private static boolean solutionConverged(int voltageRows, double[] previous, double[] next) {

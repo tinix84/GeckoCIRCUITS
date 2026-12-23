@@ -6,6 +6,7 @@ import gecko.core.io.CircuitTopology;
 import gecko.core.io.HierarchyIndex;
 import gecko.core.io.SpicePorts;
 import gecko.core.io.importer.SpiceValue;
+import gecko.core.math.DampedNewton;
 import gecko.core.math.LUDecomposition;
 import gecko.core.math.Matrix;
 import java.util.ArrayList;
@@ -586,72 +587,57 @@ public final class AcExecutionPlan {
     /** Newton bias of exponential diodes and behavioural sources (ADR-0033). */
     private static Complex[] solveExponentialBias(List<Branch> branches, Map<Integer, ShockleyDiode> diodes,
             List<BehaviouralDevice> sources, int size) {
-        Complex[] bias = new Complex[size];
-        Arrays.fill(bias, Complex.ZERO);
         BiasEquations fixed = linearBiasEquations(branches, diodes, size);
-        BiasEquations equations = exponentialBiasEquations(branches, diodes, sources, fixed, bias);
-        double error = equations.residualAt(bias, fixed);
-        for (int iteration = 0; iteration <= 50; iteration++) {
-            Complex[] next = solve(equations.matrix, equations.rhs);
-            boolean diodeVoltagesConverged = true;
-            for (int index : diodes.keySet()) {
-                var branch = branches.get(index);
-                double voltage = branchVoltage(bias, branch);
-                double correction = Math.abs(branchVoltage(next, branch) - voltage);
-                diodeVoltagesConverged &= correction <= 1e-10 + 1e-9 * Math.abs(voltage);
+        var problem = new DampedNewton.Problem<BiasEquations>() {
+            @Override public DampedNewton.Trial<BiasEquations> evaluate(double[] solution) {
+                Complex[] bias = complex(solution);
+                BiasEquations equations = exponentialBiasEquations(branches, diodes, sources, fixed, bias);
+                long[] outcomes = sources.stream().mapToLong(source -> source.at(bias).branches()).toArray();
+                return new DampedNewton.Trial<>(solution, equations.residualAt(bias, fixed), outcomes, equations);
             }
-            for (var source : sources) {
-                double[] values = source.values(bias), corrected = source.values(next);
-                for (int k = 0; k < values.length; k++) {
-                    double correction = Math.abs(corrected[k] - values[k]);
-                    diodeVoltagesConverged &= correction <= 1e-10 + 1e-9 * Math.abs(values[k]);
-                }
+
+            @Override public double[] step(DampedNewton.Trial<BiasEquations> trial) {
+                return Arrays.stream(solve(trial.state().matrix, trial.state().rhs)).mapToDouble(Complex::real).toArray();
             }
-            if (error <= 1e-12 && diodeVoltagesConverged) {
-                return bias;
+
+            @Override public boolean converged(DampedNewton.Trial<BiasEquations> trial, double[] next) {
+                return trial.error() <= 1e-12 && biasConverged(branches, diodes, sources, complex(trial.solution()), complex(next));
             }
-            if (iteration == 50) break;
-            double scale = 1;
-            boolean accepted = false;
-            for (int half = 0; half < 48; half++, scale /= 2) {
-                var trial = new Complex[size];
-                for (int row = 0; row < size; row++) {
-                    trial[row] = bias[row].add(next[row].subtract(bias[row]).scale(scale));
-                }
-                BiasEquations trialEquations;
-                try {
-                    trialEquations = exponentialBiasEquations(branches, diodes, sources, fixed, trial);
-                } catch (IllegalArgumentException outOfRange) {
-                    continue;
-                }
-                double trialError = trialEquations.residualAt(trial, fixed);
-                // A comparison that changes its result is a jump, not a descent direction: take the full step.
-                if (trialError < error || half == 0 && !sameBranches(sources, bias, trial)) {
-                    bias = trial;
-                    equations = trialEquations;
-                    error = trialError;
-                    accepted = true;
-                    break;
-                }
-            }
-            if (!accepted) throw new IllegalArgumentException("The " + biasName(sources) + " DC bias cannot reduce its residual.");
+        };
+        var result = DampedNewton.solve(problem, problem.evaluate(new double[size]), 51);
+        return switch (result.status()) {
+            case CONVERGED -> complex(result.last().solution());
+            case STALLED -> throw new IllegalArgumentException("The " + biasName(sources) + " DC bias cannot reduce its residual.");
+            case LIMIT -> throw new IllegalArgumentException("The " + biasName(sources) + " DC bias did not converge.");
+        };
+    }
+
+    private static Complex[] complex(double[] values) {
+        return Arrays.stream(values).mapToObj(value -> new Complex(value, 0)).toArray(Complex[]::new);
+    }
+
+    /** Checks the voltage of each exponential diode and the value of each probe. */
+    private static boolean biasConverged(List<Branch> branches, Map<Integer, ShockleyDiode> diodes,
+            List<BehaviouralDevice> sources, Complex[] bias, Complex[] next) {
+        for (int index : diodes.keySet()) {
+            var branch = branches.get(index);
+            if (!settled(branchVoltage(bias, branch), branchVoltage(next, branch))) return false;
         }
-        throw new IllegalArgumentException("The " + biasName(sources) + " DC bias did not converge.");
+        for (var source : sources) {
+            double[] values = source.values(bias), corrected = source.values(next);
+            for (int k = 0; k < values.length; k++) {
+                if (!settled(values[k], corrected[k])) return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean settled(double value, double next) {
+        return Math.abs(next - value) <= 1e-10 + 1e-9 * Math.abs(value);
     }
 
     private static String biasName(List<BehaviouralDevice> sources) {
         return sources.isEmpty() ? "exponential diode" : "nonlinear";
-    }
-
-    private static boolean sameBranches(List<BehaviouralDevice> sources, Complex[] bias, Complex[] trial) {
-        for (var source : sources) {
-            try {
-                if (source.at(bias).branches() != source.at(trial).branches()) return false;
-            } catch (IllegalArgumentException outOfRange) {
-                return true;
-            }
-        }
-        return true;
     }
 
     private static Complex[] solveBipolarBias(List<Branch> branches, Map<Integer, ShockleyDiode> diodes,
