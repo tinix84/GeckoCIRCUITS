@@ -307,7 +307,7 @@ public class TemperatureResistorStamper implements IMatrixStamper {
 
 The stampers of the switches and diodes read the present resistance from `parameter[0]`. The solver writes that value before it builds the matrix:
 
-- `DomainCoupler` writes it for a component with a gate signal.
+- `DomainCoupler` writes it when the gate signal of an ideal switch or a MOSFET changes. For a thyristor or an IGBT, it writes only the gate value.
 - `ElectricalTimeStep` writes it when a diode, thyristor or IGBT changes its state.
 
 ---
