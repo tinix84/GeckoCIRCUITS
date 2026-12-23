@@ -1,10 +1,12 @@
 package gecko.core.ac;
 
+import gecko.core.io.AcMetadataCodec;
 import gecko.core.io.importer.SpiceValue;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 
 /** Source identity and active constitutive law owned by one component. */
@@ -31,6 +33,60 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         String displayName();
 
         int terminalCount();
+
+        /** The saved tag and then the saved fields. Circuit files keep both, so a saved tag never changes its meaning. */
+        List<String> savedFields();
+    }
+
+    /**
+     * Reads the fields after one saved tag. {@code aliasPerTerminal} means that exactly one alias for each terminal
+     * must follow the fields.
+     */
+    public record SavedForm(int fieldCount, boolean aliasPerTerminal, Function<List<String>, Law> reader) {
+        private SavedForm(int fieldCount, Function<List<String>, Law> reader) {
+            this(fieldCount, false, reader);
+        }
+    }
+
+    /** Every saved tag. {@code EXPONENTIAL_DIODE_V1} is only read. */
+    private static final Map<String, SavedForm> SAVED_FORMS = Map.ofEntries(
+            Map.entry("PASSIVE", new SavedForm(1, f -> new Passive(f.get(0)))),
+            Map.entry("INDUCTANCE", new SavedForm(2, f -> new Inductance(f.get(0), f.get(1)))),
+            Map.entry("INDUCTANCE_ORIGIN_V1", new SavedForm(6, true, Inductance::readWithOrigin)),
+            Map.entry("VOLTAGE", new SavedForm(4, f -> new Voltage(f.get(0), f.get(1), f.get(2), f.get(3)))),
+            Map.entry("CURRENT", new SavedForm(3, f -> new Current(f.get(0), f.get(1), f.get(2)))),
+            Map.entry("GAIN", new SavedForm(1, f -> new Controlled(f.get(0), false))),
+            Map.entry("LAPLACE", new SavedForm(1, f -> new Controlled(f.get(0), true))),
+            Map.entry("VCCS_V1", new SavedForm(1, f -> new Transconductance(f.get(0)))),
+            Map.entry("IDEAL_DIODE_V1", new SavedForm(5, f -> new IdealDiode(f.get(0), f.get(1), f.get(2), f.get(3),
+                    AcInputOrigin.valueOf(f.get(4))))),
+            Map.entry("EXPONENTIAL_DIODE_V1", new SavedForm(5, f -> new ExponentialDiode(f.get(0), f.get(1), f.get(2),
+                    f.get(3), f.get(4)))),
+            Map.entry("EXPONENTIAL_DIODE_V2", new SavedForm(8, f -> new ExponentialDiode(f.get(0), f.get(1), f.get(2),
+                    f.get(3), f.get(4), f.get(5), f.get(6), f.get(7)))),
+            Map.entry("EXPONENTIAL_DIODE_V3", new SavedForm(10, f -> new ExponentialDiode(f.get(0), f.get(1), f.get(2),
+                    f.get(3), f.get(4), f.get(5), f.get(6), f.get(7), f.get(8), f.get(9)))),
+            Map.entry("EXPONENTIAL_DIODE_TRANSIENT_V1", new SavedForm(5, f -> new ExponentialDiode(f.get(0), f.get(1),
+                    f.get(2), f.get(3), f.get(4), true))),
+            Map.entry("BIPOLAR_V1", new SavedForm(4, f -> new Bipolar(f.get(0), isFirst(f.get(1), "PNP", "NPN"), f.get(2),
+                    AcMetadataCodec.decodeParameters(f.get(3))))),
+            Map.entry("MOSFET_TRANSIENT_V1", new SavedForm(5, f -> new Mosfet(f.get(0), isFirst(f.get(1), "PMOS", "NMOS"),
+                    f.get(2), f.get(3), AcMetadataCodec.decodeParameters(f.get(4))))),
+            Map.entry("BEHAVIOURAL_V1", new SavedForm(2, f -> new Behavioural(f.get(1), isFirst(f.get(0), "I", "V")))),
+            Map.entry("CHARGE_V1", new SavedForm(1, f -> new Charge(f.get(0)))));
+
+    /** Finds the reader of a saved tag. */
+    public static SavedForm savedForm(String tag) {
+        var form = SAVED_FORMS.get(tag);
+        if (form == null) throw new IllegalArgumentException("Unsupported IPES component law: " + tag);
+        return form;
+    }
+
+    private static boolean isFirst(String field, String first, String second) {
+        if (!field.equals(first) && !field.equals(second)) {
+            throw new IllegalArgumentException("Invalid or unsupported versioned AC field.");
+        }
+        return field.equals(first);
     }
 
     /** An opt-in LTspice charge-defined capacitor, {@code Q = expression} of probes, for AC only (ADR-0033). */
@@ -45,6 +101,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         @Override public String displayName() { return "charge-defined capacitor"; }
         @Override public int terminalCount() { return 2; }
+        @Override public List<String> savedFields() { return List.of("CHARGE_V1", expression); }
     }
 
     /** An opt-in LTspice behavioural source: {@code V = expression} or, when {@code current}, {@code I = expression} (ADR-0033). */
@@ -59,11 +116,13 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         @Override public String displayName() { return "behavioural source"; }
         @Override public int terminalCount() { return 2; }
+        @Override public List<String> savedFields() { return List.of("BEHAVIOURAL_V1", current ? "I" : "V", expression); }
     }
 
     public record Passive(String expression) implements Law {
         @Override public String displayName() { return "passive element"; }
         @Override public int terminalCount() { return 2; }
+        @Override public List<String> savedFields() { return List.of("PASSIVE", expression); }
     }
 
     public record Inductance(String expression, Resistance resistance, AcInputOrigin origin) implements Law {
@@ -94,6 +153,23 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         @Override public String displayName() { return "AC inductor"; }
         @Override public int terminalCount() { return 2; }
+
+        @Override
+        public List<String> savedFields() {
+            String explicit = resistance instanceof ExplicitResistance series ? series.expression() : null;
+            if (origin == AcInputOrigin.LEGACY) return List.of("INDUCTANCE", expression, explicit);
+            return List.of("INDUCTANCE_ORIGIN_V1", expression, origin.name(), origin.profileId(), origin.configurationSha256(),
+                    explicit == null ? "DEFAULT" : "EXPLICIT", explicit == null ? "" : explicit);
+        }
+
+        private static Law readWithOrigin(List<String> fields) {
+            var origin = AcInputOrigin.decode(fields.get(1), fields.get(2), fields.get(3));
+            boolean explicit = isFirst(fields.get(4), "EXPLICIT", "DEFAULT");
+            if (origin == AcInputOrigin.LEGACY || !explicit && !fields.get(5).isEmpty()) {
+                throw new IllegalArgumentException("Invalid or unsupported versioned AC field.");
+            }
+            return new Inductance(fields.get(0), explicit ? new ExplicitResistance(fields.get(5)) : new ImportedDefault(), origin);
+        }
     }
 
     public sealed interface Resistance permits ImportedDefault, ExplicitResistance { }
@@ -117,11 +193,13 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
     public record Voltage(String dc, String waveform, String magnitude, String phaseDegrees) implements Law {
         @Override public String displayName() { return "voltage source"; }
         @Override public int terminalCount() { return 2; }
+        @Override public List<String> savedFields() { return List.of("VOLTAGE", dc, waveform, magnitude, phaseDegrees); }
     }
 
     public record Current(String dc, String magnitude, String phaseDegrees) implements Law {
         @Override public String displayName() { return "current source"; }
         @Override public int terminalCount() { return 2; }
+        @Override public List<String> savedFields() { return List.of("CURRENT", dc, magnitude, phaseDegrees); }
     }
 
     public record IdealDiode(String modelName, String forwardVoltage, String onResistance, String offResistance,
@@ -151,6 +229,11 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         @Override public String displayName() { return "ideal diode"; }
         @Override public int terminalCount() { return 2; }
+
+        @Override
+        public List<String> savedFields() {
+            return List.of("IDEAL_DIODE_V1", modelName, forwardVoltage, onResistance, offResistance, origin.name());
+        }
     }
 
     /** Imported Level 1 MOSFET with drain, gate, and source terminals. */
@@ -167,6 +250,12 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         @Override public String displayName() { return "Level 1 MOSFET"; }
         @Override public int terminalCount() { return 3; }
+
+        @Override
+        public List<String> savedFields() {
+            return List.of("MOSFET_TRANSIENT_V1", modelName, pChannel ? "PMOS" : "NMOS", width, length,
+                    AcMetadataCodec.encodeParameters(parameters));
+        }
     }
 
     private static void requireLocalModelName(String modelName) {
@@ -186,6 +275,11 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         @Override public String displayName() { return "bipolar transistor"; }
         @Override public int terminalCount() { return 3; }
+
+        @Override
+        public List<String> savedFields() {
+            return List.of("BIPOLAR_V1", modelName, pnp ? "PNP" : "NPN", area, AcMetadataCodec.encodeParameters(parameters));
+        }
     }
 
     /** An explicitly selected, nominal-temperature AC diode law. */
@@ -246,6 +340,21 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         @Override public String displayName() { return "exponential diode"; }
         @Override public int terminalCount() { return 2; }
+
+        @Override
+        public List<String> savedFields() {
+            if (transientLaw) {
+                return List.of("EXPONENTIAL_DIODE_TRANSIENT_V1", modelName, saturationCurrent, emissionCoefficient,
+                        seriesResistance, transitTime);
+            }
+            if (breakdownVoltage.isEmpty() && breakdownCurrent.isEmpty()) {
+                return List.of("EXPONENTIAL_DIODE_V2", modelName, saturationCurrent, emissionCoefficient, seriesResistance,
+                        transitTime, junctionCapacitance, junctionPotential, gradingCoefficient);
+            }
+            return List.of("EXPONENTIAL_DIODE_V3", modelName, saturationCurrent, emissionCoefficient, seriesResistance,
+                    transitTime, junctionCapacitance, junctionPotential, gradingCoefficient, breakdownVoltage,
+                    breakdownCurrent);
+        }
     }
 
     public record EvaluatedDiode(double forwardVoltage, double onResistance, double offResistance) {
@@ -255,6 +364,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
     public record Controlled(String expression, boolean laplace) implements Law {
         @Override public String displayName() { return "voltage-controlled voltage source"; }
         @Override public int terminalCount() { return 4; }
+        @Override public List<String> savedFields() { return List.of(laplace ? "LAPLACE" : "GAIN", expression); }
     }
 
     public record Transconductance(String expression) implements Law {
@@ -264,5 +374,6 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         @Override public String displayName() { return "voltage-controlled current source"; }
         @Override public int terminalCount() { return 4; }
+        @Override public List<String> savedFields() { return List.of("VCCS_V1", expression); }
     }
 }
