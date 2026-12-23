@@ -76,6 +76,6 @@ class SimulationSettingsPrecedenceTest {
         SimulationResult result = new HeadlessSimulationEngine().runSimulation(
                 SimulationConfig.builder().circuitFile(circuit()).stepWidth(0).build());
         assertEquals(SimulationResult.Status.FAILED, result.getStatus());
-        assertTrue(result.getErrorMessage().contains("Step width"));
+        assertEquals("INVALID_SETTING: Time step must be finite and positive", result.getErrorMessage());
     }
 }

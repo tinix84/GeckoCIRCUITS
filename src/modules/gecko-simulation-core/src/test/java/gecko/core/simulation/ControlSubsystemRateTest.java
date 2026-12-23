@@ -1,5 +1,6 @@
 package gecko.core.simulation;
 
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverSettingsCore;
 import gecko.core.allg.SolverType;
 import gecko.core.circuit.circuitcomponents.CircuitTypCore;
@@ -48,18 +49,16 @@ class ControlSubsystemRateTest {
     private static String twoSheets() { return sheet(FAST, 0, "fast") + sheet(SLOW, 0, "slow"); }
 
     static SolverSettingsCore settings(double dt, double duration, double global, Map<String, Double> periods) {
-        return new SolverSettingsCore(SolverType.SOLVER_BE, dt, duration).withControlSamplePeriod(global)
-                .withControlSubsystemPeriods(periods);
+        return new SolverSettingsCore(SolverType.SOLVER_BE, dt, duration).withFeatures(SolverFeatures.none().withControlSamplePeriod(global)
+                .withControlSubsystemPeriods(periods));
     }
 
     /** Prepares the model like a caller would, which also resolves boundary blocks, and opens a session. */
     static SimulationSession open(CircuitModel model, SolverSettingsCore settings) {
         var preparation = new gecko.core.preparation.CircuitPreparation();
-        var features = new gecko.core.preparation.SolverFeatures(settings.getControlSamplePeriod(), false, false, null, null,
-                null, settings.getControlSubsystemPeriods());
         var result = preparation.prepare(preparation.capture(model), new gecko.core.preparation.PreparationRequest(
                 new gecko.core.preparation.SolverOverrides(null, settings.getStepWidth(), settings.getSimulationDuration(),
-                        features), Map.of()));
+                        settings.getFeatures()), Map.of()));
         if (result instanceof gecko.core.preparation.PreparationResult.Ready ready) {
             return SimulationSession.open(ready.execution(), ExecutionOptions.defaults());
         }
@@ -446,7 +445,7 @@ class ControlSubsystemRateTest {
         float[][] slows = new float[2][];
         for (int run = 0; run < 2; run++) {
             var adaptive = run == 1 ? new gecko.core.allg.AdaptiveStepSettings(1e-3, 1e-9, Double.NaN) : null;
-            var features = new gecko.core.preparation.SolverFeatures(0, false, false, null, adaptive, null, periods);
+            var features = SolverFeatures.none().withAdaptiveStep(adaptive).withControlSubsystemPeriods(periods);
             var preparation = new gecko.core.preparation.CircuitPreparation();
             var result = preparation.prepare(preparation.capture(buckWithTwoClocks()),
                     new gecko.core.preparation.PreparationRequest(new gecko.core.preparation.SolverOverrides(null, null, 1e-4,

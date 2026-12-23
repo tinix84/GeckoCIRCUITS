@@ -1,5 +1,6 @@
 package gecko.core.simulation;
 
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverSettingsCore;
 import gecko.core.allg.SolverType;
 import gecko.core.circuit.circuitcomponents.CircuitTypCore;
@@ -10,7 +11,6 @@ import gecko.core.preparation.ExecutionOptions;
 import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
 import gecko.core.preparation.PreparedCircuit;
-import gecko.core.preparation.SolverFeatures;
 import gecko.core.preparation.SolverOverrides;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -35,7 +35,7 @@ class SampledControlTest {
     }
 
     private static SolverSettingsCore settings(double dt, double duration, double samplePeriod) {
-        return new SolverSettingsCore(SolverType.SOLVER_BE, dt, duration).withControlSamplePeriod(samplePeriod);
+        return new SolverSettingsCore(SolverType.SOLVER_BE, dt, duration).withFeatures(SolverFeatures.none().withControlSamplePeriod(samplePeriod));
     }
 
     private static float[] run(CircuitModel model, SolverSettingsCore settings) {
@@ -217,11 +217,11 @@ class SampledControlTest {
     @Test
     void configAndSettingsCopiesCarryThePeriod() {
         var config = SimulationConfig.builder().controlSamplePeriod(1e-4).build();
-        assertEquals(1e-4, config.getSolverSettings().getControlSamplePeriod());
-        assertEquals(1e-4, config.getSolverSettings().copy().getControlSamplePeriod());
-        assertEquals(0, SimulationConfig.builder().build().getSolverSettings().getControlSamplePeriod());
+        assertEquals(1e-4, config.getSolverSettings().getFeatures().controlSamplePeriod());
+        assertEquals(1e-4, config.getSolverSettings().copy().getFeatures().controlSamplePeriod());
+        assertEquals(0, SimulationConfig.builder().build().getSolverSettings().getFeatures().controlSamplePeriod());
         assertEquals(1e-4, SimulationConfig.builder().solverSettings(settings(1e-6, 1e-3, 1e-4)).build()
-                .getSolverSettings().getControlSamplePeriod());
+                .getSolverSettings().getFeatures().controlSamplePeriod());
     }
 
     private static CircuitNetlist electricalGate() {
@@ -405,10 +405,10 @@ class SampledControlTest {
 
     @Test
     void aPreparedCircuitCarriesTheFeatureIntoEveryIndependentSession() {
-        var prepared = prepare(timedRamp(), new SolverOverrides(null, null, null, new SolverFeatures(100e-6)));
-        assertEquals(100e-6, prepared.solverSettings().getControlSamplePeriod());
-        prepared.solverSettings().withControlSamplePeriod(5);
-        assertEquals(100e-6, prepared.solverSettings().getControlSamplePeriod(), "settings are detached");
+        var prepared = prepare(timedRamp(), new SolverOverrides(null, null, null, SolverFeatures.none().withControlSamplePeriod(100e-6)));
+        assertEquals(100e-6, prepared.solverSettings().getFeatures().controlSamplePeriod());
+        prepared.solverSettings().withFeatures(SolverFeatures.none().withControlSamplePeriod(5));
+        assertEquals(100e-6, prepared.solverSettings().getFeatures().controlSamplePeriod(), "settings are detached");
         for (int run = 0; run < 2; run++) {
             try (var session = SimulationSession.open(prepared, ExecutionOptions.defaults())) {
                 session.run();
@@ -422,12 +422,12 @@ class SampledControlTest {
     @Test
     void aPreparedCircuitInheritsNoPeriodUnlessRequested() {
         var inherited = prepare(timedRamp(), SolverOverrides.none());
-        assertEquals(0, inherited.solverSettings().getControlSamplePeriod());
+        assertEquals(0, inherited.solverSettings().getFeatures().controlSamplePeriod());
         var legacy = prepare(timedRamp(), new SolverOverrides(null, 2e-6, null));
-        assertEquals(0, legacy.solverSettings().getControlSamplePeriod());
+        assertEquals(0, legacy.solverSettings().getFeatures().controlSamplePeriod());
         assertEquals(2e-6, legacy.solverSettings().getStepWidth());
-        var overridden = prepare(timedRamp(), new SolverOverrides(null, 2e-6, 1e-4, new SolverFeatures(1e-5)));
-        assertEquals(1e-5, overridden.solverSettings().getControlSamplePeriod());
+        var overridden = prepare(timedRamp(), new SolverOverrides(null, 2e-6, 1e-4, SolverFeatures.none().withControlSamplePeriod(1e-5)));
+        assertEquals(1e-5, overridden.solverSettings().getFeatures().controlSamplePeriod());
         assertEquals(2e-6, overridden.solverSettings().getStepWidth());
         try (var session = SimulationSession.open(inherited, ExecutionOptions.defaults())) {
             session.run();
@@ -441,7 +441,7 @@ class SampledControlTest {
         for (double invalid : new double[]{-1, Double.NaN, Double.POSITIVE_INFINITY}) {
             var preparation = new CircuitPreparation();
             var result = preparation.prepare(preparation.capture(timedRamp()), new PreparationRequest(
-                    new SolverOverrides(null, null, null, new SolverFeatures(invalid)), Map.of()));
+                    new SolverOverrides(null, null, null, SolverFeatures.none().withControlSamplePeriod(invalid)), Map.of()));
             var rejected = assertInstanceOf(PreparationResult.Rejected.class, result);
             assertTrue(rejected.report().diagnostics().stream()
                     .anyMatch(item -> "controlSamplePeriod".equals(item.parameterPath())), "period " + invalid);

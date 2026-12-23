@@ -144,3 +144,4 @@ Never run `python -m venv`, `uv venv`, or `virtualenv`.
 | 2026-11-27 | [ADR-0031: Compare the authored recording with pinned evidence](docs/adr/0031-authored-recording-verification.md) |
 | 2026-11-27 | [ADR-0032: Native transient occurrence execution](docs/adr/0032-native-transient-occurrence-execution.md) |
 | 2026-12-23 | [ADR-0034: Let each device law state its own facts](docs/adr/0034-device-law-states-its-facts.md) |
+| 2026-12-23 | [ADR-0036: Check the solver options once, in Circuit preparation](docs/adr/0036-solver-option-rules-one-owner.md) |

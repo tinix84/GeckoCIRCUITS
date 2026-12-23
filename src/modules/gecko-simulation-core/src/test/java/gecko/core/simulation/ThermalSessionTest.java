@@ -1,5 +1,6 @@
 package gecko.core.simulation;
 
+import gecko.core.allg.SolverFeatures;
 import gecko.core.io.SavedCircuitBlock;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -70,7 +71,7 @@ class ThermalSessionTest {
 
     @Test
     void thermalAdvancesOncePerGridStepWhateverTheElectricalSubSteps() throws Exception {
-        var adaptive = new SolverFeatures(0, true, false, null, new AdaptiveStepSettings(1e-3, 1e-9, Double.NaN));
+        var adaptive = SolverFeatures.none().withZeroCrossing(true).withAdaptiveStep(new AdaptiveStepSettings(1e-3, 1e-9, Double.NaN));
         var prepared = ready(ThermalFixture.model(), new SolverOverrides(null, null, null, adaptive));
         try (var session = SimulationSession.open(prepared.execution(), ExecutionOptions.defaults())) {
             session.run();
@@ -145,7 +146,7 @@ class ThermalSessionTest {
         var search = new gecko.core.allg.PeriodicSteadyStateSettings(1e-4, 1e-6, 10);
         var preparation = new CircuitPreparation();
         var result = preparation.prepare(preparation.capture(ThermalFixture.model()), new PreparationRequest(
-                new SolverOverrides(null, null, null, new SolverFeatures(0, false, false, search, null)), Map.of()));
+                new SolverOverrides(null, null, null, SolverFeatures.none().withPeriodicSteadyState(search)), Map.of()));
         var rejected = assertInstanceOf(PreparationResult.Rejected.class, result);
         assertTrue(rejected.report().diagnostics().stream().anyMatch(item -> item.code().equals("INVALID_SETTING")
                 && "periodicSteadyState".equals(item.parameterPath()) && item.message().contains("THERMAL")),

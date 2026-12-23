@@ -2,6 +2,7 @@ package gecko.core.simulation;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import gecko.core.allg.SolverFeatures;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
 import gecko.core.io.CircuitModel;
@@ -108,7 +109,7 @@ class ThermalReadinessTest {
         var preparation = new CircuitPreparation();
         var result = assertInstanceOf(PreparationResult.Rejected.class, preparation.prepare(
                 preparation.capture(ThermalFixture.model()), new PreparationRequest(
-                        new SolverOverrides(null, null, null, new SolverFeatures(0, false, false, search, null)), java.util.Map.of())));
+                        new SolverOverrides(null, null, null, SolverFeatures.none().withPeriodicSteadyState(search)), java.util.Map.of())));
         var item = find(result.report(), "INVALID_SETTING");
         assertEquals("periodicSteadyState", item.parameterPath());
         assertTrue(item.message().contains("THERMAL"), item.message());

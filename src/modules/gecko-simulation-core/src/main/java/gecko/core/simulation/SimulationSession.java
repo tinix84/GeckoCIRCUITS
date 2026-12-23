@@ -9,7 +9,6 @@ import gecko.core.datacontainer.DataContainerGlobal;
 import gecko.core.io.CircuitModel;
 import gecko.core.preparation.ExecutionOptions;
 import gecko.core.preparation.PreparedCircuit;
-import gecko.core.preparation.SolverFeatures;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -100,16 +99,15 @@ public final class SimulationSession implements AutoCloseable {
             ControlRuntime suppliedControl) {
         this.options = Objects.requireNonNull(options, "Execution options are required.");
         settings = Objects.requireNonNull(settings, "Solver settings are required.").copy();
-        SimulationTiming.validateSettings(settings);
         double dt = settings.getStepWidth();
         double duration = settings.getSimulationDuration();
         recordingWindow = new RecordingWindow(model == null ? 0 : model.getOutputStartTime());
         uic = model != null && model.isTransientUic();
         initialObservationPending = uic;
-        zeroCrossing = settings.isZeroCrossing() || settings.getAdaptiveStep() != null;
-        PeriodicSteadyStateSettings search = settings.getPeriodicSteadyState();
+        PeriodicSteadyStateSettings search = settings.getFeatures().periodicSteadyState();
         // The search seeds itself from the DC operating point. The caller's settings stay as given.
-        boolean dcStart = settings.isDcOperatingPoint() || search != null;
+        var features = search == null ? settings.getFeatures() : settings.getFeatures().withDcOperatingPoint(true);
+        zeroCrossing = features.zeroCrossing() || features.adaptiveStep() != null;
         periodic = search != null;
         searching = periodic;
         monitor = periodic ? new PeriodicStateMonitor(search.tolerance(), search.maxPeriods(),
@@ -135,17 +133,8 @@ public final class SimulationSession implements AutoCloseable {
             ThermalNetwork constructedThermal = ThermalNetwork.build(model, constructedNetlist, settings.getSolverType());
             if (constructedControl == null) {
                 constructedControl = ControlRuntime.fromDeferred(model, dt, constructedNetlist,
-                        settings.getControlSamplePeriod(), constructedThermal == null ? null : constructedThermal.netlist(),
-                        settings.getControlSubsystemPeriods());
-            }
-            if (periodic) {
-                var issues = PeriodicSteadyStateValidation.circuitIssues(search.period(), constructedNetlist,
-                        constructedControl.calculators(), constructedThermal != null);
-                if (!issues.isEmpty()) {
-                    throw new IllegalArgumentException(issues.stream()
-                            .map(issue -> issue.parameterPath() + ": " + issue.message())
-                            .collect(java.util.stream.Collectors.joining(" ")));
-                }
+                        features.controlSamplePeriod(), constructedThermal == null ? null : constructedThermal.netlist(),
+                        features.controlSubsystemPeriods());
             }
             // Validate the main grid now. Stage its live histories again after warmup.
             if (phase == Phase.WARMUP && mainStep != dt) constructedControl.prepareTimeStepChange(mainStep);
@@ -159,16 +148,14 @@ public final class SimulationSession implements AutoCloseable {
             boolean hasElectrical = constructedNetlist != null && constructedNetlist.getElementCount() > 0;
             if (hasElectrical) constructedControl.seedSources(constructedNetlist);
             if (constructedThermal != null) constructedControl.seedThermalSources(constructedThermal);
-            if (hasElectrical && dcStart) {
+            if (hasElectrical && features.dcOperatingPoint()) {
                 // The DC solve needs the gates the first step will use. Initializing CONTROL here is the same
                 // call the first step makes, so the default order is unchanged when the feature is off.
                 constructedControl.initializeAtSimulationStart();
                 constructedControl.applyPendingGates(constructedNetlist);
             }
             ElectricalTimeStep constructedElectrical = hasElectrical
-                    ? new ElectricalTimeStep(constructedNetlist, settings.getSolverType(),
-                            new SolverFeatures(0, settings.isZeroCrossing(), dcStart, null,
-                                    settings.getAdaptiveStep(), settings.getSparseSolver()), uic,
+                    ? new ElectricalTimeStep(constructedNetlist, settings.getSolverType(), features, uic,
                             TransientSemiconductors.from(model, constructedNetlist)) : null;
             netlist = constructedNetlist;
             thermal = constructedThermal;
@@ -190,18 +177,19 @@ public final class SimulationSession implements AutoCloseable {
      * @param options the logging choices for this session
      * @return a session whose caller must close its resources
      * @throws NullPointerException if a required argument is null
-     * @throws IllegalArgumentException if its captured settings cannot execute
+     * @throws IllegalArgumentException if the runtime state cannot be built from the circuit
      */
     public static SimulationSession open(PreparedCircuit circuit, ExecutionOptions options) {
         Objects.requireNonNull(circuit, "Prepared circuit is required.");
         return fromModel(circuit.newRunModel(), circuit.solverSettings(), options);
     }
 
+    /** Opens a session without a check of the settings. The caller applies {@link SolverOptionRules} first. */
     static SimulationSession fromModel(CircuitModel model, SolverSettingsCore settings, ExecutionOptions options) {
         return new SimulationSession(model, settings, options, null);
     }
 
-    /** Takes ownership of an assembled runtime after validating the execution arguments. */
+    /** Takes ownership of an assembled runtime. The caller applies {@link SolverOptionRules} first. */
     static SimulationSession fromModel(CircuitModel model, SolverSettingsCore settings, ExecutionOptions options,
             ControlRuntime control) {
         return new SimulationSession(model, settings, options, Objects.requireNonNull(control));
@@ -737,8 +725,6 @@ public final class SimulationSession implements AutoCloseable {
     private record Trace(double time, double[] volts, double[] currents, CircuitNetlist netlist) { }
 
     static int recordingCapacity(double dt, double duration) { return SimulationTiming.recordingCapacity(dt, duration); }
-
-    static void validateTiming(double dt, double duration) { SimulationTiming.validateInitial(dt, duration); }
 
     private static String[] fallbackSignalNames(CircuitModel model) {
         if (model != null && model.getDataContainerSignals() != null && model.getDataContainerSignals().length > 0) {

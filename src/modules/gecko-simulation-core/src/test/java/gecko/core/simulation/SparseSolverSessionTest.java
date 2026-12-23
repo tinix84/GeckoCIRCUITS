@@ -1,6 +1,7 @@
 package gecko.core.simulation;
 
 import gecko.core.allg.AdaptiveStepSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverSettingsCore;
 import gecko.core.allg.SolverType;
 import gecko.core.allg.SparseSolverSettings;
@@ -13,7 +14,6 @@ import gecko.core.preparation.ExecutionOptions;
 import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
 import gecko.core.preparation.PreparedCircuit;
-import gecko.core.preparation.SolverFeatures;
 import gecko.core.preparation.SolverOverrides;
 import gecko.core.simulation.solver.MatrixSolver;
 import gecko.core.simulation.solver.MatrixSolver.Backend;
@@ -50,31 +50,24 @@ class SparseSolverSessionTest {
 
     @Test
     void theOptionFlowsFromTheBuilderThroughFeaturesAndPreparationToSessions() throws Exception {
-        assertNull(SimulationConfig.builder().build().getSolverSettings().getSparseSolver(), "off by default");
+        assertNull(SimulationConfig.builder().build().getSolverSettings().getFeatures().sparseSolver(), "off by default");
         assertNull(SimulationConfig.builder().build().explicitSolverOverrides().features().sparseSolver());
         var config = SimulationConfig.builder().sparseSolver(FORCED).build();
-        assertEquals(FORCED, config.getSolverSettings().getSparseSolver());
+        assertEquals(FORCED, config.getSolverSettings().getFeatures().sparseSolver());
         assertEquals(FORCED, config.explicitSolverOverrides().features().sparseSolver());
-        assertEquals(FORCED, config.getSolverSettings().copy().getSparseSolver(), "copy keeps the setting");
+        assertEquals(FORCED, config.getSolverSettings().copy().getFeatures().sparseSolver(), "copy keeps the setting");
         assertNull(SolverFeatures.none().sparseSolver());
-        assertNull(new SolverFeatures(1e-5).sparseSolver());
-        assertNull(new SolverFeatures(1e-5, true).sparseSolver());
-        assertNull(new SolverFeatures(1e-5, true, true).sparseSolver());
-        assertNull(new SolverFeatures(1e-5, true, true, null).sparseSolver());
-        assertNull(new SolverFeatures(1e-5, true, true, null, ADAPTIVE).sparseSolver());
-        assertEquals(ADAPTIVE, new SolverFeatures(1e-5, true, true, null, ADAPTIVE, FORCED).adaptiveStep());
-        assertEquals(FORCED, new SolverSettingsCore().withSparseSolver(FORCED).getSparseSolver());
 
-        var prepared = prepare("buck_simple", new SolverFeatures(0, false, false, null, null, FORCED));
-        assertEquals(FORCED, prepared.solverSettings().getSparseSolver());
-        prepared.solverSettings().withSparseSolver(null);
-        assertEquals(FORCED, prepared.solverSettings().getSparseSolver(), "prepared settings are detached");
-        assertNull(prepare("buck_simple", SolverFeatures.none()).solverSettings().getSparseSolver());
+        var prepared = prepare("buck_simple", SolverFeatures.none().withSparseSolver(FORCED));
+        assertEquals(FORCED, prepared.solverSettings().getFeatures().sparseSolver());
+        prepared.solverSettings().withFeatures(SolverFeatures.none().withSparseSolver(null));
+        assertEquals(FORCED, prepared.solverSettings().getFeatures().sparseSolver(), "prepared settings are detached");
+        assertNull(prepare("buck_simple", SolverFeatures.none()).solverSettings().getFeatures().sparseSolver());
     }
 
     @Test
     void independentSessionsOwnTheirSolversAndBackends() throws Exception {
-        var sparse = prepare("buck_simple", new SolverFeatures(0, false, false, null, null, FORCED));
+        var sparse = prepare("buck_simple", SolverFeatures.none().withSparseSolver(FORCED));
         var dense = prepare("buck_simple", SolverFeatures.none());
         try (var first = SimulationSession.open(sparse, ExecutionOptions.defaults());
                 var second = SimulationSession.open(sparse, ExecutionOptions.defaults());
@@ -99,7 +92,7 @@ class SparseSolverSessionTest {
 
     @Test
     void aWiredCircuitReportsTheLegacyOrderKernelForEverySolverItBuilds() throws Exception {
-        var features = new SolverFeatures(0, true, true, null, ADAPTIVE, FORCED);
+        var features = SolverFeatures.none().withZeroCrossing(true).withDcOperatingPoint(true).withAdaptiveStep(ADAPTIVE).withSparseSolver(FORCED);
         try (var session = SimulationSession.open(prepare("wired_divider", features), ExecutionOptions.defaults())) {
             session.run();
             var report = session.linearSolverReport();
@@ -111,7 +104,7 @@ class SparseSolverSessionTest {
                 assertEquals(MatrixSolver.SparseFactorization.LEGACY_ORDER, report.companionFactorization());
             }
         }
-        var dense = prepare("wired_divider", new SolverFeatures(0, true, true, null, ADAPTIVE));
+        var dense = prepare("wired_divider", SolverFeatures.none().withZeroCrossing(true).withDcOperatingPoint(true).withAdaptiveStep(ADAPTIVE));
         try (var session = SimulationSession.open(dense, ExecutionOptions.defaults())) {
             session.run();
             var report = session.linearSolverReport();
@@ -124,16 +117,16 @@ class SparseSolverSessionTest {
     void automaticSelectionFollowsTheThresholdOnAPhysicalNodeCount() throws Exception {
         // buck_simple has far fewer than 100 nodes, so the default AUTO threshold keeps the dense LU.
         try (var session = SimulationSession.open(prepare("buck_simple",
-                new SolverFeatures(0, false, false, null, null, new SparseSolverSettings())), ExecutionOptions.defaults())) {
+                SolverFeatures.none().withSparseSolver(new SparseSolverSettings())), ExecutionOptions.defaults())) {
             assertEquals(Backend.DENSE, session.linearSolverReport().backend());
         }
         try (var session = SimulationSession.open(prepare("buck_simple",
-                new SolverFeatures(0, false, false, null, null, new SparseSolverSettings(Mode.AUTO, 1))),
+                SolverFeatures.none().withSparseSolver(new SparseSolverSettings(Mode.AUTO, 1))),
                 ExecutionOptions.defaults())) {
             assertEquals(Backend.SPARSE, session.linearSolverReport().backend());
         }
         try (var session = SimulationSession.open(prepare("buck_simple",
-                new SolverFeatures(0, false, false, null, null, new SparseSolverSettings(Mode.DENSE))),
+                SolverFeatures.none().withSparseSolver(new SparseSolverSettings(Mode.DENSE))),
                 ExecutionOptions.defaults())) {
             assertEquals(Backend.DENSE, session.linearSolverReport().backend());
         }
@@ -197,7 +190,7 @@ class SparseSolverSessionTest {
 
     @Test
     void forcedSparseTakesTheDcSeededPathOnTheSparseBackendAndMatchesDense() throws Exception {
-        var prepared = prepare("buck_simple", new SolverFeatures(0, true, true, null, ADAPTIVE, FORCED));
+        var prepared = prepare("buck_simple", SolverFeatures.none().withZeroCrossing(true).withDcOperatingPoint(true).withAdaptiveStep(ADAPTIVE).withSparseSolver(FORCED));
         try (var session = SimulationSession.open(prepared, ExecutionOptions.defaults())) {
             var report = session.linearSolverReport();
             assertEquals(Backend.SPARSE, report.backend());
@@ -208,7 +201,7 @@ class SparseSolverSessionTest {
             session.run();
             assertTrue(session.linearSolverReport().companionStoredCoefficients() > 0, "the companion actually ran");
         }
-        var denseDefault = prepare("buck_simple", new SolverFeatures(0, true, true, null, ADAPTIVE));
+        var denseDefault = prepare("buck_simple", SolverFeatures.none().withZeroCrossing(true).withDcOperatingPoint(true).withAdaptiveStep(ADAPTIVE));
         try (var session = SimulationSession.open(denseDefault, ExecutionOptions.defaults())) {
             var report = session.linearSolverReport();
             assertEquals(Backend.DENSE, report.backend());
@@ -228,10 +221,8 @@ class SparseSolverSessionTest {
     @EnumSource(value = SolverType.class, names = {"SOLVER_BE", "SOLVER_TRZ"})
     void aLargeDcSeededAdaptiveLadderKeepsEverySolverSparseAndMatchesDense(SolverType method) {
         double grid = 1e-5;
-        var sparseFeatures = new SolverFeatures(0, true, true, null, new AdaptiveStepSettings(1e-3, 1e-8, Double.NaN),
-                new SparseSolverSettings());
-        var denseFeatures = new SolverFeatures(0, true, true, null, new AdaptiveStepSettings(1e-3, 1e-8, Double.NaN),
-                new SparseSolverSettings(Mode.DENSE));
+        var sparseFeatures = SolverFeatures.none().withZeroCrossing(true).withDcOperatingPoint(true).withAdaptiveStep(new AdaptiveStepSettings(1e-3, 1e-8, Double.NaN)).withSparseSolver(new SparseSolverSettings());
+        var denseFeatures = SolverFeatures.none().withZeroCrossing(true).withDcOperatingPoint(true).withAdaptiveStep(new AdaptiveStepSettings(1e-3, 1e-8, Double.NaN)).withSparseSolver(new SparseSolverSettings(Mode.DENSE));
         CircuitNetlist sparseNetlist = ladder();
         CircuitNetlist denseNetlist = ladder();
         var sparse = new ElectricalTimeStep(sparseNetlist, method, sparseFeatures);
@@ -276,7 +267,7 @@ class SparseSolverSessionTest {
 
     @Test
     void largeCircuitDialogInitializationStaysSparse() {
-        var features = new SolverFeatures(0, false, false, null, null, new SparseSolverSettings(Mode.AUTO, 100));
+        var features = SolverFeatures.none().withSparseSolver(new SparseSolverSettings(Mode.AUTO, 100));
         CircuitNetlist netlist = ladder();
         netlist.getParameter(2)[10] = 0; // keep the capacitor history term zero
         var step = new ElectricalTimeStep(netlist, SolverType.SOLVER_BE, features);
@@ -294,7 +285,7 @@ class SparseSolverSessionTest {
             CircuitNetlist sparseCircuit = limitCircuit(mode);
             var dense = new ElectricalTimeStep(denseCircuit, integration);
             var sparse = new ElectricalTimeStep(sparseCircuit, integration,
-                    new SolverFeatures(0, false, false, null, null, FORCED));
+                    SolverFeatures.none().withSparseSolver(FORCED));
             assertEquals(Backend.SPARSE, sparse.solverForTest().getBackend());
             double[] controls = {2, -2, 1, 2, -2};
             int factorizations = 0;

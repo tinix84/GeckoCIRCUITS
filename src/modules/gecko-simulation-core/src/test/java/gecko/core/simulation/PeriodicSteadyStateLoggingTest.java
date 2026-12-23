@@ -4,6 +4,7 @@ import static gecko.core.simulation.ControlReviewRegressionTest.component;
 import static org.junit.jupiter.api.Assertions.*;
 
 import gecko.core.allg.PeriodicSteadyStateSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverType;
 import gecko.core.io.CircuitModel;
 import gecko.core.preparation.CircuitPreparation;
@@ -11,7 +12,6 @@ import gecko.core.preparation.ExecutionOptions;
 import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
 import gecko.core.preparation.PreparedCircuit;
-import gecko.core.preparation.SolverFeatures;
 import gecko.core.preparation.SolverOverrides;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -30,7 +30,7 @@ class PeriodicSteadyStateLoggingTest {
     /** Period 0.3 s is 3 steps, and the constant circuit converges after 3 periods, so the search is 9 steps. */
     private static PreparedCircuit prepared(double duration, double period) {
         var preparation = new CircuitPreparation();
-        var features = new SolverFeatures(0, false, false, new PeriodicSteadyStateSettings(period, 1e-4, 10));
+        var features = SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(period, 1e-4, 10));
         var ready = assertInstanceOf(PreparationResult.Ready.class, preparation.prepare(preparation.capture(constant(duration)),
                 new PreparationRequest(new SolverOverrides(SolverType.SOLVER_BE, null, null, features), Map.of())));
         return ready.execution();

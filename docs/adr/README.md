@@ -30,3 +30,4 @@
 | 2026-11-27 | [ADR-0032: Native transient occurrence execution](0032-native-transient-occurrence-execution.md) |
 | 2026-11-28 | [ADR-0033: Solve behavioural sources inside the electrical step](0033-native-behavioural-source.md) |
 | 2026-12-23 | [ADR-0034: Let each device law state its own facts](0034-device-law-states-its-facts.md) |
+| 2026-12-23 | [ADR-0036: Check the solver options once, in Circuit preparation](0036-solver-option-rules-one-owner.md) |

@@ -1,6 +1,7 @@
 package gecko.core.simulation;
 
 import gecko.core.allg.AdaptiveStepSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverType;
 import gecko.core.io.CircuitModel;
 import gecko.core.preparation.*;
@@ -35,7 +36,7 @@ class AdaptiveStepGridChangeTest {
         model.setSimulationDuration(duration);
         var preparation = new CircuitPreparation();
         var result = preparation.prepare(preparation.capture(model), new PreparationRequest(new SolverOverrides(
-                SolverType.SOLVER_TRZ, null, null, new SolverFeatures(0, false, false, null, SETTINGS)), Map.of()));
+                SolverType.SOLVER_TRZ, null, null, SolverFeatures.none().withAdaptiveStep(SETTINGS)), Map.of()));
         return assertInstanceOf(PreparationResult.Ready.class, result).execution();
     }
 
