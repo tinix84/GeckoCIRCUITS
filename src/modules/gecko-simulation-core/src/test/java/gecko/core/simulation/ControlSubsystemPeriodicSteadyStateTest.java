@@ -7,6 +7,7 @@ import static gecko.core.simulation.ControlSubsystemRateTest.sheet;
 import static org.junit.jupiter.api.Assertions.*;
 
 import gecko.core.allg.PeriodicSteadyStateSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.io.CircuitModel;
 import gecko.core.preparation.*;
 import java.util.Map;
@@ -50,7 +51,7 @@ class ControlSubsystemPeriodicSteadyStateTest {
 
     private static PreparationResult prepare(PeriodicSteadyStateSettings search, Map<String, Double> periods, double duration)
             throws Exception {
-        var features = new SolverFeatures(0, false, false, search, null, null, periods);
+        var features = SolverFeatures.none().withPeriodicSteadyState(search).withControlSubsystemPeriods(periods);
         var preparation = new CircuitPreparation();
         return preparation.prepare(preparation.capture(model()), new PreparationRequest(
                 new SolverOverrides(null, 1e-6, duration, features), Map.of()));

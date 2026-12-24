@@ -1,17 +1,19 @@
 package gecko.core.simulation;
 
 import gecko.core.ac.AcComponent;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverType;
 import gecko.core.circuit.netlist.NetlistBuilder;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
 import gecko.core.io.CircuitModel;
+import gecko.core.io.importer.ImportChoices;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import gecko.core.io.importer.SpiceImporter;
 import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.ExecutionOptions;
 import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
-import gecko.core.preparation.SolverFeatures;
 import gecko.core.preparation.SolverOverrides;
 import java.io.ByteArrayInputStream;
 import java.util.Map;
@@ -44,7 +46,7 @@ class TransientExponentialDiodesTest {
         try (var session = SimulationSession.open(ready.execution(), ExecutionOptions.defaults())) {
             assertNotNull(session.step());
         }
-        var dc = new PreparationRequest(new SolverOverrides(null, null, null, new SolverFeatures(0, false, true)), Map.of());
+        var dc = new PreparationRequest(new SolverOverrides(null, null, null, SolverFeatures.none().withDcOperatingPoint(true)), Map.of());
         assertInstanceOf(PreparationResult.Rejected.class, preparation.prepare(preparation.capture(saved), dc));
     }
 
@@ -68,9 +70,9 @@ class TransientExponentialDiodesTest {
         var twinModel = executionModel(DECK.replace(".6", "PWL(0 0 100n .6)").replace("Tt=20n", "Rs=1k Tt=20n"));
         var netlist = NetlistBuilder.buildFromCircuitModel(model);
         var twinNetlist = NetlistBuilder.buildFromCircuitModel(twinModel);
-        var step = new ElectricalTimeStep(netlist, SolverType.SOLVER_TRZ, new SolverFeatures(0, true), false,
+        var step = new ElectricalTimeStep(netlist, SolverType.SOLVER_TRZ, SolverFeatures.none().withZeroCrossing(true), false,
                 TransientSemiconductors.from(model, netlist));
-        var twin = new ElectricalTimeStep(twinNetlist, SolverType.SOLVER_TRZ, new SolverFeatures(0, true), false,
+        var twin = new ElectricalTimeStep(twinNetlist, SolverType.SOLVER_TRZ, SolverFeatures.none().withZeroCrossing(true), false,
                 TransientSemiconductors.from(twinModel, twinNetlist));
         step.subStepForTest(STEP, 50e-9, -1);
         twin.subStepForTest(STEP, 50e-9, -1);
@@ -97,8 +99,7 @@ class TransientExponentialDiodesTest {
     void adaptiveEstimatesDiffusionCurrentEvenWhenTheJunctionVoltageIsForced() throws Exception {
         var model = executionModel(DECK.replace(".6", "PWL(0 0 100n .55 160n .62)"));
         var netlist = NetlistBuilder.buildFromCircuitModel(model);
-        var features = new SolverFeatures(0, false, false, null,
-                new gecko.core.allg.AdaptiveStepSettings(1e-3));
+        var features = SolverFeatures.none().withAdaptiveStep(new gecko.core.allg.AdaptiveStepSettings(1e-3));
         var step = new ElectricalTimeStep(netlist, SolverType.SOLVER_TRZ, features, false,
                 TransientSemiconductors.from(model, netlist));
         for (int grid = 0; grid <= 16; grid++) step.advanceAdaptiveForTest(STEP, grid * STEP);
@@ -112,7 +113,7 @@ class TransientExponentialDiodesTest {
         var dense = NetlistBuilder.buildFromCircuitModel(denseModel);
         var sparse = NetlistBuilder.buildFromCircuitModel(sparseModel);
         var sparseSettings = new gecko.core.allg.SparseSolverSettings(gecko.core.allg.SparseSolverSettings.Mode.SPARSE);
-        var features = new SolverFeatures(0, false, false, null, null, sparseSettings);
+        var features = SolverFeatures.none().withSparseSolver(sparseSettings);
         var reference = new ElectricalTimeStep(dense, SolverType.SOLVER_TRZ, SolverFeatures.none(), false,
                 TransientSemiconductors.from(denseModel, dense));
         var candidate = new ElectricalTimeStep(sparse, SolverType.SOLVER_TRZ, features, false,
@@ -134,7 +135,7 @@ class TransientExponentialDiodesTest {
     }
 
     private static CircuitModel selected(String deck) {
-        var model = new SpiceImporter(true).convert(deck, "diode.cir");
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(deck, "diode.cir");
         assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
         return model;
     }

@@ -29,6 +29,10 @@ _Avoid_: Gate edge, CONTROL threshold crossing
 The electrical state with every capacitor open, every inductor shorted, sources at their t=0 value and switches in their initial gate state. An opt-in start state that replaces the configured initial states.
 _Avoid_: Steady state, periodic steady state, startup transient
 
+**AC bias**:
+The DC solution at which an AC analysis linearises its nonlinear laws. The AC analysis calculates it with the DC value of each source. A transient run does not use it.
+_Avoid_: DC operating point (the start state of a transient run), initial state
+
 **Periodic steady state**:
 The state in which the physical electrical and CONTROL state at the end of one period repeats within a tolerance. It covers the electrical histories, switch states, held CONTROL values and the private state of CONTROL blocks, not only the outputs. It does not cover the numerical state of the step control. An opt-in search runs before the main phase.
 _Avoid_: DC operating point, settled output, startup transient
@@ -68,6 +72,10 @@ An execution-ready circuit description with fixed configuration values and solve
 Each run has independent electrical and CONTROL state.
 _Avoid_: Live engine, stored circuit ID
 
+**Solver options**:
+The opt-in features of one run that a Circuit file does not describe, such as zero-crossing location or the periodic steady-state search. Each option is off by default. Circuit preparation refuses an invalid option or combination.
+_Avoid_: Solver settings, feature flags
+
 **Simulation session**:
 The independent numerical state, CONTROL state, and recordings retained while one prepared circuit executes.
 A session can retain its state after a Simulation segment ends.
@@ -85,6 +93,10 @@ _Avoid_: Partial solve, display update
 **Circuit file**:
 A saved circuit in the `.ipes` format: its components, connections, parameters, and simulation settings.
 _Avoid_: Model file, netlist
+
+**Run settings**:
+The timing, start, and solver values that a Circuit file stores for a transient run.
+_Avoid_: Solver options
 
 **Simulation domain**:
 One layer of a circuit with its own nodes and connections: electrical, thermal, magnetic, or CONTROL.
@@ -148,3 +160,15 @@ _Avoid_: Gate command, resistance value
 **Signal identity**:
 The circuit quantity identified by its component or connected terminals, physical unit, reference, and polarity or current direction.
 _Avoid_: Matrix index, array position, unscoped wire label
+
+**Device law**:
+The constitutive relation that one imported electrical component owns, together with every fact about it: its terminals, saved form, native slots, run modes and label.
+_Avoid_: Model type, component kind
+
+**Import choice**:
+A device law that an import uses only when the user selects it, or the model file that such a law reads. Every import choice is off by default.
+_Avoid_: Import flag, import option
+
+**Run mode**:
+One way to solve a circuit: AC analysis, a transient on the Core backend, or a transient on the Legacy backend. A device law states the run modes that admit it.
+_Avoid_: Simulation type, capability flag

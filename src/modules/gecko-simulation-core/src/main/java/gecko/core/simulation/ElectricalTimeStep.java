@@ -19,7 +19,7 @@ import gecko.core.circuit.SourceType;
 import gecko.core.circuit.circuitcomponents.CircuitTypCore;
 import gecko.core.circuit.netlist.CircuitNetlist;
 import gecko.core.circuit.netlist.INetList;
-import gecko.core.preparation.SolverFeatures;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.simulation.solver.ComponentCurrentCalculator;
 import gecko.core.simulation.solver.MatrixSolver;
 import gecko.core.simulation.solver.InitialConditionSolver;
@@ -120,7 +120,7 @@ final class ElectricalTimeStep {
     }
 
     ElectricalTimeStep(CircuitNetlist netlist, SolverType solverType, boolean zeroCrossing) {
-        this(netlist, solverType, new SolverFeatures(0, zeroCrossing));
+        this(netlist, solverType, SolverFeatures.none().withZeroCrossing(zeroCrossing));
     }
 
     ElectricalTimeStep(CircuitNetlist netlist, SolverType solverType, SolverFeatures features) {
@@ -134,13 +134,7 @@ final class ElectricalTimeStep {
     ElectricalTimeStep(CircuitNetlist netlist, SolverType solverType, SolverFeatures features, boolean uic,
             TransientSemiconductors nonlinearDevices) {
         this.nonlinearDevices = nonlinearDevices;
-        if (nonlinearDevices != null && (solverType == SolverType.SOLVER_GS || features.dcOperatingPoint() || uic)) {
-            throw new IllegalArgumentException("Use backward Euler or trapezoidal integration without DC start or UIC for transient semiconductor models.");
-        }
         this.adaptive = features.adaptiveStep();
-        if (adaptive != null && solverType == SolverType.SOLVER_GS) {
-            throw new IllegalArgumentException(SimulationTiming.GS_ADAPTIVE_MESSAGE);
-        }
         this.zeroCrossing = features.zeroCrossing() || adaptive != null;
         this.netlist = netlist;
         nodeOrder = netlist.getNumericalNodeOrder();

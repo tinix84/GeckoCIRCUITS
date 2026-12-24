@@ -13,6 +13,7 @@ import gecko.core.control.calculators.SparseMatrixCalculator;
 import gecko.core.control.calculators.TimeCalculator;
 import gecko.core.control.calculators.SignalCalculatorRandom;
 import gecko.core.control.calculators.SignalCalculatorSinus;
+import gecko.core.simulation.SolverOptionRules.SettingIssue;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -30,7 +31,7 @@ final class PeriodicSteadyStateValidation {
      * @param calculators the assembled CONTROL calculators
      * @return one issue per violation, with its parameter path
      */
-    static List<SimulationTiming.SettingIssue> circuitIssues(double period, CircuitNetlist netlist,
+    static List<SettingIssue> circuitIssues(double period, CircuitNetlist netlist,
             List<AbstractControlCalculatable> calculators) {
         return circuitIssues(period, netlist, calculators, false);
     }
@@ -41,11 +42,11 @@ final class PeriodicSteadyStateValidation {
      *
      * @param thermal true when the circuit has an active thermal element
      */
-    static List<SimulationTiming.SettingIssue> circuitIssues(double period, CircuitNetlist netlist,
+    static List<SettingIssue> circuitIssues(double period, CircuitNetlist netlist,
             List<AbstractControlCalculatable> calculators, boolean thermal) {
-        var issues = new ArrayList<SimulationTiming.SettingIssue>();
+        var issues = new ArrayList<SettingIssue>();
         if (thermal) {
-            issues.add(new SimulationTiming.SettingIssue("periodicSteadyState",
+            issues.add(new SettingIssue("periodicSteadyState",
                     "The periodic steady-state search does not support a THERMAL network, which has thermal state and loss histories."));
         }
         if (netlist != null) {
@@ -58,11 +59,11 @@ final class PeriodicSteadyStateValidation {
                 int kind = (int) parameters[0];
                 if ((type == CircuitTypCore.LK_U || type == CircuitTypCore.LK_I)
                         && (kind == SourceType.PWL || kind == SourceType.PWL_NEW)) {
-                    issues.add(new SimulationTiming.SettingIssue("periodicSteadyState.period",
+                    issues.add(new SettingIssue("periodicSteadyState.period",
                             "Electrical PWL source " + element + " does not repeat."));
                 }
                 if ((kind == SourceType.QUELLE_SIN || kind == SourceType.QUELLE_SIN_NEW) && !wholeCycles(period, parameters[2])) {
-                    issues.add(new SimulationTiming.SettingIssue("periodicSteadyState.period",
+                    issues.add(new SettingIssue("periodicSteadyState.period",
                             "Electrical sine source " + element + " does not complete whole cycles in the period."));
                 }
             }
@@ -84,11 +85,11 @@ final class PeriodicSteadyStateValidation {
                 continue;
             }
             if (calculator instanceof SignalCalculatorSinus sine && !wholeCycles(period, sine.frequency())) {
-                issues.add(new SimulationTiming.SettingIssue("periodicSteadyState.period",
+                issues.add(new SettingIssue("periodicSteadyState.period",
                         "CONTROL sine source " + name + " does not complete whole cycles in the period."));
             }
             if (calculator instanceof SignalCalculatorImport table && !table.repeatsEvery(period)) {
-                issues.add(new SimulationTiming.SettingIssue("periodicSteadyState.period",
+                issues.add(new SettingIssue("periodicSteadyState.period",
                         "CONTROL import " + name + " does not repeat in the period. It must start at time zero, and the period"
                                 + " must be a whole multiple of its duration unless the table is constant."));
             }
@@ -96,15 +97,15 @@ final class PeriodicSteadyStateValidation {
                 issues.add(unsupported(name, "feeds another CONTROL block, so absolute time would act as a hidden state"));
             }
             if (!(calculator instanceof PeriodicStateSource) && !(calculator instanceof StatelessCalculation)) {
-                issues.add(new SimulationTiming.SettingIssue("periodicSteadyState",
+                issues.add(new SettingIssue("periodicSteadyState",
                         "CONTROL block " + name + " has no periodic state export, so convergence cannot be checked."));
             }
         }
         return issues;
     }
 
-    private static SimulationTiming.SettingIssue unsupported(String name, String why) {
-        return new SimulationTiming.SettingIssue("periodicSteadyState", "CONTROL block " + name + " " + why + ".");
+    private static SettingIssue unsupported(String name, String why) {
+        return new SettingIssue("periodicSteadyState", "CONTROL block " + name + " " + why + ".");
     }
 
     /** A display sink reads the time output without acting on it. Every other reader is control logic. */

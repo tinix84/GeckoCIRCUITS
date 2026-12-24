@@ -16,7 +16,7 @@ package gecko.core.simulation;
 import gecko.core.io.CircuitModel;
 import gecko.core.io.CircuitModel.ComponentData;
 import gecko.core.io.HierarchyIndex;
-import gecko.core.simulation.SimulationTiming.SettingIssue;
+import gecko.core.simulation.SolverOptionRules.SettingIssue;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;

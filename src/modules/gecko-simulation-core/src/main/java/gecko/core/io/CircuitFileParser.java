@@ -13,7 +13,6 @@
  */
 package gecko.core.io;
 
-import gecko.core.allg.SolverType;
 import gecko.core.circuit.TokenMap;
 
 import java.io.*;
@@ -147,8 +146,7 @@ public class CircuitFileParser {
             throw new CircuitParseException(filePath + ": " + error.getMessage(), error);
         }
 
-        // Parse simulation parameters
-        parseSimulationParameters(model, lines, tokenMap);
+        parseRunSettings(model, simulationLines);
 
         // Parse display settings
         parseDisplaySettings(model, lines, tokenMap);
@@ -189,11 +187,6 @@ public class CircuitFileParser {
             }
         } catch (IllegalArgumentException error) {
             throw new CircuitParseException(filePath + ": " + error.getMessage(), error);
-        }
-
-        // Validate pre-simulation time step
-        if (model.getPreSimulationTimeStep() <= 0) {
-            model.setPreSimulationTimeStep(model.getTimeStep());
         }
 
         return model;
@@ -238,58 +231,14 @@ public class CircuitFileParser {
         return map;
     }
 
-    /**
-     * Parses simulation-related parameters.
-     */
-    private void parseSimulationParameters(CircuitModel model, String[] lines,
-                                           Map<String, Integer> tokenMap) throws CircuitParseException {
-        if (tokenMap.containsKey("tDURATION")) {
-            model.setSimulationDuration(readSavedTiming(model, lines, tokenMap, "tDURATION", "duration", 0.02));
-        }
-
-        if (tokenMap.containsKey("transientUic")) {
-            long count = java.util.Arrays.stream(lines).filter(line ->
-                    line.strip().split("\\s+", 2)[0].equals("transientUic")).count();
-            String[] marker = lines[tokenMap.get("transientUic")].strip().split("\\s+");
-            String value = marker.length == 2 ? marker[1] : "";
-            if (count != 1 || !List.of("0", "1").contains(value)) {
-                throw new CircuitParseException(model.getFilePath() + ": invalid or repeated transientUic setting.");
-            }
-            model.setTransientUic(value.equals("1"));
-        }
-        if (tokenMap.containsKey("tOUTPUT_START")) {
-            double outputStart = readSavedTiming(model, lines, tokenMap, "tOUTPUT_START", "outputStartTime", 0);
-            if (outputStart < 0) addInvalidSavedSetting(model, tokenMap, "tOUTPUT_START", "outputStartTime");
-            else model.setOutputStartTime(outputStart);
-        }
-
-        if (tokenMap.containsKey("dt")) {
-            model.setTimeStep(readSavedTiming(model, lines, tokenMap, "dt", "timeStep", 1e-6));
-        }
-
-        if (tokenMap.containsKey("tPAUSE")) {
-            model.setPauseTime(readDouble(lines, tokenMap, "tPAUSE", -1));
-        }
-
-        if (tokenMap.containsKey("T_pre")) {
-            model.setPreSimulationTime(readDouble(lines, tokenMap, "T_pre", -1));
-        }
-
-        if (tokenMap.containsKey("dt_pre")) {
-            model.setPreSimulationTimeStep(readDouble(lines, tokenMap, "dt_pre", 0));
-        }
-
-        if (tokenMap.containsKey("solverType")) {
-            SolverType solver = null;
-            try {
-                int index = Integer.parseInt(savedSettingValue(lines, tokenMap, "solverType"));
-                solver = Arrays.stream(SolverType.values()).filter(value -> value.getOldGeckoIndex() == index)
-                        .findFirst().orElse(null);
-            } catch (NumberFormatException error) {
-                // Keep the inspection default and retain the invalid saved input.
-            }
-            if (solver == null) addInvalidSavedSetting(model, tokenMap, "solverType", "solver");
-            else model.setSolverType(solver);
+    /** Reads the run settings. A bad value becomes a finding, and the circuit stays open for inspection. */
+    private void parseRunSettings(CircuitModel model, String[] lines) {
+        var saved = RunSettings.read(lines);
+        model.setRunSettings(saved.settings());
+        for (var item : saved.invalid()) {
+            model.addSavedTransientSettingIssue(new ImportIssue("INVALID_SETTING", null, null,
+                    "The saved setting is invalid.", model.getFilePath() + ": line " + item.line() + " " + item.key(),
+                    false, item.parameterPath()));
         }
     }
 
@@ -482,7 +431,8 @@ public class CircuitFileParser {
             "e", "ElementLK", "c", "ElementCONTROL", "eTH", "ElementTHERM", "sp", "ElementSPECIAL",
             "verbindungLK", "Verbindung", "verbindungCONTROL", "Verbindung", "verbindungTHERM", "Verbindung");
 
-    private String[] maskOpaqueContent(String[] lines) {
+    /** Blanks script text and file contents. The line numbers do not change. */
+    static String[] maskOpaqueContent(String[] lines) {
         String[] result = lines.clone();
         Set<String> tags = Set.of("scripterCode", "scripterImports", "scripterDeclarations",
                 "extraScriptSourceFiles", "sourceCode", "staticCode", "importCode", "staticVariables",
@@ -890,47 +840,12 @@ public class CircuitFileParser {
         return filtered.toArray(new String[0]);
     }
 
-    private double readSavedTiming(CircuitModel model, String[] lines, Map<String, Integer> tokenMap,
-                                   String token, String path, double fallback) {
-        try {
-            double value = Double.parseDouble(savedSettingValue(lines, tokenMap, token));
-            if (Double.isFinite(value)) return value;
-        } catch (NumberFormatException error) {
-            // Keep a finite inspection value and retain the invalid saved input.
-        }
-        addInvalidSavedSetting(model, tokenMap, token, path);
-        return fallback;
-    }
-
     private String savedSettingValue(String[] lines, Map<String, Integer> tokenMap, String token) {
         String[] parts = lines[tokenMap.get(token)].trim().split("\\s+");
         return parts.length > 1 ? parts[1] : "";
     }
 
-    private void addInvalidSavedSetting(CircuitModel model, Map<String, Integer> tokenMap, String token, String path) {
-        model.addSavedTransientSettingIssue(new ImportIssue("INVALID_SETTING", null, null,
-                "The saved setting is invalid.", model.getFilePath() + ": line " + (tokenMap.get(token) + 1) + " " + token,
-                false, path));
-    }
-
     // ==================== Utility methods ====================
-
-    private double readDouble(String[] lines, Map<String, Integer> tokenMap,
-                              String key, double defaultValue) {
-        try {
-            if (!tokenMap.containsKey(key)) {
-                return defaultValue;
-            }
-            String line = lines[tokenMap.get(key)];
-            String[] parts = line.split("\\s+");
-            if (parts.length >= 2) {
-                return Double.parseDouble(parts[1]);
-            }
-        } catch (NumberFormatException e) {
-            // Return default
-        }
-        return defaultValue;
-    }
 
     private int readInt(String[] lines, Map<String, Integer> tokenMap,
                         String key, int defaultValue) {

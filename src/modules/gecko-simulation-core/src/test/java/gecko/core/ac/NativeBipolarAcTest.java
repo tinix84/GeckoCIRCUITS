@@ -2,6 +2,8 @@ package gecko.core.ac;
 
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
+import gecko.core.io.importer.ImportChoices;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import gecko.core.io.importer.SpiceImporter;
 import java.io.ByteArrayInputStream;
 import java.util.Map;
@@ -26,7 +28,7 @@ class NativeBipolarAcTest {
         var off = new SpiceImporter().convert(deck, "bjt.cir");
         assertTrue(off.getImportIssues().stream().anyMatch(issue -> issue.code().equals("UNSUPPORTED_ELEMENT")));
 
-        var model = new SpiceImporter(false, true).convert(deck, "bjt.cir");
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BIPOLAR_TRANSISTORS)).convert(deck, "bjt.cir");
         assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
         var saved = new CircuitFileParser().parse(new ByteArrayInputStream(new CircuitFileWriter().write(model)), "bjt.ipes");
         var transistor = saved.getCircuitComponents().stream().filter(component -> component.getName().equals("Q1"))
@@ -44,7 +46,7 @@ class NativeBipolarAcTest {
     @Test
     void aGroundedSubstrateKeepsTheSavedPnpSymbolPolarity() throws Exception {
         String deck = COMMON_EMITTER.formatted("-", "-", "1", "PNP").replace("base 0 local", "base 0 0 local");
-        var model = new SpiceImporter(false, true).convert(deck, "pnp.cir");
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BIPOLAR_TRANSISTORS)).convert(deck, "pnp.cir");
         assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
         var saved = new CircuitFileParser().parse(new ByteArrayInputStream(new CircuitFileWriter().write(model)), "pnp.ipes");
         var component = saved.getCircuitComponents().stream().filter(item -> item.getName().equals("Q1")).findFirst().orElseThrow();
@@ -52,14 +54,14 @@ class NativeBipolarAcTest {
         assertTrue(bipolar.pnp());
         assertEquals(0, component.getNumericParameters()[6]);
         assertTrue(output(new AcExecutionPlan(saved).execute()).real() < 0);
-        var unsupported = new SpiceImporter(false, true).convert(deck.replace("base 0 0 local", "base 0 substrate local"),
+        var unsupported = new SpiceImporter(ImportChoices.of(OptInLaw.BIPOLAR_TRANSISTORS)).convert(deck.replace("base 0 0 local", "base 0 substrate local"),
                 "pnp-floating-substrate.cir");
         assertTrue(unsupported.getImportIssues().stream().anyMatch(issue -> issue.component().equals("Q1")));
     }
 
     @Test
     void mirroredPolarityAndAreaPreserveTheExpectedGain() {
-        var converter = new SpiceImporter(false, true);
+        var converter = new SpiceImporter(ImportChoices.of(OptInLaw.BIPOLAR_TRANSISTORS));
         var npn = output(new AcExecutionPlan(converter.convert(COMMON_EMITTER.formatted("", "", "1", "NPN"),
                 "npn.cir")).execute());
         var pnp = output(new AcExecutionPlan(converter.convert(COMMON_EMITTER.formatted("-", "-", "1", "PNP"),

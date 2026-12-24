@@ -19,8 +19,6 @@ import gecko.core.io.AcMetadataCodec;
 import gecko.core.io.HierarchyMetadataCodec;
 import gecko.core.io.ScalarParameterBindings;
 import gecko.core.io.SpicePorts;
-import gecko.core.io.importer.SpiceValue;
-import gecko.geckocircuits.allg.TechFormat;
 import gecko.core.circuit.ComponentIdentifiable;
 import gecko.core.circuit.TokenMap;
 import gecko.geckocircuits.control.ControlTypeInfo;
@@ -75,7 +73,6 @@ public abstract class AbstractBlockInterface extends AbstractCircuitSheetCompone
     protected String[] parameterString = new String[]{"", "", "0"};
     public final double[] parameter = new double[40];
     private final ModelMVC<Optional<AcComponent>> acComponent = new ModelMVC<>(Optional.empty(), "AC component law");
-    private static final TechFormat AC_VALUE_FORMAT = new TechFormat();
     public final Stack<AbstractTerminal> XIN = new Stack<AbstractTerminal>();
     public final Stack<AbstractTerminal> YOUT = new Stack<AbstractTerminal>();
     private AffineTransform _origTransform;
@@ -944,55 +941,8 @@ public abstract class AbstractBlockInterface extends AbstractCircuitSheetCompone
         try {
             var editor = SchematicEditor2.Singleton;
             var parameters = editor.getHierarchy() == null ? settings.parameterMap() : editor.hierarchyEdits.scope(this);
-            switch (owned.law()) {
-                case AcComponent.Passive law -> {
-                    boolean resistance = getTypeEnum().getTypeNumber() == SpicePorts.RES.type();
-                    double value = SpiceValue.evaluate(law.expression(), parameters);
-                    _textInfo.addParameter((resistance ? "R = " : "C = ") + AC_VALUE_FORMAT.formatENG(value, 4)
-                            + (resistance ? " Ω" : " F"));
-                }
-                case AcComponent.Voltage law -> {
-                    double magnitude = SpiceValue.evaluate(law.magnitude(), parameters);
-                    if (magnitude != 0) {
-                        double phase = SpiceValue.evaluate(law.phaseDegrees(), parameters);
-                        _textInfo.addParameter("AC " + AC_VALUE_FORMAT.formatENG(magnitude, 4) + " V ∠ "
-                                + AC_VALUE_FORMAT.formatENG(phase, 4) + "°");
-                    } else {
-                        double dc = SpiceValue.evaluate(law.dc(), parameters);
-                        _textInfo.addParameter("DC " + AC_VALUE_FORMAT.formatENG(dc, 4) + " V");
-                    }
-                }
-                case AcComponent.Inductance law -> {
-                    var value = law.evaluate(parameters);
-                    _textInfo.addParameter("L = " + AC_VALUE_FORMAT.formatENG(value.henries(), 4) + " H");
-                    _textInfo.addParameter("Rser = " + AC_VALUE_FORMAT.formatENG(value.ohms(), 4)
-                            + " Ω (" + value.mode().label() + ")");
-                }
-                case AcComponent.Current law -> {
-                    _textInfo.addParameter("AC " + AC_VALUE_FORMAT.formatENG(SpiceValue.evaluate(law.magnitude(), parameters), 4)
-                            + " A ∠ " + AC_VALUE_FORMAT.formatENG(SpiceValue.evaluate(law.phaseDegrees(), parameters), 4) + "°");
-                }
-                case AcComponent.IdealDiode law -> {
-                    var model = law.evaluate(parameters);
-                    _textInfo.addParameter(law.modelName() + " Vfwd = "
-                            + AC_VALUE_FORMAT.formatENG(model.forwardVoltage(), 4) + " V");
-                }
-                case AcComponent.Mosfet law -> _textInfo.addParameter(law.modelName() + (law.pChannel() ? " (PMOS)" : " (NMOS)"));
-                case AcComponent.Behavioural law -> _textInfo.addParameter((law.current() ? "I = " : "V = ") + law.expression());
-                case AcComponent.Charge law -> _textInfo.addParameter("Q = " + law.expression());
-                case AcComponent.Bipolar law -> _textInfo.addParameter(law.modelName() + " (AC bipolar)");
-                case AcComponent.ExponentialDiode law -> _textInfo.addParameter(law.modelName() + (law.transientLaw() ? " (exponential transient)" : " (exponential AC)"));
-                case AcComponent.Transconductance law -> {
-                    double gm = SpiceValue.evaluate(law.expression(), parameters);
-                    _textInfo.addParameter("gm = " + AC_VALUE_FORMAT.formatENG(gm, 4) + " S");
-                }
-                case AcComponent.Controlled law -> {
-                    if (!law.laplace()) {
-                        double gain = SpiceValue.evaluate(law.expression(), parameters);
-                        _textInfo.addParameter("Gain = " + AC_VALUE_FORMAT.formatENG(gain, 4));
-                    }
-                }
-            }
+            var type = SpicePorts.find("LK", getTypeEnum().getTypeNumber());
+            owned.law().labels(parameters, type).forEach(_textInfo::addParameter);
         } catch (IllegalArgumentException error) {
             _textInfo.addErrorValue("Invalid AC value");
         }

@@ -1,12 +1,14 @@
 package gecko.core.preparation;
 
-import gecko.core.allg.SolverType;
+import gecko.core.ac.AcComponent;
 import gecko.core.ac.AcExecutionPlan;
 import gecko.core.io.CircuitModel;
 import gecko.core.io.HierarchyIndex;
 import gecko.core.io.HierarchyMetadataCodec;
 import gecko.core.io.ImportIssue;
 import gecko.core.simulation.SimulationTiming;
+import gecko.core.simulation.SolverOptionRules;
+import gecko.core.simulation.SolverOptionRules.SettingIssue;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -69,12 +71,13 @@ public final class CircuitPreparation {
             return prepareAc(base, model, request);
         }
         boolean hierarchy = model.getHierarchy() != null;
-        if ((hierarchy && !supportsTransientHierarchy(model)) || model.getCircuitComponents().stream().anyMatch(component ->
-                component.getAcComponent() != null && component.getAcComponent().law() instanceof gecko.core.ac.AcComponent.Inductance)) {
+        var inductor = model.getCircuitComponents().stream().map(CircuitModel.ComponentData::getAcComponent)
+                .filter(owned -> owned != null && owned.law() instanceof AcComponent.Inductance).findFirst();
+        if ((hierarchy && !supportsTransientHierarchy(model)) || inductor.isPresent()) {
             return new PreparationResult.Rejected(new ReadinessReport(ReadinessReport.Outcome.UNSUPPORTED,
                     List.of(new Diagnostic("UNSUPPORTED_TRANSIENT_LAW", Diagnostic.Category.CAPABILITY, Diagnostic.Severity.ERROR,
                             hierarchy ? "Transient hierarchy requires ordinary R/C, constant electrical sources and root voltage observation."
-                                    : "Select AC analysis for the imported series resistance law.",
+                                    : inductor.get().law().refusal(AcComponent.RunMode.CORE_TRANSIENT, inductor.get().instance()),
                             "LK", null, "analysis", model.getFilePath()))));
         }
         for (var finding : CircuitConfiguration.normalize(model)) {
@@ -106,21 +109,8 @@ public final class CircuitPreparation {
         if (!SimulationTiming.validOutputStart(model.getOutputStartTime(), model.getSimulationDuration())) {
             diagnostics.add(invalidSetting("outputStartTime", "Output start time must be finite and between zero and the stop time"));
         }
-        if (!settings.features().valid()) {
-            diagnostics.add(invalidSetting("controlSamplePeriod", "CONTROL sample period must be finite and non-negative"));
-        }
-        if (settings.features().zeroCrossing() && model.getSolverType() == SolverType.SOLVER_GS) {
-            diagnostics.add(invalidSetting("zeroCrossing", SimulationTiming.GS_ZERO_CROSSING_MESSAGE));
-        }
-        for (var issue : SimulationTiming.periodicSteadyStateIssues(settings.features().periodicSteadyState(),
-                model.getTimeStep(), model.getSimulationDuration(), model.getPreSimulationTime(),
-                settings.features().controlSamplePeriod(), settings.features().controlSubsystemPeriods())) {
-            diagnostics.add(invalidSetting(issue.parameterPath(), issue.message()));
-        }
-        for (var issue : SimulationTiming.adaptiveStepIssues(settings.features().adaptiveStep(), model.getSolverType(),
-                model.getTimeStep(), model.getPreSimulationTime(), model.getPreSimulationTimeStep())) {
-            diagnostics.add(invalidSetting(issue.parameterPath(), issue.message()));
-        }
+        var solverSettings = CircuitReadiness.fileSettings(model).withFeatures(settings.features());
+        SolverOptionRules.featureIssues(solverSettings).forEach(issue -> diagnostics.add(invalidSetting(issue)));
         model.getImportIssues().removeIf(issue -> issue.code().equals("INVALID_SETTING")
                 && switch (issue.parameterPath() == null ? "" : issue.parameterPath()) {
                     case "solver" -> settings.solver() != null;
@@ -149,53 +139,14 @@ public final class CircuitPreparation {
             return rejected ? new PreparationResult.Rejected(report) : new PreparationResult.Inspectable(snapshot, report);
         }
         diagnostics.addAll(CircuitConfiguration.validate(execution));
-        for (var component : execution.getCircuitComponents()) {
-            if (component.getAcComponent() == null) continue;
-            var law = component.getAcComponent().law();
-            boolean exponentialDiode = law instanceof gecko.core.ac.AcComponent.ExponentialDiode diode && diode.transientLaw();
-            if (!exponentialDiode && !(law instanceof gecko.core.ac.AcComponent.Mosfet)
-                    && !(law instanceof gecko.core.ac.AcComponent.Behavioural)) continue;
-            if (execution.getHierarchy() != null || execution.isTransientUic() || settings.features().dcOperatingPoint()
-                    || settings.features().periodicSteadyState() != null || execution.getSolverType() == SolverType.SOLVER_GS) {
-                diagnostics.add(invalidSetting("solver", "Use backward Euler or trapezoidal integration on a flat circuit "
-                        + "without DC start, periodic steady state, or UIC for transient semiconductor models."));
-                rejected = true;
-                break;
-            }
-            try {
-                if (law instanceof gecko.core.ac.AcComponent.ExponentialDiode diode) diode.validate(execution.rootParameterMap());
-                if (law instanceof gecko.core.ac.AcComponent.Mosfet transistor) transistor.evaluate(execution.rootParameterMap());
-                if (law instanceof gecko.core.ac.AcComponent.Behavioural source) source.compile(execution.rootParameterMap());
-            } catch (IllegalArgumentException error) {
-                diagnostics.add(invalidSetting(component.getName(), error.getMessage()));
-                rejected = true;
-            }
+        var optionIssues = SolverOptionRules.circuitIssues(execution, solverSettings, rejected);
+        if (optionIssues.stream().noneMatch(issue -> issue.parameterPath().equals("solver"))) {
+            var lawIssues = lawIssues(execution);
+            rejected |= !lawIssues.isEmpty();
+            diagnostics.addAll(lawIssues);
         }
-        if (execution.isTransientUic()) {
-            String problem;
-            try {
-                problem = uicProblem(execution, settings.features());
-            } catch (IllegalArgumentException error) {
-                problem = error.getMessage();
-            }
-            if (problem != null) {
-                diagnostics.add(invalidSetting("transientUic", problem));
-                rejected = true;
-            }
-        }
-        for (var issue : SimulationTiming.controlSubsystemIssues(execution, model.getTimeStep(),
-                settings.features().controlSamplePeriod(), settings.features().controlSubsystemPeriods())) {
-            diagnostics.add(invalidSetting(issue.parameterPath(), issue.message()));
-            rejected = true;
-        }
-        if (settings.features().periodicSteadyState() != null && !rejected) {
-            for (var issue : SimulationTiming.periodicSteadyStateCircuitIssues(execution, model.getTimeStep(),
-                    settings.features().controlSamplePeriod(), settings.features().controlSubsystemPeriods(),
-                    settings.features().periodicSteadyState())) {
-                diagnostics.add(invalidSetting(issue.parameterPath(), issue.message()));
-                rejected = true;
-            }
-        }
+        rejected |= !optionIssues.isEmpty();
+        optionIssues.forEach(issue -> diagnostics.add(invalidSetting(issue)));
         diagnostics.addAll(CircuitReadiness.check(execution, diagnostics));
         boolean invalid = diagnostics.stream().anyMatch(item -> item.severity() == Diagnostic.Severity.ERROR
                 && item.category() != Diagnostic.Category.CAPABILITY);
@@ -206,6 +157,21 @@ public final class CircuitPreparation {
         if (rejected) return new PreparationResult.Rejected(report);
         if (!report.readyForHeadless()) return new PreparationResult.Inspectable(snapshot, report);
         return new PreparationResult.Ready(snapshot, new PreparedCircuit(snapshot, settings.features()), report);
+    }
+
+    /** Checks the parameters of each transient semiconductor law against the root parameters. */
+    private static List<Diagnostic> lawIssues(CircuitModel execution) {
+        var issues = new ArrayList<Diagnostic>();
+        for (var component : execution.getCircuitComponents()) {
+            var owned = component.getAcComponent();
+            if (owned == null || !SolverOptionRules.needsDeviceIteration(owned.law())) continue;
+            try {
+                owned.law().validate(execution.rootParameterMap());
+            } catch (IllegalArgumentException error) {
+                issues.add(invalidSetting(component.getName(), error.getMessage()));
+            }
+        }
+        return issues;
     }
 
     private static boolean supportsTransientHierarchy(CircuitModel model) {
@@ -272,53 +238,11 @@ public final class CircuitPreparation {
         return new PreparationResult.Ready(snapshot, new PreparedCircuit(snapshot, plan),
                 new ReadinessReport(ReadinessReport.Outcome.READY, diagnostics));
     }
-    private static String uicProblem(CircuitModel model, SolverFeatures features) {
-        if (features.dcOperatingPoint() || features.periodicSteadyState() != null
-                || features.adaptiveStep() != null || features.zeroCrossing()
-                || model.getPreSimulationTime() > 0 || model.getSolverType() != SolverType.SOLVER_BE) {
-            return "UIC requires fixed backward Euler and cannot be combined with DC or other startup features.";
-        }
-        if (!model.getThermalComponents().isEmpty() || !model.getSpecialComponents().isEmpty()
-                || model.getControlComponents().stream().anyMatch(component -> component.getType() != 1 && component.getType() != 5)) {
-            return "UIC supports only a grounded series RC circuit with voltage observation.";
-        }
-        var netlist = gecko.core.circuit.netlist.NetlistBuilder.buildFromCircuitModel(model);
-        int voltage = -1, resistor = -1, capacitor = -1;
-        if (netlist != null && netlist.getElementCount() == 3 && netlist.getNodeMax() == 2) {
-            for (int i = 0; i < netlist.getElementCount(); i++) {
-                switch (netlist.getType(i)) {
-                    case LK_U -> voltage = i;
-                    case LK_R -> resistor = i;
-                    case LK_C -> capacitor = i;
-                    default -> { }
-                }
-            }
-        }
-        if (voltage < 0 || resistor < 0 || capacitor < 0) {
-            return "UIC requires one constant voltage source, one resistor, and one capacitor.";
-        }
-        var resistorValues = netlist.getParameter(resistor);
-        var capacitorValues = netlist.getParameter(capacitor);
-        if (resistorValues.length == 0 || capacitorValues.length < 2
-                || !positive(resistorValues[0]) || !positive(capacitorValues[0])
-                || !Double.isFinite(capacitorValues[1])) {
-            return "UIC requires finite capacitor initial voltage and positive finite resistance and capacitance.";
-        }
-        var source = netlist.getParameter(voltage);
-        int input = netlist.getNodeX(voltage);
-        int output = netlist.getNodeX(capacitor);
-        if (source.length < 2 || !Double.isFinite(source[1])
-                || source[0] != gecko.core.circuit.SourceType.QUELLE_DC
-                && source[0] != gecko.core.circuit.SourceType.QUELLE_DC_NEW
-                || input == 0 || output == 0 || input == output
-                || netlist.getNodeY(voltage) != 0 || netlist.getNodeY(capacitor) != 0
-                || netlist.getNodeX(resistor) != input || netlist.getNodeY(resistor) != output) {
-            return "UIC requires the signed source and capacitor terminals of a grounded series RC circuit.";
-        }
-        return null;
-    }
 
     private static boolean positive(double value) { return Double.isFinite(value) && value > 0; }
+    private static Diagnostic invalidSetting(SettingIssue issue) {
+        return invalidSetting(issue.parameterPath(), issue.message());
+    }
     private static Diagnostic invalidSetting(String path, String message) {
         return new Diagnostic("INVALID_SETTING", Diagnostic.Category.CONFIGURATION, Diagnostic.Severity.ERROR,
                 message, null, null, path, null);

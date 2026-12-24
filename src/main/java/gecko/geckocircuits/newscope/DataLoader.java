@@ -41,19 +41,30 @@ public final class DataLoader {
   }
 
     void loadRequiredData(final AbstractDataContainer newData, boolean forceLoad) {
+        // The scope updater and the event thread both load data. The lock keeps their loads apart.
+        synchronized (_curvePaintable) {
+            final long axisHash = calculateAxisHash(_curvePaintable.getSensitiveAxis());
+            loadForAxis(newData, forceLoad, axisHash);
+            // Another thread can change an axis during the load. The loaded pixels are then wrong for each axis range.
+            if (calculateAxisHash(_curvePaintable.getSensitiveAxis()) != axisHash) {
+                _oldAxisHash = -1;
+            }
+        }
+    }
+
+    private void loadForAxis(final AbstractDataContainer newData, final boolean forceLoad, final long newAxisHash) {
 
         if (_curvePaintable.getRamData() == null || !newData.equals(_curvePaintable.getRamData())) {
       // do a full load when new dataContainer is given.
       _curvePaintable.setRamData(newData);
       final int maxExtendedPixel = getMaximumExtendedPixel(newData.getMaximumTimeIndex(_curvePaintable._curve.getValueDataIndex()));
-      _oldAxisHash = calculateAxisHash(_curvePaintable.getSensitiveAxis());
+      _oldAxisHash = newAxisHash;
       final int minExtendedPixel = getMinimumExtendedPixel();
       _curvePaintable.reLoadData(minExtendedPixel, maxExtendedPixel);
       _maxLoadedPixel = maxExtendedPixel;
       return;
     }
 
-    final long newAxisHash = calculateAxisHash(_curvePaintable.getSensitiveAxis());
     final int maxExtendedPixel = getMaximumExtendedPixel(newData.getMaximumTimeIndex(_curvePaintable._curve.getValueDataIndex()));
         if (_oldAxisHash != newAxisHash || forceLoad) { // do full load when axis properties changed
       _oldAxisHash = newAxisHash;

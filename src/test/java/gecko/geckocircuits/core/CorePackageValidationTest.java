@@ -38,8 +38,6 @@ import org.junit.jupiter.api.Test;
  * specified packages and verifies they don't import Swing/AWT classes.
  *
  * GUI-Free Core Packages (Backend API candidates):
- * - circuit.matrix: Matrix stampers for circuit simulation
- * - circuit.netlist: Netlist building and parsing
  * - circuit.simulation: Simulation engine components
  * - math: Mathematical utilities (Matrix, LU decomposition, etc.)
  *
@@ -57,8 +55,6 @@ class CorePackageValidationTest {
 
     // Packages that MUST remain GUI-free (hard boundary)
     private static final String[] CORE_PACKAGES = {
-        "circuit/matrix",
-        "circuit/netlist",
         "circuit/simulation",
         "math"
     };
@@ -144,18 +140,6 @@ class CorePackageValidationTest {
         "Color", "Font", "Dimension", "Point", "Rectangle",
         "BufferedImage", "ImageIcon"
     };
-
-    @Test
-    @DisplayName("circuit.matrix package has no GUI imports")
-    void matrixPackageIsGuiFree() throws IOException {
-        assertPackageIsGuiFree("circuit/matrix");
-    }
-
-    @Test
-    @DisplayName("circuit.netlist package has no GUI imports")
-    void netlistPackageIsGuiFree() throws IOException {
-        assertPackageIsGuiFree("circuit/netlist");
-    }
 
     @Test
     @DisplayName("circuit.simulation package has no GUI imports")
@@ -264,37 +248,8 @@ class CorePackageValidationTest {
     @DisplayName("Core packages have reasonable file count")
     void corePackagesHaveExpectedFileCount() throws IOException {
         // Document expected sizes (catches accidental file additions/deletions)
-        assertPackageFileCount("circuit/matrix", 14, 16);  // 15 ± 1
-        assertPackageFileCount("circuit/netlist", 3, 5);   // 4 ± 1
         assertPackageFileCount("circuit/simulation", 1, 3); // 2 ± 1
         assertPackageFileCount("math", 6, 8);              // 7 ± 1
-    }
-
-    @Test
-    @DisplayName("Matrix package classes are documented")
-    void matrixPackageHasDocumentation() throws IOException {
-        Path packagePath = getPackagePath("circuit/matrix");
-
-        try (Stream<Path> files = Files.walk(packagePath, 1)) {
-            List<Path> javaFiles = files
-                .filter(p -> p.toString().endsWith(".java"))
-                .filter(Files::isRegularFile)
-                .toList();
-
-            int documented = 0;
-            for (Path file : javaFiles) {
-                String content = Files.readString(file);
-                // Check for Javadoc on class
-                if (content.contains("/**") && content.contains("*/")) {
-                    documented++;
-                }
-            }
-
-            double docRatio = (double) documented / javaFiles.size();
-            assertTrue(docRatio >= 0.8,
-                String.format("Matrix package documentation ratio too low: %.0f%% (expected ≥80%%)",
-                    docRatio * 100));
-        }
     }
 
     // ========== Helper Methods ==========
@@ -381,35 +336,6 @@ class CorePackageValidationTest {
     }
 
     @Test
-    @DisplayName("Verify core module extraction tracking")
-    void coreModuleExtractionTracking() throws IOException {
-        // These packages are fully extracted to gecko-simulation-core
-        String[] coreModulePackages = {
-            "circuit/matrix",
-            "circuit/netlist",
-            "circuit/simulation",
-            "math"
-        };
-
-        int totalCoreClasses = 0;
-        for (String pkg : coreModulePackages) {
-            Path pkgPath = getPackagePath(pkg);
-            if (Files.exists(pkgPath)) {
-                try (Stream<Path> files = Files.walk(pkgPath, 1)) {
-                    totalCoreClasses += files
-                        .filter(p -> p.toString().endsWith(".java"))
-                        .filter(Files::isRegularFile)
-                        .count();
-                }
-            }
-        }
-
-        // Should have significant core classes extracted
-        assertTrue(totalCoreClasses >= 20,
-            String.format("Expected 20+ core classes, found %d", totalCoreClasses));
-    }
-
-    @Test
     @DisplayName("newscope package GUI classes are documented")
     void newscopePackageDocumented() throws IOException {
         // newscope has many GUI classes - just verify package exists
@@ -455,19 +381,6 @@ class CorePackageValidationTest {
     // ========== Workstream 5: Core API Boundary Tests ==========
 
     @Test
-    @DisplayName("StamperRegistry has no GUI imports")
-    void stamperRegistryIsGuiFree() throws IOException {
-        Path matrixPath = getPackagePath("circuit/matrix");
-        Path stamperRegistry = matrixPath.resolve("StamperRegistry.java");
-
-        if (Files.exists(stamperRegistry)) {
-            String content = Files.readString(stamperRegistry);
-            assertFalse(GUI_IMPORT_PATTERN.matcher(content).find(),
-                "StamperRegistry should be GUI-free");
-        }
-    }
-
-    @Test
     @DisplayName("DataContainerGlobal has limited GUI usage")
     void dataContainerGlobalGuiUsage() throws IOException {
         Path datacontainerPath = getPackagePath("datacontainer");
@@ -483,30 +396,6 @@ class CorePackageValidationTest {
             );
             assertFalse(swingPattern.matcher(content).find(),
                 "DataContainerGlobal should not import Swing");
-        }
-    }
-
-    @Test
-    @DisplayName("All matrix stampers are GUI-free")
-    void allMatrixStampersAreGuiFree() throws IOException {
-        Path matrixPath = getPackagePath("circuit/matrix");
-
-        if (Files.exists(matrixPath)) {
-            try (Stream<Path> files = Files.walk(matrixPath, 1)) {
-                List<Path> stamperFiles = files
-                    .filter(p -> p.toString().endsWith("Stamper.java"))
-                    .filter(Files::isRegularFile)
-                    .toList();
-
-                for (Path file : stamperFiles) {
-                    String content = Files.readString(file);
-                    assertFalse(GUI_IMPORT_PATTERN.matcher(content).find(),
-                        file.getFileName() + " should be GUI-free");
-                }
-
-                assertTrue(stamperFiles.size() >= 5,
-                    "Expected at least 5 stamper files, found " + stamperFiles.size());
-            }
         }
     }
 
@@ -549,32 +438,6 @@ class CorePackageValidationTest {
     }
 
     @Test
-    @DisplayName("Netlist package is fully GUI-free")
-    void netlistPackageIsFullyGuiFree() throws IOException {
-        Path netlistPath = getPackagePath("circuit/netlist");
-
-        if (Files.exists(netlistPath)) {
-            try (Stream<Path> files = Files.walk(netlistPath, 1)) {
-                List<Path> javaFiles = files
-                    .filter(p -> p.toString().endsWith(".java"))
-                    .filter(Files::isRegularFile)
-                    .toList();
-
-                List<String> violations = new ArrayList<>();
-                for (Path file : javaFiles) {
-                    String content = Files.readString(file);
-                    if (GUI_IMPORT_PATTERN.matcher(content).find()) {
-                        violations.add(file.getFileName().toString());
-                    }
-                }
-
-                assertTrue(violations.isEmpty(),
-                    "Netlist package should be fully GUI-free. Violations: " + violations);
-            }
-        }
-    }
-
-    @Test
     @DisplayName("Math utilities are GUI-free")
     void mathUtilitiesAreGuiFree() throws IOException {
         // Verify specific math utility classes
@@ -593,38 +456,6 @@ class CorePackageValidationTest {
                 assertFalse(GUI_IMPORT_PATTERN.matcher(content).find(),
                     mathClass + " should be GUI-free");
             }
-        }
-    }
-
-    @Test
-    @DisplayName("Core module package count is stable")
-    void coreModulePackageCountStable() throws IOException {
-        // Track class counts to detect unexpected changes
-        int matrixCount = countJavaFiles("circuit/matrix");
-        int netlistCount = countJavaFiles("circuit/netlist");
-        int simulationCount = countJavaFiles("circuit/simulation");
-        int mathCount = countJavaFiles("math");
-
-        int totalCore = matrixCount + netlistCount + simulationCount + mathCount;
-
-        // Document baseline - should be 25+ classes in core
-        assertTrue(totalCore >= 25,
-            String.format("Core module should have 25+ classes, found %d " +
-                "(matrix=%d, netlist=%d, simulation=%d, math=%d)",
-                totalCore, matrixCount, netlistCount, simulationCount, mathCount));
-    }
-
-    private int countJavaFiles(String packagePath) throws IOException {
-        Path pkgPath = getPackagePath(packagePath);
-        if (!Files.exists(pkgPath)) {
-            return 0;
-        }
-
-        try (Stream<Path> files = Files.walk(pkgPath, 1)) {
-            return (int) files
-                .filter(p -> p.toString().endsWith(".java"))
-                .filter(Files::isRegularFile)
-                .count();
         }
     }
 }

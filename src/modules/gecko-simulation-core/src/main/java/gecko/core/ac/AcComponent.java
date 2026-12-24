@@ -1,10 +1,16 @@
 package gecko.core.ac;
 
+import gecko.core.allg.TechFormat;
+import gecko.core.io.AcMetadataCodec;
+import gecko.core.io.SpicePorts;
 import gecko.core.io.importer.SpiceValue;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.IntStream;
 
 /** Source identity and active constitutive law owned by one component. */
 public record AcComponent(String instance, List<Integer> spiceOrders, List<String> aliases, boolean mirrored, Law law) {
@@ -21,11 +27,113 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
     }
 
     private static List<Integer> terminalOrders(Law law) {
-        if (law instanceof Bipolar || law instanceof Mosfet) return List.of(1, 2, 3);
-        return law instanceof Controlled || law instanceof Transconductance ? List.of(1, 2, 3, 4) : List.of(1, 2);
+        return IntStream.rangeClosed(1, law.terminalCount()).boxed().toList();
     }
 
-    public sealed interface Law permits Passive, Inductance, Voltage, Current, Controlled, Transconductance, IdealDiode, ExponentialDiode, Bipolar, Mosfet, Behavioural, Charge { }
+    /** One way to execute a circuit. A law admits a mode or the mode refuses its component. */
+    public enum RunMode { AC, CORE_TRANSIENT, LEGACY }
+
+    /** One device law. It states every fact that its callers need, so a new law does not compile without them (ADR-0034). */
+    public sealed interface Law permits Passive, Inductance, Voltage, Current, Controlled, Transconductance, IdealDiode, ExponentialDiode, Bipolar, Mosfet, Behavioural, Charge {
+        /** The name of the law in a message to the user. */
+        String displayName();
+
+        int terminalCount();
+
+        /** The saved tag and then the saved fields. Circuit files keep both, so a saved tag never changes its meaning. */
+        List<String> savedFields();
+
+        /** Refuses a law whose expressions are not valid with these parameters. */
+        void validate(Map<String, String> parameters);
+
+        /** The indices of the native block parameters that this law sets. */
+        List<Integer> nativeSlots();
+
+        /** One value for each native slot. */
+        default double[] nativeValues(Map<String, String> parameters, String instance) { return new double[0]; }
+
+        /** The run modes that can execute this law. */
+        Set<RunMode> runModes();
+
+        /** The lines that a schematic shows beside a component of this type. An invalid expression is refused. */
+        List<String> labels(Map<String, String> parameters, SpicePorts type);
+
+        /** The message for a component whose law does not admit the run mode. */
+        default String refusal(RunMode mode, String component) {
+            String remedy = mode == RunMode.AC ? "Use transient analysis"
+                    : mode == RunMode.LEGACY && runModes().contains(RunMode.CORE_TRANSIENT) ? "Use the Core backend"
+                    : "Use AC analysis";
+            return remedy + " for " + displayName() + " " + component + ".";
+        }
+    }
+
+    /** The native parameters of an open semiconductor. The device iteration owns the whole law of such an element. */
+    public static double[] openDeviceParameters() {
+        return new double[]{1e12, 0, 1e-6, 1e12, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    }
+
+    private static String engineering(double value) { return new TechFormat().formatENG(value, 4); }
+
+    private static String engineering(String expression, Map<String, String> parameters) {
+        return engineering(SpiceValue.evaluate(expression, parameters));
+    }
+
+    private static void validateSource(String dc, String magnitude, String phaseDegrees, Map<String, String> parameters) {
+        SpiceValue.evaluate(dc, parameters);
+        SpiceValue.evaluate(phaseDegrees, parameters);
+        if (SpiceValue.evaluate(magnitude, parameters) < 0) throw new IllegalArgumentException("Require a nonnegative AC magnitude.");
+    }
+
+    /**
+     * Reads the fields after one saved tag. {@code aliasPerTerminal} means that exactly one alias for each terminal
+     * must follow the fields.
+     */
+    public record SavedForm(int fieldCount, boolean aliasPerTerminal, Function<List<String>, Law> reader) {
+        private SavedForm(int fieldCount, Function<List<String>, Law> reader) {
+            this(fieldCount, false, reader);
+        }
+    }
+
+    /** Every saved tag. {@code EXPONENTIAL_DIODE_V1} is only read. */
+    private static final Map<String, SavedForm> SAVED_FORMS = Map.ofEntries(
+            Map.entry("PASSIVE", new SavedForm(1, f -> new Passive(f.get(0)))),
+            Map.entry("INDUCTANCE", new SavedForm(2, f -> new Inductance(f.get(0), f.get(1)))),
+            Map.entry("INDUCTANCE_ORIGIN_V1", new SavedForm(6, true, Inductance::readWithOrigin)),
+            Map.entry("VOLTAGE", new SavedForm(4, f -> new Voltage(f.get(0), f.get(1), f.get(2), f.get(3)))),
+            Map.entry("CURRENT", new SavedForm(3, f -> new Current(f.get(0), f.get(1), f.get(2)))),
+            Map.entry("GAIN", new SavedForm(1, f -> new Controlled(f.get(0), false))),
+            Map.entry("LAPLACE", new SavedForm(1, f -> new Controlled(f.get(0), true))),
+            Map.entry("VCCS_V1", new SavedForm(1, f -> new Transconductance(f.get(0)))),
+            Map.entry("IDEAL_DIODE_V1", new SavedForm(5, f -> new IdealDiode(f.get(0), f.get(1), f.get(2), f.get(3),
+                    AcInputOrigin.valueOf(f.get(4))))),
+            Map.entry("EXPONENTIAL_DIODE_V1", new SavedForm(5, f -> new ExponentialDiode(f.get(0), f.get(1), f.get(2),
+                    f.get(3), f.get(4)))),
+            Map.entry("EXPONENTIAL_DIODE_V2", new SavedForm(8, f -> new ExponentialDiode(f.get(0), f.get(1), f.get(2),
+                    f.get(3), f.get(4), f.get(5), f.get(6), f.get(7)))),
+            Map.entry("EXPONENTIAL_DIODE_V3", new SavedForm(10, f -> new ExponentialDiode(f.get(0), f.get(1), f.get(2),
+                    f.get(3), f.get(4), f.get(5), f.get(6), f.get(7), f.get(8), f.get(9)))),
+            Map.entry("EXPONENTIAL_DIODE_TRANSIENT_V1", new SavedForm(5, f -> new ExponentialDiode(f.get(0), f.get(1),
+                    f.get(2), f.get(3), f.get(4), true))),
+            Map.entry("BIPOLAR_V1", new SavedForm(4, f -> new Bipolar(f.get(0), isFirst(f.get(1), "PNP", "NPN"), f.get(2),
+                    AcMetadataCodec.decodeParameters(f.get(3))))),
+            Map.entry("MOSFET_TRANSIENT_V1", new SavedForm(5, f -> new Mosfet(f.get(0), isFirst(f.get(1), "PMOS", "NMOS"),
+                    f.get(2), f.get(3), AcMetadataCodec.decodeParameters(f.get(4))))),
+            Map.entry("BEHAVIOURAL_V1", new SavedForm(2, f -> new Behavioural(f.get(1), isFirst(f.get(0), "I", "V")))),
+            Map.entry("CHARGE_V1", new SavedForm(1, f -> new Charge(f.get(0)))));
+
+    /** Finds the reader of a saved tag. */
+    public static SavedForm savedForm(String tag) {
+        var form = SAVED_FORMS.get(tag);
+        if (form == null) throw new IllegalArgumentException("Unsupported IPES component law: " + tag);
+        return form;
+    }
+
+    private static boolean isFirst(String field, String first, String second) {
+        if (!field.equals(first) && !field.equals(second)) {
+            throw new IllegalArgumentException("Invalid or unsupported versioned AC field.");
+        }
+        return field.equals(first);
+    }
 
     /** An opt-in LTspice charge-defined capacitor, {@code Q = expression} of probes, for AC only (ADR-0033). */
     public record Charge(String expression) implements Law {
@@ -36,6 +144,14 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         public SpiceValue.Behaviour compile(Map<String, String> parameters) {
             return SpiceValue.behaviour(expression, parameters);
         }
+
+        @Override public String displayName() { return "charge-defined capacitor"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
+        @Override public int terminalCount() { return 2; }
+        @Override public List<String> savedFields() { return List.of("CHARGE_V1", expression); }
+        @Override public void validate(Map<String, String> parameters) { compile(parameters); }
+        @Override public List<Integer> nativeSlots() { return List.of(); }
+        @Override public List<String> labels(Map<String, String> scope, SpicePorts type) { return List.of("Q = " + expression); }
     }
 
     /** An opt-in LTspice behavioural source: {@code V = expression} or, when {@code current}, {@code I = expression} (ADR-0033). */
@@ -47,9 +163,41 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         public SpiceValue.Behaviour compile(Map<String, String> parameters) {
             return SpiceValue.behaviour(expression, parameters);
         }
+
+        @Override public String displayName() { return "behavioural source"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC, RunMode.CORE_TRANSIENT); }
+        @Override public int terminalCount() { return 2; }
+        @Override public List<String> savedFields() { return List.of("BEHAVIOURAL_V1", current ? "I" : "V", expression); }
+        @Override public void validate(Map<String, String> parameters) { compile(parameters); }
+        @Override public List<Integer> nativeSlots() { return List.of(); }
+        @Override public List<String> labels(Map<String, String> scope, SpicePorts type) { return List.of((current ? "I = " : "V = ") + expression); }
     }
 
-    public record Passive(String expression) implements Law { }
+    public record Passive(String expression) implements Law {
+        @Override public String displayName() { return "passive element"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.values()); }
+        @Override public int terminalCount() { return 2; }
+        @Override public List<String> savedFields() { return List.of("PASSIVE", expression); }
+
+        @Override
+        public void validate(Map<String, String> parameters) {
+            if (SpiceValue.evaluate(expression, parameters) <= 0) throw new IllegalArgumentException("Require a positive component value.");
+        }
+
+        @Override public List<Integer> nativeSlots() { return List.of(0); }
+
+        @Override
+        public double[] nativeValues(Map<String, String> parameters, String instance) {
+            return new double[]{SpiceValue.requirePositivePassive(SpiceValue.evaluate(expression, parameters), instance)};
+        }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            String value = engineering(expression, parameters);
+            return List.of(type == SpicePorts.RES ? "R = " + value + " Ω" : "C = " + value + " F");
+        }
+    }
+
     public record Inductance(String expression, Resistance resistance, AcInputOrigin origin) implements Law {
         public Inductance {
             Objects.requireNonNull(resistance);
@@ -75,6 +223,43 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
                     : ohms == 0 ? ResistanceMode.EXPLICIT_ZERO : ResistanceMode.EXPLICIT_POSITIVE;
             return new EvaluatedInductance(inductance, ohms, mode);
         }
+
+        @Override public String displayName() { return "AC inductor"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
+        @Override public int terminalCount() { return 2; }
+
+        @Override
+        public List<String> savedFields() {
+            String explicit = resistance instanceof ExplicitResistance series ? series.expression() : null;
+            if (origin == AcInputOrigin.LEGACY) return List.of("INDUCTANCE", expression, explicit);
+            return List.of("INDUCTANCE_ORIGIN_V1", expression, origin.name(), origin.profileId(), origin.configurationSha256(),
+                    explicit == null ? "DEFAULT" : "EXPLICIT", explicit == null ? "" : explicit);
+        }
+
+        private static Law readWithOrigin(List<String> fields) {
+            var origin = AcInputOrigin.decode(fields.get(1), fields.get(2), fields.get(3));
+            boolean explicit = isFirst(fields.get(4), "EXPLICIT", "DEFAULT");
+            if (origin == AcInputOrigin.LEGACY || !explicit && !fields.get(5).isEmpty()) {
+                throw new IllegalArgumentException("Invalid or unsupported versioned AC field.");
+            }
+            return new Inductance(fields.get(0), explicit ? new ExplicitResistance(fields.get(5)) : new ImportedDefault(), origin);
+        }
+
+        @Override public void validate(Map<String, String> parameters) { evaluate(parameters); }
+        @Override public List<Integer> nativeSlots() { return List.of(0); }
+
+        @Override
+        public double[] nativeValues(Map<String, String> parameters, String instance) {
+            return new double[]{origin.tested() ? evaluate(parameters).henries()
+                    : SpiceValue.requirePositivePassive(SpiceValue.evaluate(expression, parameters), instance)};
+        }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            var value = evaluate(parameters);
+            return List.of("L = " + engineering(value.henries()) + " H",
+                    "Rser = " + engineering(value.ohms()) + " Ω (" + value.mode().label() + ")");
+        }
     }
 
     public sealed interface Resistance permits ImportedDefault, ExplicitResistance { }
@@ -95,8 +280,45 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
     }
     public record EvaluatedInductance(double henries, double ohms, ResistanceMode mode) { }
 
-    public record Voltage(String dc, String waveform, String magnitude, String phaseDegrees) implements Law { }
-    public record Current(String dc, String magnitude, String phaseDegrees) implements Law { }
+    public record Voltage(String dc, String waveform, String magnitude, String phaseDegrees) implements Law {
+        @Override public String displayName() { return "voltage source"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.values()); }
+        @Override public int terminalCount() { return 2; }
+        @Override public List<String> savedFields() { return List.of("VOLTAGE", dc, waveform, magnitude, phaseDegrees); }
+        @Override public void validate(Map<String, String> parameters) { validateSource(dc, magnitude, phaseDegrees, parameters); }
+        @Override public List<Integer> nativeSlots() { return List.of(1); }
+
+        @Override
+        public double[] nativeValues(Map<String, String> parameters, String instance) {
+            return new double[]{SpiceValue.evaluate(dc, parameters)};
+        }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            if (SpiceValue.evaluate(magnitude, parameters) == 0) return List.of("DC " + engineering(dc, parameters) + " V");
+            return List.of("AC " + engineering(magnitude, parameters) + " V ∠ " + engineering(phaseDegrees, parameters) + "°");
+        }
+    }
+
+    public record Current(String dc, String magnitude, String phaseDegrees) implements Law {
+        @Override public String displayName() { return "current source"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.values()); }
+        @Override public int terminalCount() { return 2; }
+        @Override public List<String> savedFields() { return List.of("CURRENT", dc, magnitude, phaseDegrees); }
+        @Override public void validate(Map<String, String> parameters) { validateSource(dc, magnitude, phaseDegrees, parameters); }
+        @Override public List<Integer> nativeSlots() { return List.of(1); }
+
+        @Override
+        public double[] nativeValues(Map<String, String> parameters, String instance) {
+            return new double[]{SpiceValue.evaluate(dc, parameters)};
+        }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            return List.of("AC " + engineering(magnitude, parameters) + " A ∠ " + engineering(phaseDegrees, parameters) + "°");
+        }
+    }
+
     public record IdealDiode(String modelName, String forwardVoltage, String onResistance, String offResistance,
                              AcInputOrigin origin) implements Law {
         public IdealDiode {
@@ -121,9 +343,32 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
             }
             return new EvaluatedDiode(vfwd, ron, roff);
         }
+
+        @Override public String displayName() { return "ideal diode"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
+        @Override public int terminalCount() { return 2; }
+
+        @Override
+        public List<String> savedFields() {
+            return List.of("IDEAL_DIODE_V1", modelName, forwardVoltage, onResistance, offResistance, origin.name());
+        }
+
+        @Override public void validate(Map<String, String> parameters) { evaluate(parameters); }
+        @Override public List<Integer> nativeSlots() { return List.of(1, 2, 3); }
+
+        @Override
+        public double[] nativeValues(Map<String, String> parameters, String instance) {
+            var diode = evaluate(parameters);
+            return new double[]{diode.forwardVoltage(), diode.onResistance(), diode.offResistance()};
+        }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            return List.of(modelName + " Vfwd = " + engineering(evaluate(parameters).forwardVoltage()) + " V");
+        }
     }
 
-    /** Imported nominal-temperature AC bipolar transistor with collector, base, and emitter terminals. */
+    /** Imported Level 1 MOSFET with drain, gate, and source terminals. */
     public record Mosfet(String modelName, boolean pChannel, String width, String length,
                          Map<String, String> parameters) implements Law {
         public Mosfet {
@@ -134,6 +379,20 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         public MosfetModel evaluate(Map<String, String> scope) {
             return MosfetModel.from(this, scope);
         }
+
+        @Override public String displayName() { return "Level 1 MOSFET"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.CORE_TRANSIENT); }
+        @Override public int terminalCount() { return 3; }
+
+        @Override
+        public List<String> savedFields() {
+            return List.of("MOSFET_TRANSIENT_V1", modelName, pChannel ? "PMOS" : "NMOS", width, length,
+                    AcMetadataCodec.encodeParameters(parameters));
+        }
+
+        @Override public void validate(Map<String, String> scope) { evaluate(scope); }
+        @Override public List<Integer> nativeSlots() { return List.of(); }
+        @Override public List<String> labels(Map<String, String> scope, SpicePorts type) { return List.of(modelName + (pChannel ? " (PMOS)" : " (NMOS)")); }
     }
 
     private static void requireLocalModelName(String modelName) {
@@ -142,13 +401,30 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         }
     }
 
+    /** Imported nominal-temperature AC bipolar transistor with collector, base, and emitter terminals. */
     public record Bipolar(String modelName, boolean pnp, String area, Map<String, String> parameters) implements Law {
         public Bipolar {
             requireLocalModelName(modelName);
             parameters = Map.copyOf(parameters);
         }
 
-        public void validate(Map<String, String> scope) { BipolarJunction.from(this, scope); }
+        @Override public String displayName() { return "bipolar transistor"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
+        @Override public int terminalCount() { return 3; }
+
+        @Override
+        public List<String> savedFields() {
+            return List.of("BIPOLAR_V1", modelName, pnp ? "PNP" : "NPN", area, AcMetadataCodec.encodeParameters(parameters));
+        }
+
+        @Override public void validate(Map<String, String> scope) { BipolarJunction.from(this, scope); }
+        @Override public List<Integer> nativeSlots() { return List.of(6); }
+
+        @Override
+        public double[] nativeValues(Map<String, String> parameters, String instance) {
+            return new double[]{pnp ? 0 : 1};
+        }
+        @Override public List<String> labels(Map<String, String> scope, SpicePorts type) { return List.of(modelName + " (AC bipolar)"); }
     }
 
     /** An explicitly selected, nominal-temperature AC diode law. */
@@ -194,10 +470,6 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
             modelName = modelName.toLowerCase(Locale.ROOT);
         }
 
-        public void validate(Map<String, String> parameters) {
-            evaluate(parameters);
-        }
-
         public ShockleyDiode evaluate(Map<String, String> parameters) {
             return new ShockleyDiode(SpiceValue.evaluate(saturationCurrent, parameters),
                     SpiceValue.evaluate(emissionCoefficient, parameters), SpiceValue.evaluate(seriesResistance, parameters),
@@ -206,16 +478,80 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
                     breakdownVoltage.isEmpty() ? Double.POSITIVE_INFINITY : SpiceValue.evaluate(breakdownVoltage, parameters),
                     breakdownCurrent.isEmpty() ? 1e-10 : SpiceValue.evaluate(breakdownCurrent, parameters));
         }
+
+        @Override public String displayName() { return "exponential diode"; }
+        @Override public Set<RunMode> runModes() { return Set.of(transientLaw ? RunMode.CORE_TRANSIENT : RunMode.AC); }
+        @Override public int terminalCount() { return 2; }
+
+        @Override
+        public List<String> savedFields() {
+            if (transientLaw) {
+                return List.of("EXPONENTIAL_DIODE_TRANSIENT_V1", modelName, saturationCurrent, emissionCoefficient,
+                        seriesResistance, transitTime);
+            }
+            if (breakdownVoltage.isEmpty() && breakdownCurrent.isEmpty()) {
+                return List.of("EXPONENTIAL_DIODE_V2", modelName, saturationCurrent, emissionCoefficient, seriesResistance,
+                        transitTime, junctionCapacitance, junctionPotential, gradingCoefficient);
+            }
+            return List.of("EXPONENTIAL_DIODE_V3", modelName, saturationCurrent, emissionCoefficient, seriesResistance,
+                    transitTime, junctionCapacitance, junctionPotential, gradingCoefficient, breakdownVoltage,
+                    breakdownCurrent);
+        }
+
+        @Override public void validate(Map<String, String> parameters) { evaluate(parameters); }
+        @Override public List<Integer> nativeSlots() { return List.of(); }
+        @Override public List<String> labels(Map<String, String> scope, SpicePorts type) { return List.of(modelName + (transientLaw ? " (exponential transient)" : " (exponential AC)")); }
     }
 
     public record EvaluatedDiode(double forwardVoltage, double onResistance, double offResistance) {
         double conductance(boolean on) { return 1 / (on ? onResistance : offResistance); }
     }
 
-    public record Controlled(String expression, boolean laplace) implements Law { }
+    public record Controlled(String expression, boolean laplace) implements Law {
+        @Override public String displayName() { return "voltage-controlled voltage source"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
+        @Override public int terminalCount() { return 4; }
+        @Override public List<String> savedFields() { return List.of(laplace ? "LAPLACE" : "GAIN", expression); }
+
+        @Override
+        public void validate(Map<String, String> parameters) {
+            if (laplace) SpiceValue.transfer(expression, parameters);
+            else SpiceValue.evaluate(expression, parameters);
+        }
+
+        @Override public List<Integer> nativeSlots() { return laplace ? List.of() : List.of(0); }
+
+        @Override
+        public double[] nativeValues(Map<String, String> parameters, String instance) {
+            return laplace ? new double[0] : new double[]{SpiceValue.evaluate(expression, parameters)};
+        }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            return laplace ? List.of() : List.of("Gain = " + engineering(expression, parameters));
+        }
+    }
+
     public record Transconductance(String expression) implements Law {
         public Transconductance {
             if (expression.isBlank()) throw new IllegalArgumentException("Enter a transconductance expression.");
+        }
+
+        @Override public String displayName() { return "voltage-controlled current source"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
+        @Override public int terminalCount() { return 4; }
+        @Override public List<String> savedFields() { return List.of("VCCS_V1", expression); }
+        @Override public void validate(Map<String, String> parameters) { SpiceValue.evaluate(expression, parameters); }
+        @Override public List<Integer> nativeSlots() { return List.of(0); }
+
+        @Override
+        public double[] nativeValues(Map<String, String> parameters, String instance) {
+            return new double[]{SpiceValue.evaluate(expression, parameters)};
+        }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            return List.of("gm = " + engineering(expression, parameters) + " S");
         }
     }
 }

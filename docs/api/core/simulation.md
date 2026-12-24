@@ -77,6 +77,8 @@ Immutable configuration for a headless simulation run. Built using the builder p
 | `enableDataLogging(flag)` | `boolean` | Enable/disable data recording |
 | `dataLoggingInterval(n)` | `int` | Record every N-th step |
 
+The builder also sets each solver option, for example `zeroCrossing(flag)` or `adaptiveStep(settings)`. `SolverFeatures` lists the options and their defaults. `SolverOptionRules` holds the rules. Circuit preparation applies them before the run starts. The engine applies them to a run without a Circuit file ([ADR-0036](../../adr/0036-solver-option-rules-one-owner.md)).
+
 ### Getter Methods
 
 | Method | Returns | Description |

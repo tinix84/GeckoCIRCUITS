@@ -11,7 +11,6 @@ from pathlib import Path
 
 # Backend packages (pure logic, minimal/no GUI)
 BACKEND_PACKAGES = [
-    "gecko.geckocircuits.circuit.matrix",
     "gecko.geckocircuits.control.calculators",
     "gecko.geckocircuits.math",
     "gecko.geckocircuits.datacontainer",

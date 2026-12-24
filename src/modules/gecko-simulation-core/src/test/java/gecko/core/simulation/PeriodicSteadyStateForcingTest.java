@@ -4,6 +4,7 @@ import static gecko.core.simulation.ControlReviewRegressionTest.component;
 import static org.junit.jupiter.api.Assertions.*;
 
 import gecko.core.allg.PeriodicSteadyStateSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverSettingsCore;
 import gecko.core.allg.SolverType;
 import gecko.core.control.calculators.AbstractControlCalculatable;
@@ -15,9 +16,9 @@ import gecko.core.io.CircuitModel;
 import gecko.core.io.CircuitResource;
 import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.ExecutionOptions;
+import gecko.core.preparation.Diagnostic;
 import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
-import gecko.core.preparation.SolverFeatures;
 import gecko.core.preparation.SolverOverrides;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -43,7 +44,7 @@ class PeriodicSteadyStateForcingTest {
 
     private static PreparationResult prepare(CircuitModel model, double period) {
         var preparation = new CircuitPreparation();
-        var features = new SolverFeatures(0, false, false, new PeriodicSteadyStateSettings(period, 1e-4, 20));
+        var features = SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(period, 1e-4, 20));
         return preparation.prepare(preparation.capture(model),
                 new PreparationRequest(new SolverOverrides(SolverType.SOLVER_BE, null, null, features), Map.of()));
     }
@@ -54,14 +55,18 @@ class PeriodicSteadyStateForcingTest {
                 "INVALID_SETTING".equals(item.code()) && path.equals(item.parameterPath())), rejected.report().toString());
     }
 
+    /** Prepares a circuit with settings that preparation must refuse, and returns the first refused setting. */
+    static Diagnostic refusal(CircuitModel model, SolverSettingsCore settings) {
+        var preparation = new CircuitPreparation();
+        var result = preparation.prepare(preparation.capture(model), new PreparationRequest(new SolverOverrides(
+                settings.getSolverType(), settings.getStepWidth(), settings.getSimulationDuration(), settings.getFeatures()), Map.of()));
+        var rejected = assertInstanceOf(PreparationResult.Rejected.class, result);
+        return rejected.report().diagnostics().stream().filter(item -> "INVALID_SETTING".equals(item.code())).findFirst().orElseThrow();
+    }
+
     @Test
-    void theConfirmedFlatPrefixPeriodIsRejectedByPreparationAndByTheSession() {
+    void theConfirmedFlatPrefixPeriodIsRejectedByPreparation() {
         assertRejectedWithPath(prepare(importModel(FLAT_PREFIX, .1, 1.5), .2), "periodicSteadyState.period");
-        var settings = new SolverSettingsCore(SolverType.SOLVER_BE, .1, 1.5)
-                .withPeriodicSteadyState(new PeriodicSteadyStateSettings(.2, 1e-4, 10));
-        var failure = assertThrows(IllegalArgumentException.class, () -> SimulationSession.fromModel(
-                importModel(FLAT_PREFIX, .1, 1.5), settings, ExecutionOptions.defaults()));
-        assertTrue(failure.getMessage().contains("periodicSteadyState.period"), failure.getMessage());
     }
 
     @Test
@@ -134,7 +139,7 @@ class PeriodicSteadyStateForcingTest {
         model.addControlComponent(component(58, "clock", new double[0], new String[0], "t"));
         model.addControlComponent(component(5, "scope", new double[0], new String[]{"t"}));
         try (var session = SimulationSession.fromModel(model, new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 1e-4)
-                .withPeriodicSteadyState(new PeriodicSteadyStateSettings(10e-6)), ExecutionOptions.defaults())) {
+                .withFeatures(SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(10e-6))), ExecutionOptions.defaults())) {
             session.run();
             assertTrue(session.steadyStateReport().converged());
         }
@@ -143,10 +148,9 @@ class PeriodicSteadyStateForcingTest {
         compared.addControlComponent(component(3, "limit", new double[]{1e9}, new String[0], "big"));
         compared.addControlComponent(component(46, "compare", new double[0], new String[]{"t", "big"}, "flag"));
         compared.addControlComponent(component(5, "scope", new double[0], new String[]{"flag"}));
-        var failure = assertThrows(IllegalArgumentException.class, () -> SimulationSession.fromModel(compared,
-                new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 1e-4).withPeriodicSteadyState(
-                        new PeriodicSteadyStateSettings(10e-6)), ExecutionOptions.defaults()));
-        assertTrue(failure.getMessage().contains("feeds another CONTROL block"), failure.getMessage());
+        var refused = refusal(compared, new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 1e-4)
+                .withFeatures(SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(10e-6))));
+        assertTrue(refused.message().contains("feeds another CONTROL block"), refused.toString());
         var time = new TimeCalculator();
         var gate = new GateCalculator();
         gate.setInputSignal(0, time, 0);
@@ -171,10 +175,9 @@ class PeriodicSteadyStateForcingTest {
     void aModulatedSineIsRejectedAndAModulatedTriangleConverges() {
         // 125 kHz at 1 us gives a clamped triangle step of exactly 0.5, so the carrier period is exactly 8 steps.
         var settings = new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 2e-5)
-                .withPeriodicSteadyState(new PeriodicSteadyStateSettings(8e-6));
-        var failure = assertThrows(IllegalArgumentException.class,
-                () -> SimulationSession.fromModel(modulated(400, 125e3), settings, ExecutionOptions.defaults()));
-        assertTrue(failure.getMessage().contains("input frequency"), failure.getMessage());
+                .withFeatures(SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(8e-6)));
+        var refused = refusal(modulated(400, 125e3), settings);
+        assertTrue(refused.message().contains("input frequency"), refused.toString());
         try (var session = SimulationSession.fromModel(modulated(401, 125e3), settings, ExecutionOptions.defaults())) {
             session.run();
             assertTrue(session.steadyStateReport().converged(), session.steadyStateReport().toString());
@@ -204,7 +207,7 @@ class PeriodicSteadyStateForcingTest {
         assertTrue(sineIssues(10e-6, 0).isEmpty(), "a zero-frequency sine is constant");
     }
 
-    private static List<SimulationTiming.SettingIssue> sineIssues(double period, double frequency) {
+    private static List<SolverOptionRules.SettingIssue> sineIssues(double period, double frequency) {
         return PeriodicSteadyStateValidation.circuitIssues(period, null,
                 List.of(new SignalCalculatorSinus(0, 1, frequency, 0, 0, .5)));
     }
