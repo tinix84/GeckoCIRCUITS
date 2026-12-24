@@ -17,7 +17,6 @@ import gecko.core.allg.SolverSettingsCore;
 import gecko.core.allg.SolverType;
 import gecko.core.allg.SparseSolverSettings;
 import gecko.core.io.CircuitModel;
-import gecko.core.preparation.SolverFeatures;
 import gecko.core.preparation.SolverOverrides;
 
 import java.util.Collections;
@@ -64,11 +63,9 @@ public final class SimulationConfig {
         return new SolverOverrides(solverTypeExplicit ? solverSettings.getSolverType() : null,
                 stepWidthExplicit ? solverSettings.getStepWidth() : null,
                 durationExplicit ? solverSettings.getSimulationDuration() : null,
-                new SolverFeatures(solverSettings.getControlSamplePeriod(), solverSettings.isZeroCrossing(),
-                        solverSettings.isDcOperatingPoint(), solverSettings.getPeriodicSteadyState(),
-                        solverSettings.getAdaptiveStep(), solverSettings.getSparseSolver(),
-                        solverSettings.getControlSubsystemPeriods()));
+                solverSettings.getFeatures());
     }
+
     /** Uses file defaults only for settings the caller did not supply. */
     SolverSettingsCore resolveSolverSettings(CircuitModel model) {
         SolverSettingsCore resolved = solverSettings.copy();
@@ -198,7 +195,11 @@ public final class SimulationConfig {
          * @return this builder
          */
         public Builder controlSamplePeriod(double period) {
-            this.solverSettings.withControlSamplePeriod(period);
+            return options(options -> options.withControlSamplePeriod(period));
+        }
+
+        private Builder options(java.util.function.UnaryOperator<gecko.core.allg.SolverFeatures> change) {
+            solverSettings.withFeatures(change.apply(solverSettings.getFeatures()));
             return this;
         }
 
@@ -212,10 +213,9 @@ public final class SimulationConfig {
          * @return this builder
          */
         public Builder controlSubsystemPeriod(String sheetPath, double period) {
-            var periods = new java.util.TreeMap<>(this.solverSettings.getControlSubsystemPeriods());
+            var periods = new java.util.TreeMap<>(this.solverSettings.getFeatures().controlSubsystemPeriods());
             periods.put(java.util.Objects.requireNonNull(sheetPath, "A sheet path is required."), period);
-            this.solverSettings.withControlSubsystemPeriods(periods);
-            return this;
+            return options(options -> options.withControlSubsystemPeriods(periods));
         }
 
         /**
@@ -226,8 +226,7 @@ public final class SimulationConfig {
          * @return this builder
          */
         public Builder zeroCrossing(boolean enabled) {
-            this.solverSettings.withZeroCrossing(enabled);
-            return this;
+            return options(options -> options.withZeroCrossing(enabled));
         }
 
         /**
@@ -238,8 +237,7 @@ public final class SimulationConfig {
          * @return this builder
          */
         public Builder dcOperatingPoint(boolean enabled) {
-            this.solverSettings.withDcOperatingPoint(enabled);
-            return this;
+            return options(options -> options.withDcOperatingPoint(enabled));
         }
 
         /**
@@ -252,8 +250,7 @@ public final class SimulationConfig {
          * @return this builder
          */
         public Builder periodicSteadyState(gecko.core.allg.PeriodicSteadyStateSettings settings) {
-            this.solverSettings.withPeriodicSteadyState(settings);
-            return this;
+            return options(options -> options.withPeriodicSteadyState(settings));
         }
 
         /**
@@ -264,8 +261,7 @@ public final class SimulationConfig {
          * @return this builder
          */
         public Builder adaptiveStep(gecko.core.allg.AdaptiveStepSettings settings) {
-            this.solverSettings.withAdaptiveStep(settings);
-            return this;
+            return options(options -> options.withAdaptiveStep(settings));
         }
 
         /**
@@ -277,8 +273,7 @@ public final class SimulationConfig {
          * @return this builder
          */
         public Builder sparseSolver(SparseSolverSettings settings) {
-            this.solverSettings.withSparseSolver(settings);
-            return this;
+            return options(options -> options.withSparseSolver(settings));
         }
 
         /**

@@ -2,16 +2,18 @@ package gecko.core.simulation;
 
 import gecko.core.ac.AcComponent;
 import gecko.core.allg.AdaptiveStepSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverType;
 import gecko.core.circuit.netlist.NetlistBuilder;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
+import gecko.core.io.importer.ImportChoices;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import gecko.core.io.importer.SpiceImporter;
 import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.ExecutionOptions;
 import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
-import gecko.core.preparation.SolverFeatures;
 import gecko.core.preparation.SolverOverrides;
 import java.io.ByteArrayInputStream;
 import java.util.Map;
@@ -51,7 +53,7 @@ class NativeMosfetTransientTest {
                 .replace("Vs s 0 3", "Vs s 0 PWL(0 0 100n 3 200n 2)")
                 .replace("Vg g s 2", "Vg g s PWL(0 .5 100n 2 200n 1.5)")
                 .replace("Vd d s 5", "Vd supply s 5\nRload supply d 500");
-        var features = adaptive ? new SolverFeatures(0, false, false, null, new AdaptiveStepSettings(1e-3))
+        var features = adaptive ? SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(1e-3))
                 : SolverFeatures.none();
         var ready = prepare(deck, adaptive ? SolverType.SOLVER_TRZ : SolverType.SOLVER_BE, features);
         try (var session = SimulationSession.open(ready.execution(), ExecutionOptions.defaults())) {
@@ -83,7 +85,7 @@ class NativeMosfetTransientTest {
                 .replace("Vs s 0 3\n", "")
                 .replace("Vg g s 2\n", "")
                 .replace("M1 d g s s", "M1 d 0 s s");
-        var imported = new SpiceImporter(false, false, true).convert(deck, "grounded-gate.cir");
+        var imported = new SpiceImporter(ImportChoices.of(OptInLaw.LEVEL_ONE_MOSFETS)).convert(deck, "grounded-gate.cir");
         assertTrue(imported.getImportIssues().isEmpty(), imported.getImportIssues().toString());
         var netlist = NetlistBuilder.buildFromCircuitModel(imported);
         assertEquals(0, netlist.getMosfetGateNode(netlist.getElementIndexByName("M1")));
@@ -93,7 +95,7 @@ class NativeMosfetTransientTest {
     void rejectsOptOutUnsupportedBulkAndVendorModels() {
         String circuit = DECK.formatted("5", "2", "NMOS", "1");
         assertFalse(new SpiceImporter().convert(circuit, "mos.cir").getImportIssues().isEmpty());
-        var importer = new SpiceImporter(false, false, true);
+        var importer = new SpiceImporter(ImportChoices.of(OptInLaw.LEVEL_ONE_MOSFETS));
         for (String rejected : java.util.List.of(circuit.replace("g s s local", "g s 0 local"),
                 circuit.replace("NMOS", "VDMOS"), circuit.replace("Level=1", "Level=3"))) {
             assertTrue(importer.convert(rejected, "mos.cir").getImportIssues().stream()
@@ -102,18 +104,22 @@ class NativeMosfetTransientTest {
     }
 
     @Test
-    void timestepRejectsUnsupportedSolverAndInitialConditionsWithAMosfet() throws Exception {
-        var model = prepare(DECK.formatted("5", "2", "NMOS", "1"), SolverType.SOLVER_BE)
-                .execution().newRunModel();
-        var netlist = NetlistBuilder.buildFromCircuitModel(model);
-        var devices = TransientSemiconductors.from(model, netlist);
-        assertNotNull(devices);
-        assertThrows(IllegalArgumentException.class,
-                () -> new ElectricalTimeStep(netlist, SolverType.SOLVER_GS, SolverFeatures.none(), false, devices));
-        assertThrows(IllegalArgumentException.class, () -> new ElectricalTimeStep(netlist, SolverType.SOLVER_BE,
-                new SolverFeatures(0, false, true), false, devices));
-        assertThrows(IllegalArgumentException.class,
-                () -> new ElectricalTimeStep(netlist, SolverType.SOLVER_BE, SolverFeatures.none(), true, devices));
+    void preparationRejectsUnsupportedSolverAndInitialConditionsWithAMosfet() throws Exception {
+        String deck = DECK.formatted("5", "2", "NMOS", "1");
+        assertSolverRejected(deck, SolverType.SOLVER_GS, SolverFeatures.none(), false);
+        assertSolverRejected(deck, SolverType.SOLVER_BE, SolverFeatures.none().withDcOperatingPoint(true), false);
+        assertSolverRejected(deck, SolverType.SOLVER_BE, SolverFeatures.none(), true);
+    }
+
+    private static void assertSolverRejected(String deck, SolverType type, SolverFeatures features, boolean uic) throws Exception {
+        var model = prepare(deck, SolverType.SOLVER_BE).execution().newRunModel();
+        model.setTransientUic(uic);
+        var preparation = new CircuitPreparation();
+        var result = preparation.prepare(preparation.capture(model),
+                new PreparationRequest(new SolverOverrides(type, null, null, features), Map.of()));
+        assertInstanceOf(PreparationResult.Rejected.class, result);
+        assertTrue(result.report().diagnostics().stream().anyMatch(item -> "solver".equals(item.parameterPath())
+                && item.message().contains("transient semiconductor models")), result.report().toString());
     }
 
     private static void assertDrainCurrent(String deck, SolverType type, double expected) throws Exception {
@@ -132,7 +138,7 @@ class NativeMosfetTransientTest {
     }
 
     private static PreparationResult.Ready prepare(String deck, SolverType type, SolverFeatures features) throws Exception {
-        var imported = new SpiceImporter(false, false, true).convert(deck, "mos.cir");
+        var imported = new SpiceImporter(ImportChoices.of(OptInLaw.LEVEL_ONE_MOSFETS)).convert(deck, "mos.cir");
         assertTrue(imported.getImportIssues().isEmpty(), imported.getImportIssues().toString());
         var model = new CircuitFileParser().parse(new ByteArrayInputStream(new CircuitFileWriter().write(imported)), "mos.ipes");
         var law = model.getCircuitComponents().getLast().getAcComponent().law();

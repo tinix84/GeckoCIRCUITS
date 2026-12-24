@@ -7,6 +7,7 @@ import static gecko.core.simulation.ControlSubsystemRateTest.row;
 import static gecko.core.simulation.ControlSubsystemRateTest.sheet;
 import static org.junit.jupiter.api.Assertions.*;
 
+import gecko.core.allg.SolverFeatures;
 import gecko.core.circuit.circuitcomponents.CircuitTypCore;
 import gecko.core.io.CircuitModel;
 import gecko.core.preparation.*;
@@ -70,7 +71,7 @@ class ControlSubsystemGateHoldTest {
     private static PreparedCircuit prepare(CircuitModel model, double global, Map<String, Double> periods) {
         var preparation = new CircuitPreparation();
         var result = preparation.prepare(preparation.capture(model), new PreparationRequest(
-                new SolverOverrides(null, STEP, 2e-4, new SolverFeatures(global, false, false, null, null, null, periods)),
+                new SolverOverrides(null, STEP, 2e-4, SolverFeatures.none().withControlSamplePeriod(global).withControlSubsystemPeriods(periods)),
                 Map.of()));
         return assertInstanceOf(PreparationResult.Ready.class, result, result.report().toString()).execution();
     }

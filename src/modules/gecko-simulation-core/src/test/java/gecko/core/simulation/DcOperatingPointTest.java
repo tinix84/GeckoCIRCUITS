@@ -1,5 +1,6 @@
 package gecko.core.simulation;
 
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverSettingsCore;
 import gecko.core.allg.SolverType;
 import gecko.core.circuit.circuitcomponents.CircuitTypCore;
@@ -17,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** The DC operating point through the public prepared-circuit session, per solver. */
 class DcOperatingPointTest {
-    private static final SolverFeatures DC = new SolverFeatures(0, false, true);
+    private static final SolverFeatures DC = SolverFeatures.none().withDcOperatingPoint(true);
 
     /** Public node voltages and element currents of every committed step. */
     record Trace(List<double[]> volts, List<double[]> currents) { }
@@ -249,25 +250,23 @@ class DcOperatingPointTest {
 
     @Test
     void settingsReachPreparedCircuitsConfigsAndCopiesIndependently() {
-        assertFalse(SimulationConfig.builder().build().getSolverSettings().isDcOperatingPoint(), "off by default");
+        assertFalse(SimulationConfig.builder().build().getSolverSettings().getFeatures().dcOperatingPoint(), "off by default");
         assertFalse(SimulationConfig.builder().build().explicitSolverOverrides().features().dcOperatingPoint());
         var config = SimulationConfig.builder().dcOperatingPoint(true).build();
-        assertTrue(config.getSolverSettings().isDcOperatingPoint());
+        assertTrue(config.getSolverSettings().getFeatures().dcOperatingPoint());
         assertTrue(config.explicitSolverOverrides().features().dcOperatingPoint());
         var copy = config.getSolverSettings();
-        copy.withDcOperatingPoint(false);
-        assertTrue(config.getSolverSettings().isDcOperatingPoint(), "a returned copy cannot change the config");
-        assertTrue(config.getSolverSettings().copy().isDcOperatingPoint());
+        copy.withFeatures(SolverFeatures.none().withDcOperatingPoint(false));
+        assertTrue(config.getSolverSettings().getFeatures().dcOperatingPoint(), "a returned copy cannot change the config");
+        assertTrue(config.getSolverSettings().copy().getFeatures().dcOperatingPoint());
         assertFalse(SolverFeatures.none().dcOperatingPoint());
-        assertEquals(new SolverFeatures(1e-5, true, false), new SolverFeatures(1e-5, true));
-        assertEquals(new SolverFeatures(1e-5, false, false), new SolverFeatures(1e-5));
 
         var prepared = prepare(sourceResistorCapacitor(), SolverType.SOLVER_BE, DC);
-        assertTrue(prepared.solverSettings().isDcOperatingPoint());
-        prepared.solverSettings().withDcOperatingPoint(false);
-        assertTrue(prepared.solverSettings().isDcOperatingPoint(), "prepared settings are detached");
+        assertTrue(prepared.solverSettings().getFeatures().dcOperatingPoint());
+        prepared.solverSettings().withFeatures(SolverFeatures.none().withDcOperatingPoint(false));
+        assertTrue(prepared.solverSettings().getFeatures().dcOperatingPoint(), "prepared settings are detached");
         assertFalse(prepare(sourceResistorCapacitor(), SolverType.SOLVER_BE, SolverFeatures.none())
-                .solverSettings().isDcOperatingPoint());
+                .solverSettings().getFeatures().dcOperatingPoint());
     }
 
     private static double[] device(double current, double gate) {
@@ -368,7 +367,7 @@ class DcOperatingPointTest {
 
     @Test
     void invalidSettingsAreNotAffectedByTheFlag() {
-        var settings = new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 1e-4).withDcOperatingPoint(true);
-        assertTrue(SimulationTiming.settingsIssues(settings).isEmpty());
+        var settings = new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 1e-4).withFeatures(SolverFeatures.none().withDcOperatingPoint(true));
+        assertTrue(SolverOptionRules.settingsIssues(settings).isEmpty());
     }
 }

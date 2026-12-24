@@ -2,13 +2,13 @@ package gecko.systemtests;
 
 import gecko.GeckoExternal;
 import gecko.GeckoSim;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SparseSolverSettings;
 import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.ExecutionOptions;
 import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
 import gecko.core.preparation.PreparedCircuit;
-import gecko.core.preparation.SolverFeatures;
 import gecko.core.preparation.SolverOverrides;
 import gecko.core.simulation.HeadlessSimulationEngine;
 import gecko.core.simulation.LinearSolverReport;
@@ -131,7 +131,7 @@ public class SparseBackendEquivalenceTest {
     @Timeout(value = 5, unit = TimeUnit.MINUTES)
     void forcedSparseReproducesTheDensePhysicalTrace(String circuit) throws Exception {
         Run dense = run(prepare(circuit, SolverFeatures.none()).execution(), circuit);
-        Run sparse = run(prepare(circuit, new SolverFeatures(0, false, false, null, null, FORCED)).execution(), circuit);
+        Run sparse = run(prepare(circuit, SolverFeatures.none().withSparseSolver(FORCED)).execution(), circuit);
 
         assertNull(dense.report(), "the default run reports no solver choice");
         assertNotNull(sparse.report(), "a forced run reports the backend it used");

@@ -19,7 +19,7 @@ import gecko.core.circuit.losscalculation.SemiconductorLossModel;
 import gecko.core.circuit.netlist.CircuitNetlist;
 import gecko.core.circuit.netlist.NetlistBuilder;
 import gecko.core.io.CircuitModel;
-import gecko.core.preparation.SolverFeatures;
+import gecko.core.allg.SolverFeatures;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -89,7 +89,7 @@ final class ThermalNetwork {
             sources.add(new LossSource(component.getName(), flow, resistor, coupled, resolution.spec().newModel().get()));
         }
         // The thermal network has no features. It starts from the saved initial conditions, like the legacy kernel.
-        return new ThermalNetwork(thermal, new ElectricalTimeStep(thermal, solverType, new SolverFeatures(0, false)), sources);
+        return new ThermalNetwork(thermal, new ElectricalTimeStep(thermal, solverType, SolverFeatures.none()), sources);
     }
 
     /**

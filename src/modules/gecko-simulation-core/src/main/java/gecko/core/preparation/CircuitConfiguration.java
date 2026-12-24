@@ -1,5 +1,6 @@
 package gecko.core.preparation;
 
+import gecko.core.ac.AcComponent;
 import gecko.core.circuit.SourceType;
 import gecko.core.io.CircuitModel;
 import gecko.core.io.ImportIssue;
@@ -283,6 +284,9 @@ public final class CircuitConfiguration {
     private static List<Diagnostic> validate(CircuitModel model, List<Component> entries) {
         List<Diagnostic> diagnostics = new ArrayList<>();
         for (var component : entries) {
+            var owned = component.data().getAcComponent();
+            // The readiness check refuses this law. Its native parameters are placeholders and hide the cause.
+            if (owned != null && !owned.law().runModes().contains(AcComponent.RunMode.CORE_TRANSIENT)) continue;
             for (var field : fields(component)) {
                 Object value = component.data().getParameters().get("param" + field.slot());
                 if (!(value instanceof Number number) || !field.rule().accepts(number.doubleValue())) {

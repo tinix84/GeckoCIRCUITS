@@ -2,6 +2,7 @@ package gecko.core.simulation;
 
 import gecko.core.allg.AdaptiveStepSettings;
 import gecko.core.allg.PeriodicSteadyStateSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverSettingsCore;
 import gecko.core.allg.SolverType;
 import gecko.core.control.calculators.AbstractControlCalculatable;
@@ -34,28 +35,27 @@ class AdaptiveStepSessionTest {
 
     private static SolverOverrides features(SolverFeatures features) { return new SolverOverrides(null, null, null, features); }
 
-    private static SolverFeatures adaptive(AdaptiveStepSettings settings) { return new SolverFeatures(0, false, false, null, settings); }
+    private static SolverFeatures adaptive(AdaptiveStepSettings settings) { return SolverFeatures.none().withAdaptiveStep(settings); }
 
     @Test
     void theSettingFlowsFromTheBuilderThroughPreparationToTheSessionAndEngine() throws Exception {
-        assertNull(SimulationConfig.builder().build().getSolverSettings().getAdaptiveStep(), "off by default");
+        assertNull(SimulationConfig.builder().build().getSolverSettings().getFeatures().adaptiveStep(), "off by default");
         assertNull(SimulationConfig.builder().build().explicitSolverOverrides().features().adaptiveStep());
         var config = SimulationConfig.builder().adaptiveStep(ON).build();
-        assertEquals(ON, config.getSolverSettings().getAdaptiveStep());
+        assertEquals(ON, config.getSolverSettings().getFeatures().adaptiveStep());
         assertEquals(ON, config.explicitSolverOverrides().features().adaptiveStep());
-        assertEquals(ON, config.getSolverSettings().copy().getAdaptiveStep(), "copy keeps the setting");
+        assertEquals(ON, config.getSolverSettings().copy().getFeatures().adaptiveStep(), "copy keeps the setting");
         assertNull(SolverFeatures.none().adaptiveStep());
-        assertEquals(new SolverFeatures(1e-5, false), new SolverFeatures(1e-5));
         assertEquals(1e-3, new AdaptiveStepSettings().tolerance());
         assertEquals(1e-6 / 1000, new AdaptiveStepSettings().resolvedMinStep(1e-6), 1e-18);
         assertEquals(1e-6, new AdaptiveStepSettings().resolvedMaxStep(1e-6));
 
         var prepared = assertInstanceOf(PreparationResult.Ready.class, prepareBuck(features(adaptive(ON)))).execution();
-        assertEquals(ON, prepared.solverSettings().getAdaptiveStep());
-        prepared.solverSettings().withAdaptiveStep(null);
-        assertEquals(ON, prepared.solverSettings().getAdaptiveStep(), "settings are detached");
+        assertEquals(ON, prepared.solverSettings().getFeatures().adaptiveStep());
+        prepared.solverSettings().withFeatures(SolverFeatures.none().withAdaptiveStep(null));
+        assertEquals(ON, prepared.solverSettings().getFeatures().adaptiveStep(), "settings are detached");
         assertNull(assertInstanceOf(PreparationResult.Ready.class, prepareBuck(SolverOverrides.none())).execution()
-                .solverSettings().getAdaptiveStep());
+                .solverSettings().getFeatures().adaptiveStep());
 
         try (var session = SimulationSession.open(prepared, ExecutionOptions.defaults())) {
             session.run();
@@ -79,46 +79,44 @@ class AdaptiveStepSessionTest {
         }
     }
 
-    private static List<String> paths(List<SimulationTiming.SettingIssue> issues) {
-        return issues.stream().map(SimulationTiming.SettingIssue::parameterPath).toList();
+    private static List<String> paths(List<SolverOptionRules.SettingIssue> issues) {
+        return issues.stream().map(SolverOptionRules.SettingIssue::parameterPath).toList();
     }
 
     @Test
     void everyInvalidSettingIsReportedBeforeAnyAllocation() throws Exception {
         double step = 1e-6;
         var base = new SolverSettingsCore(SolverType.SOLVER_BE, step, 1e-4);
-        assertEquals(List.of(), paths(SimulationTiming.settingsIssues(base.copy().withAdaptiveStep(ON))));
-        assertEquals(List.of(), paths(SimulationTiming.settingsIssues(base.copy().withAdaptiveStep(new AdaptiveStepSettings()))));
-        assertEquals(List.of("adaptiveStep"), paths(SimulationTiming.settingsIssues(
-                new SolverSettingsCore(SolverType.SOLVER_GS, step, 1e-4).withAdaptiveStep(ON))));
+        assertEquals(List.of(), paths(SolverOptionRules.settingsIssues(base.copy().withFeatures(SolverFeatures.none().withAdaptiveStep(ON)))));
+        assertEquals(List.of(), paths(SolverOptionRules.settingsIssues(base.copy().withFeatures(SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings())))));
+        assertEquals(List.of("adaptiveStep"), paths(SolverOptionRules.settingsIssues(
+                new SolverSettingsCore(SolverType.SOLVER_GS, step, 1e-4).withFeatures(SolverFeatures.none().withAdaptiveStep(ON)))));
         for (double tolerance : new double[]{0, -1e-3, 0.1000001, Double.NaN, Double.POSITIVE_INFINITY}) {
-            assertEquals(List.of("adaptiveStep.tolerance"), paths(SimulationTiming.settingsIssues(
-                    base.copy().withAdaptiveStep(new AdaptiveStepSettings(tolerance)))), "tolerance " + tolerance);
+            assertEquals(List.of("adaptiveStep.tolerance"), paths(SolverOptionRules.settingsIssues(
+                    base.copy().withFeatures(SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(tolerance))))), "tolerance " + tolerance);
         }
-        assertEquals(List.of(), paths(SimulationTiming.settingsIssues(base.copy().withAdaptiveStep(new AdaptiveStepSettings(0.1)))));
+        assertEquals(List.of(), paths(SolverOptionRules.settingsIssues(base.copy().withFeatures(SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(0.1))))));
         for (double bad : new double[]{0, -1e-9, Double.POSITIVE_INFINITY}) {
-            assertEquals(List.of("adaptiveStep.minStep"), paths(SimulationTiming.settingsIssues(
-                    base.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, bad, Double.NaN)))), "min " + bad);
-            assertEquals(List.of("adaptiveStep.maxStep"), paths(SimulationTiming.settingsIssues(
-                    base.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, Double.NaN, bad)))), "max " + bad);
+            assertEquals(List.of("adaptiveStep.minStep"), paths(SolverOptionRules.settingsIssues(
+                    base.copy().withFeatures(SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(1e-3, bad, Double.NaN))))), "min " + bad);
+            assertEquals(List.of("adaptiveStep.maxStep"), paths(SolverOptionRules.settingsIssues(
+                    base.copy().withFeatures(SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(1e-3, Double.NaN, bad))))), "max " + bad);
         }
-        assertEquals(List.of("adaptiveStep.minStep"), paths(SimulationTiming.settingsIssues(
-                base.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 5e-7, 2e-7)))));
-        assertEquals(List.of("adaptiveStep.minStep"), paths(SimulationTiming.settingsIssues(
-                base.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 2e-6, Double.NaN)))), "min above the default maximum");
-        assertEquals(List.of("adaptiveStep.maxStep"), paths(SimulationTiming.settingsIssues(
-                base.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 1e-9, 2e-6)))), "max above the main step");
+        assertEquals(List.of("adaptiveStep.minStep"), paths(SolverOptionRules.settingsIssues(
+                base.copy().withFeatures(SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 5e-7, 2e-7))))));
+        assertEquals(List.of("adaptiveStep.minStep"), paths(SolverOptionRules.settingsIssues(
+                base.copy().withFeatures(SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 2e-6, Double.NaN))))), "min above the default maximum");
+        assertEquals(List.of("adaptiveStep.maxStep"), paths(SolverOptionRules.settingsIssues(
+                base.copy().withFeatures(SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 1e-9, 2e-6))))), "max above the main step");
         var warmup = base.copy().withPreCalculation(1e-4, 2e-7);
-        assertEquals(List.of("adaptiveStep.maxStep"), paths(SimulationTiming.settingsIssues(
-                warmup.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 1e-9, 5e-7)))), "max above the warmup step");
-        assertEquals(List.of(), paths(SimulationTiming.settingsIssues(warmup.copy().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 1e-9, 2e-7)))));
-        assertEquals(List.of(), paths(SimulationTiming.settingsIssues(warmup.copy().withAdaptiveStep(ON))),
+        assertEquals(List.of("adaptiveStep.maxStep"), paths(SolverOptionRules.settingsIssues(
+                warmup.copy().withFeatures(SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 1e-9, 5e-7))))), "max above the warmup step");
+        assertEquals(List.of(), paths(SolverOptionRules.settingsIssues(warmup.copy().withFeatures(SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 1e-9, 2e-7))))));
+        assertEquals(List.of(), paths(SolverOptionRules.settingsIssues(warmup.copy().withFeatures(SolverFeatures.none().withAdaptiveStep(ON)))),
                 "an unset maximum follows the grid of each phase");
 
-        var invalid = base.copy().withAdaptiveStep(new AdaptiveStepSettings(0, 1e-9, Double.NaN));
-        assertThrows(IllegalArgumentException.class, () -> SimulationTiming.validateSettings(invalid));
-        assertThrows(IllegalArgumentException.class, () -> SimulationSession.fromModel(new CircuitFileParser().parse(buck()),
-                invalid, ExecutionOptions.defaults()));
+        var invalid = base.copy().withFeatures(SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(0, 1e-9, Double.NaN)));
+        assertThrows(IllegalArgumentException.class, () -> SolverOptionRules.validateSettings(invalid));
 
         var preparation = new CircuitPreparation();
         var snapshot = preparation.capture(new CircuitFileParser().parse(buck()));
@@ -137,8 +135,11 @@ class AdaptiveStepSessionTest {
                 new SolverOverrides(SolverType.SOLVER_GS, null, null, SolverFeatures.none()), Map.of())));
         var config = SimulationConfig.builder().circuitFile(buck()).solverType(SolverType.SOLVER_GS).adaptiveStep(ON).build();
         assertFalse(new HeadlessSimulationEngine().runSimulation(config).isSuccess());
-        assertThrows(IllegalArgumentException.class, () -> new ElectricalTimeStep(AdaptiveStepTest.rc(), SolverType.SOLVER_GS,
-                adaptive(ON)));
+        // A run without a circuit has no preparation, so the engine applies the rules.
+        var withoutCircuit = new HeadlessSimulationEngine().runSimulation(
+                SimulationConfig.builder().solverType(SolverType.SOLVER_GS).adaptiveStep(ON).build());
+        assertFalse(withoutCircuit.isSuccess());
+        assertTrue(withoutCircuit.getErrorMessage().contains("Gear-Shichman"), withoutCircuit.getErrorMessage());
     }
 
     private static float[] output(SimulationConfig config) {
@@ -270,7 +271,7 @@ class AdaptiveStepSessionTest {
 
     @Test
     void aPausedAndContinuedRunEqualsAnUninterruptedRunBitForBit() throws Exception {
-        var settings = new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 4e-4).withAdaptiveStep(ON);
+        var settings = new SolverSettingsCore(SolverType.SOLVER_BE, 1e-6, 4e-4).withFeatures(SolverFeatures.none().withAdaptiveStep(ON));
         var model = new CircuitFileParser().parse(buck());
         float[] whole;
         try (var session = SimulationSession.fromModel(model, settings, ExecutionOptions.defaults())) {

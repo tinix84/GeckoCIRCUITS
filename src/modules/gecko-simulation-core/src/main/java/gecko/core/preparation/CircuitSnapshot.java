@@ -86,14 +86,7 @@ public final class CircuitSnapshot {
         target.setRootParameterDefinitions(source.getRootParameterDefinitions());
         target.setHierarchy(source.getHierarchy());
         target.setAcProvenance(source.getAcProvenance());
-        target.setSimulationDuration(source.getSimulationDuration());
-        target.setOutputStartTime(source.getOutputStartTime());
-        target.setTransientUic(source.isTransientUic());
-        target.setTimeStep(source.getTimeStep());
-        target.setPreSimulationTime(source.getPreSimulationTime());
-        target.setPreSimulationTimeStep(source.getPreSimulationTimeStep());
-        target.setPauseTime(source.getPauseTime());
-        target.setSolverType(source.getSolverType());
+        target.setRunSettings(source.getRunSettings());
         target.setFilePath(source.getFilePath());
         target.setFileVersion(source.getFileVersion());
         target.setUniqueFileId(source.getUniqueFileId());

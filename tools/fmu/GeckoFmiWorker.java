@@ -23,7 +23,7 @@ public final class GeckoFmiWorker {
         PrintStream replies = System.out;
         System.setOut(System.err);
         CircuitModel model = readCircuit(Path.of(args[0]));
-        if (model.getPreSimulationTime() != 0) {
+        if (model.getPreSimulationTime() > 0) {
             throw new IllegalArgumentException("Set the pre-simulation duration to zero.");
         }
         try (var host = SessionHost.open(prepare(model), new ExecutionOptions(false, 1));

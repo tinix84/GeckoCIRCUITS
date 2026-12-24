@@ -13,6 +13,7 @@
  */
 package gecko.geckocircuits.circuit;
 
+import gecko.core.io.RunSettings;
 import gecko.geckocircuits.allg.SolverType;
 import gecko.modelviewcontrol.ModelMVC;
 
@@ -32,4 +33,22 @@ public class SolverSettings {
     public double _dt_ALT;  // Merken der alten Werten nach einer Aenderung in 'DialogSimParameter'
     // flag used for solver start
     public boolean inPreCalculationMode = false;
+
+    /** Returns the values that a Circuit file stores. */
+    public RunSettings toRunSettings() {
+        return new RunSettings(_tDURATION.getValue(), outputStartTime.getValue(), transientUic.getValue(), dt.getValue(),
+                _tPAUSE.getValue(), _T_pre.getValue(), _dt_pre.getValue(), SOLVER_TYPE.getValue().toCore());
+    }
+
+    /** Replaces the values with those of a Circuit file. The change has no undo step. */
+    public void apply(RunSettings saved) {
+        _tDURATION.setValueWithoutUndo(saved.duration());
+        outputStartTime.setValueWithoutUndo(saved.outputStartTime());
+        transientUic.setValueWithoutUndo(saved.transientUic());
+        dt.setValueWithoutUndo(saved.timeStep());
+        _tPAUSE.setValueWithoutUndo(saved.pauseTime());
+        _T_pre.setValueWithoutUndo(saved.preSimulationTime());
+        _dt_pre.setValueWithoutUndo(saved.preSimulationTimeStep());
+        SOLVER_TYPE.setValueWithoutUndo(SolverType.getFromOldGeckoIndex(saved.solver().getOldGeckoIndex()));
+    }
 }

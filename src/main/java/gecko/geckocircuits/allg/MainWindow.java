@@ -16,7 +16,6 @@ package gecko.geckocircuits.allg;
 import gecko.ExternalGeckoCustom;
 import gecko.GeckoCustomMMF;
 import gecko.GeckoSim;
-import gecko.core.ac.AcInputOrigin;
 import gecko.core.io.CircuitFileWriter;
 import gecko.core.io.importer.LtspiceImporter;
 import gecko.core.io.importer.LtspiceImportReceipt;
@@ -45,6 +44,7 @@ import java.io.*;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
@@ -1064,7 +1064,7 @@ public final class MainWindow extends JFrame
             return;
         }
         try {
-            openFile(fileChooser.getFileWithCheckedEnding().getAbsolutePath());
+            openFileOrShowError(fileChooser.getFileWithCheckedEnding().getAbsolutePath());
         } catch (FileNotFoundException ex) {
             Logger.getLogger(MainWindow.class.getName()).log(Level.SEVERE, null, ex);
         }
@@ -1083,19 +1083,16 @@ public final class MainWindow extends JFrame
         if (symbols.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
             return;
         }
-        String tested = "LTspice 26.1.1, Normal solver, 27 °C";
-        Object selection = JOptionPane.showInputDialog(this, "Select the originating AC configuration.",
-                "LTspice import profile", JOptionPane.QUESTION_MESSAGE, null,
-                new String[]{"Unselected", tested}, "Unselected");
-        if (selection == null) {
-            return;
-        }
-        var origin = tested.equals(selection) ? AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C : AcInputOrigin.UNSELECTED_ASC;
         try {
-            importLtspice(source.getSelectedFile().toPath(), symbols.getSelectedFile().toPath(), origin);
+            var options = LtspiceImportOptions.ask(this, source.getCurrentDirectory());
+            if (options == null) {
+                return;
+            }
+            importLtspice(source.getSelectedFile().toPath(), symbols.getSelectedFile().toPath(), options);
             setAnsicht();
         } catch (IOException | IllegalArgumentException error) {
-            JOptionPane.showMessageDialog(this, error.getMessage(), "LTspice import", JOptionPane.ERROR_MESSAGE);
+            String message = error instanceof NoSuchFileException ? "File not found: " + error.getMessage() : error.getMessage();
+            JOptionPane.showMessageDialog(this, message, "LTspice import", JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -1103,9 +1100,9 @@ public final class MainWindow extends JFrame
         return importedAsc != null && importedAsc.generation() == documentGeneration.get() ? importedAsc : null;
     }
 
-    private void importLtspice(Path source, Path symbols, AcInputOrigin origin) throws IOException {
-        var result = new LtspiceImporter().convertWithReceipt(source, symbols,
-                List.of(source.toAbsolutePath().getParent()), origin);
+    private void importLtspice(Path source, Path symbols, LtspiceImportOptions options) throws IOException {
+        var result = new LtspiceImporter(options.choices()).convertWithReceipt(source, symbols,
+                List.of(source.toAbsolutePath().getParent()), options.origin());
         byte[] document = new CircuitFileWriter().write(result.model());
         ProjectData project;
         try (var input = new BufferedReader(new InputStreamReader(
@@ -1154,7 +1151,9 @@ public final class MainWindow extends JFrame
             lines.add(line);
             line = input.readLine();
         }
-        return new ProjectData(lines.toArray(String[]::new), false, null);
+        String[] ascii = lines.toArray(String[]::new);
+        ProjectData.requireRunSettings(ascii);
+        return new ProjectData(ascii, false, null);
     }
 
     private void loadProject(ProjectData daten) {
@@ -1186,12 +1185,21 @@ public final class MainWindow extends JFrame
         _se.initAdditionalFiles(_se._circuitSheet.getAllElements().getClassFromContainer(AbstractBlockInterface.class));
     }
 
+    /** Opens a file that the user selected, and shows the reason if the file is refused. */
+    private void openFileOrShowError(String fileName) throws FileNotFoundException {
+        try {
+            openFile(fileName);
+        } catch (IllegalArgumentException error) {
+            JOptionPane.showMessageDialog(this, error.getMessage(), "Open circuit", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
     public void openFile(String dateiName) throws FileNotFoundException {
         if (!new File(dateiName).exists()) {
             throw new FileNotFoundException(dateiName);
         }
         String[] lines = getLinesArrayFromIpesFile(dateiName);
-        ProjectData.preflightTransientSettings(lines);
+        ProjectData.requireRunSettings(lines);
         var validatedAcValues = ProjectData.preflightRequiredAc(lines, dateiName);
         documentGeneration.incrementAndGet();
         _simRunner.cancelAcAnalysis();
@@ -1306,7 +1314,7 @@ public final class MainWindow extends JFrame
                 };
                 if (!target.isEmpty() && canLeaveDocument("Warning: Open new file", SAVE_CHANGES)) {
                     _se.setConnectorTestMode(false);
-                    openFile(target);
+                    openFileOrShowError(target);
                     setAnsicht();
                 }
             } else if (befehl.equals("Move Elements")) {
@@ -1538,16 +1546,16 @@ public final class MainWindow extends JFrame
         try {
             switch (nrOfFile) {
                 case 1:
-                    this.openFile(GlobalFilePathes.RECENT_CIRCUITS_1);
+                    openFileOrShowError(GlobalFilePathes.RECENT_CIRCUITS_1);
                     break;
                 case 2:
-                    this.openFile(GlobalFilePathes.RECENT_CIRCUITS_2);
+                    openFileOrShowError(GlobalFilePathes.RECENT_CIRCUITS_2);
                     break;
                 case 3:
-                    this.openFile(GlobalFilePathes.RECENT_CIRCUITS_3);
+                    openFileOrShowError(GlobalFilePathes.RECENT_CIRCUITS_3);
                     break;
                 case 4:
-                    this.openFile(GlobalFilePathes.RECENT_CIRCUITS_4);
+                    openFileOrShowError(GlobalFilePathes.RECENT_CIRCUITS_4);
                     break;
                 default:
                     break;
@@ -1923,7 +1931,7 @@ public final class MainWindow extends JFrame
 
                 if (n == 0) {
                     try {
-                        openFile(dateiName);
+                        openFileOrShowError(dateiName);
 
                     } catch (FileNotFoundException ex) {
                         Logger.getLogger(MainWindow.class

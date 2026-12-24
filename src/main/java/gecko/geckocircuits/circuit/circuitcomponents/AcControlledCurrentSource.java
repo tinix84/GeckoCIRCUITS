@@ -5,7 +5,6 @@ import gecko.geckocircuits.circuit.AbstractTypeInfo;
 import gecko.geckocircuits.circuit.CircuitTypeInfo;
 import gecko.i18n.resources.I18nKeys;
 import java.awt.Graphics2D;
-import java.util.List;
 
 /** Native four-terminal voltage-controlled current source for linear AC. */
 public final class AcControlledCurrentSource extends AcControlledSource {
@@ -14,11 +13,6 @@ public final class AcControlledCurrentSource extends AcControlledSource {
 
     public AcControlledCurrentSource() {
         super(SpicePorts.G);
-    }
-
-    @Override
-    public List<? extends CircuitComponent> getCircuitCalculatorsForSimulationStart() {
-        throw new IllegalArgumentException("Use AC analysis for the voltage-controlled current source.");
     }
 
     @Override

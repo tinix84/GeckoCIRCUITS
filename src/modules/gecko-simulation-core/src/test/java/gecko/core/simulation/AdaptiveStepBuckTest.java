@@ -1,6 +1,7 @@
 package gecko.core.simulation;
 
 import gecko.core.allg.AdaptiveStepSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverType;
 import gecko.core.circuit.circuitcomponents.CircuitTypCore;
 import gecko.core.io.CircuitFileParser;
@@ -90,7 +91,7 @@ class AdaptiveStepBuckTest {
         long begin = System.nanoTime();
         float[] reference = fixed(DURATION);
         double fixedSeconds = (System.nanoTime() - begin) * 1e-9;
-        var run = run(new SolverFeatures(0, false, false, null, new AdaptiveStepSettings(1e-3, 1e-9, GRID)), DURATION);
+        var run = run(SolverFeatures.none().withAdaptiveStep(new AdaptiveStepSettings(1e-3, 1e-9, GRID)), DURATION);
         assertEquals(reference.length, run.output().length, "recording rows stay on the fixed grid");
         assertEquals(6000, run.intervals().size());
         int last = reference.length - 300;

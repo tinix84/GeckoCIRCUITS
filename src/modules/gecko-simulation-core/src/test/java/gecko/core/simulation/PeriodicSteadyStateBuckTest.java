@@ -3,6 +3,7 @@ package gecko.core.simulation;
 import static org.junit.jupiter.api.Assertions.*;
 
 import gecko.core.allg.PeriodicSteadyStateSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverSettingsCore;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.preparation.ExecutionOptions;
@@ -85,9 +86,9 @@ class PeriodicSteadyStateBuckTest {
     @Test
     void theFirstSearchStepUsesTheSameStartAsADcOperatingPointSessionAndLeavesTheCallersSettingsAlone() throws Exception {
         var model = new CircuitFileParser().parse(circuit());
-        var dcOnly = new SolverSettingsCore(model.getSolverType(), DT, 1e-3).withDcOperatingPoint(true);
+        var dcOnly = new SolverSettingsCore(model.getSolverType(), DT, 1e-3).withFeatures(SolverFeatures.none().withDcOperatingPoint(true));
         var search = new SolverSettingsCore(model.getSolverType(), DT, 1e-3)
-                .withPeriodicSteadyState(new PeriodicSteadyStateSettings(PERIOD));
+                .withFeatures(SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(PERIOD)));
         float[] expected;
         try (var session = SimulationSession.fromModel(new CircuitFileParser().parse(circuit()), dcOnly, ExecutionOptions.defaults())) {
             expected = session.step().values();
@@ -95,21 +96,21 @@ class PeriodicSteadyStateBuckTest {
         try (var session = SimulationSession.fromModel(new CircuitFileParser().parse(circuit()), search, ExecutionOptions.defaults())) {
             assertArrayEquals(expected, session.step().values());
         }
-        assertFalse(search.isDcOperatingPoint(), "the search must not change the caller's settings");
+        assertFalse(search.getFeatures().dcOperatingPoint(), "the search must not change the caller's settings");
     }
 
     @Test
     void theSearchAlsoConvergesWithASampledControllerAndRejectsAPeriodOffTheSampleGrid() throws Exception {
         var model = new CircuitFileParser().parse(circuit());
-        var good = new SolverSettingsCore(model.getSolverType(), DT, PERIOD).withControlSamplePeriod(3e-6)
-                .withPeriodicSteadyState(new PeriodicSteadyStateSettings(PERIOD, 1e-4, 2000));
+        var good = new SolverSettingsCore(model.getSolverType(), DT, PERIOD).withFeatures(SolverFeatures.none().withControlSamplePeriod(3e-6)
+                .withPeriodicSteadyState(new PeriodicSteadyStateSettings(PERIOD, 1e-4, 2000)));
         try (var session = SimulationSession.fromModel(model, good, ExecutionOptions.defaults())) {
             session.run();
             assertTrue(session.steadyStateReport().converged(), session.steadyStateReport().toString());
         }
-        var bad = new SolverSettingsCore(model.getSolverType(), DT, PERIOD).withControlSamplePeriod(3e-6)
-                .withPeriodicSteadyState(new PeriodicSteadyStateSettings(31e-6));
-        assertTrue(SimulationTiming.settingsIssues(bad).stream()
+        var bad = new SolverSettingsCore(model.getSolverType(), DT, PERIOD).withFeatures(SolverFeatures.none().withControlSamplePeriod(3e-6)
+                .withPeriodicSteadyState(new PeriodicSteadyStateSettings(31e-6)));
+        assertTrue(SolverOptionRules.settingsIssues(bad).stream()
                 .anyMatch(issue -> issue.parameterPath().equals("periodicSteadyState.period")));
     }
 

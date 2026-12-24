@@ -4,6 +4,7 @@ import static gecko.core.simulation.ControlReviewRegressionTest.component;
 import static org.junit.jupiter.api.Assertions.*;
 
 import gecko.core.allg.PeriodicSteadyStateSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SolverSettingsCore;
 import gecko.core.allg.SolverType;
 import gecko.core.control.DelayHistory;
@@ -16,7 +17,6 @@ import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.ExecutionOptions;
 import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
-import gecko.core.preparation.SolverFeatures;
 import gecko.core.preparation.SolverOverrides;
 import java.util.ArrayList;
 import java.util.List;
@@ -62,7 +62,7 @@ class PeriodicSteadyStateSessionTest {
     }
 
     private static SolverSettingsCore settings(double duration, PeriodicSteadyStateSettings search) {
-        return new SolverSettingsCore(SolverType.SOLVER_BE, DT, duration).withPeriodicSteadyState(search);
+        return new SolverSettingsCore(SolverType.SOLVER_BE, DT, duration).withFeatures(SolverFeatures.none().withPeriodicSteadyState(search));
     }
 
     @Test
@@ -213,12 +213,12 @@ class PeriodicSteadyStateSessionTest {
         assertPath("periodicSteadyState.tolerance", new PeriodicSteadyStateSettings(10e-6, Double.NaN, 10));
         assertPath("periodicSteadyState.maxPeriods", new PeriodicSteadyStateSettings(10e-6, 1e-4, 2));
         assertPath("periodicSteadyState.maxPeriods", new PeriodicSteadyStateSettings(10e-6, 1e-4, 1_000_001));
-        assertTrue(SimulationTiming.settingsIssues(settings(1e-4, new PeriodicSteadyStateSettings(10e-6, 0.1, 3))).isEmpty());
-        assertTrue(SimulationTiming.settingsIssues(settings(1e-4, new PeriodicSteadyStateSettings(10e-6, 1e-4, 1_000_000))).isEmpty());
+        assertTrue(SolverOptionRules.settingsIssues(settings(1e-4, new PeriodicSteadyStateSettings(10e-6, 0.1, 3))).isEmpty());
+        assertTrue(SolverOptionRules.settingsIssues(settings(1e-4, new PeriodicSteadyStateSettings(10e-6, 1e-4, 1_000_000))).isEmpty());
     }
 
     private static void assertPath(String path, PeriodicSteadyStateSettings search) {
-        var issues = SimulationTiming.settingsIssues(settings(1e-4, search));
+        var issues = SolverOptionRules.settingsIssues(settings(1e-4, search));
         assertTrue(issues.stream().anyMatch(issue -> issue.parameterPath().equals(path)), issues + " for " + search);
     }
 
@@ -226,25 +226,25 @@ class PeriodicSteadyStateSessionTest {
     void theTotalStepCountIncludingTheMainPhaseIsBounded() {
         // The main phase alone fits (2.1e9 steps). With 1e6 periods of 100 steps the total does not.
         var huge = settings(2100, new PeriodicSteadyStateSettings(100e-6, 1e-4, 1_000_000));
-        var issues = SimulationTiming.settingsIssues(huge);
+        var issues = SolverOptionRules.settingsIssues(huge);
         assertTrue(issues.stream().anyMatch(issue -> issue.parameterPath().equals("periodicSteadyState.maxPeriods")), issues.toString());
     }
 
     @Test
     void aPreCalculationTimeCannotCombineWithTheSearch() {
         var combined = settings(1e-4, new PeriodicSteadyStateSettings(10e-6)).withPreCalculation(1e-4, 1e-6);
-        assertTrue(SimulationTiming.settingsIssues(combined).stream()
+        assertTrue(SolverOptionRules.settingsIssues(combined).stream()
                 .anyMatch(issue -> issue.parameterPath().equals("preSimulationTime")));
-        assertThrows(IllegalArgumentException.class,
-                () -> SimulationSession.fromModel(constantModel(), combined, ExecutionOptions.defaults()));
     }
 
     @Test
     void theSearchPeriodMustBeAWholeMultipleOfTheControlSamplePeriod() {
-        var good = settings(1e-4, new PeriodicSteadyStateSettings(30e-6)).withControlSamplePeriod(3e-6);
-        assertTrue(SimulationTiming.settingsIssues(good).isEmpty());
-        var bad = settings(1e-4, new PeriodicSteadyStateSettings(31e-6)).withControlSamplePeriod(3e-6);
-        assertTrue(SimulationTiming.settingsIssues(bad).stream()
+        var good = new SolverSettingsCore(SolverType.SOLVER_BE, DT, 1e-4).withFeatures(SolverFeatures.none()
+                .withControlSamplePeriod(3e-6).withPeriodicSteadyState(new PeriodicSteadyStateSettings(30e-6)));
+        assertTrue(SolverOptionRules.settingsIssues(good).isEmpty());
+        var bad = new SolverSettingsCore(SolverType.SOLVER_BE, DT, 1e-4).withFeatures(SolverFeatures.none()
+                .withControlSamplePeriod(3e-6).withPeriodicSteadyState(new PeriodicSteadyStateSettings(31e-6)));
+        assertTrue(SolverOptionRules.settingsIssues(bad).stream()
                 .anyMatch(issue -> issue.parameterPath().equals("periodicSteadyState.period")));
         try (var session = SimulationSession.fromModel(constantModel(), good, ExecutionOptions.defaults())) {
             session.run();
@@ -254,10 +254,10 @@ class PeriodicSteadyStateSessionTest {
 
     @Test
     void aControlSineThatDoesNotCompleteWholeCyclesIsRejectedBeforeAllocation() {
-        var failure = assertThrows(IllegalArgumentException.class, () -> SimulationSession.fromModel(
-                sineThroughDelay(130e3, 7.5e-6), settings(1e-4, new PeriodicSteadyStateSettings(10e-6)), ExecutionOptions.defaults()));
-        assertTrue(failure.getMessage().contains("periodicSteadyState.period"), failure.getMessage());
-        assertTrue(failure.getMessage().contains("sine"), failure.getMessage());
+        var refused = PeriodicSteadyStateForcingTest.refusal(sineThroughDelay(130e3, 7.5e-6),
+                settings(1e-4, new PeriodicSteadyStateSettings(10e-6)));
+        assertEquals("periodicSteadyState.period", refused.parameterPath());
+        assertTrue(refused.message().contains("sine"), refused.toString());
     }
 
     @Test
@@ -286,9 +286,8 @@ class PeriodicSteadyStateSessionTest {
         var model = new CircuitModel();
         model.addControlComponent(component(4, "noise", new double[]{405, 1, 1, 0, 0, 0.5, 0}, new String[0], "n"));
         model.addControlComponent(component(5, "scope", new double[0], new String[]{"n"}));
-        var failure = assertThrows(IllegalArgumentException.class, () -> SimulationSession.fromModel(
-                model, settings(1e-4, new PeriodicSteadyStateSettings(10e-6)), ExecutionOptions.defaults()));
-        assertTrue(failure.getMessage().contains("random"), failure.getMessage());
+        var refused = PeriodicSteadyStateForcingTest.refusal(model, settings(1e-4, new PeriodicSteadyStateSettings(10e-6)));
+        assertTrue(refused.message().contains("random"), refused.toString());
     }
 
     @Test
@@ -382,7 +381,7 @@ class PeriodicSteadyStateSessionTest {
         model.setTimeStep(DT);
         model.setSimulationDuration(1e-4);
         var preparation = new CircuitPreparation();
-        var features = new SolverFeatures(0, false, false, new PeriodicSteadyStateSettings(10.5e-6));
+        var features = SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(10.5e-6));
         var result = preparation.prepare(preparation.capture(model),
                 new PreparationRequest(new SolverOverrides(null, null, null, features), Map.of()));
         var rejected = assertInstanceOf(PreparationResult.Rejected.class, result);
@@ -396,12 +395,12 @@ class PeriodicSteadyStateSessionTest {
         model.setTimeStep(DT);
         model.setSimulationDuration(5e-5);
         var preparation = new CircuitPreparation();
-        var features = new SolverFeatures(0, false, false, new PeriodicSteadyStateSettings(10e-6));
+        var features = SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(10e-6));
         var ready = assertInstanceOf(PreparationResult.Ready.class, preparation.prepare(preparation.capture(model),
                 new PreparationRequest(new SolverOverrides(null, null, null, features), Map.of())));
         var prepared = ready.execution();
-        assertEquals(10e-6, prepared.solverSettings().getPeriodicSteadyState().period());
-        assertFalse(prepared.solverSettings().isDcOperatingPoint(), "the search turns the DC start on per session only");
+        assertEquals(10e-6, prepared.solverSettings().getFeatures().periodicSteadyState().period());
+        assertFalse(prepared.solverSettings().getFeatures().dcOperatingPoint(), "the search turns the DC start on per session only");
         try (var session = SimulationSession.open(prepared, ExecutionOptions.defaults())) {
             session.run();
             assertTrue(session.steadyStateReport().converged());
@@ -421,7 +420,7 @@ class PeriodicSteadyStateSessionTest {
         model.setTimeStep(DT);
         model.setSimulationDuration(1e-4);
         var preparation = new CircuitPreparation();
-        var features = new SolverFeatures(0, false, false, new PeriodicSteadyStateSettings(10e-6, 1e-4, 50));
+        var features = SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(10e-6, 1e-4, 50));
         var ready = assertInstanceOf(PreparationResult.Ready.class, preparation.prepare(preparation.capture(model),
                 new PreparationRequest(new SolverOverrides(null, null, null, features), Map.of())));
         var result = new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
@@ -440,7 +439,7 @@ class PeriodicSteadyStateSessionTest {
         model.setTimeStep(DT);
         model.setSimulationDuration(1e-4);
         var preparation = new CircuitPreparation();
-        var features = new SolverFeatures(0, false, false, new PeriodicSteadyStateSettings(10e-6, 1e-4, 1000));
+        var features = SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(10e-6, 1e-4, 1000));
         var ready = assertInstanceOf(PreparationResult.Ready.class, preparation.prepare(preparation.capture(model),
                 new PreparationRequest(new SolverOverrides(null, null, null, features), Map.of())));
         int[] polls = {0};

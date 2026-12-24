@@ -29,9 +29,11 @@ public final class CircuitFileWriter {
 
     /** Returns a gzip-compressed UTF-8 circuit with embedded resource bytes. */
     public byte[] write(CircuitModel model) throws IOException {
-        if (!gecko.core.simulation.SimulationTiming.validOutputStart(model.getOutputStartTime(),
-                model.getSimulationDuration())) {
-            throw new IOException("Output start time must be finite and between zero and the stop time.");
+        RunSettings runSettings = model.getRunSettings().withDefaultPreSimulationTimeStep();
+        try {
+            runSettings.requireOutputStart();
+        } catch (IllegalArgumentException error) {
+            throw new IOException(error.getMessage(), error);
         }
         if (!model.getResourceFailures().isEmpty()) {
             throw new IOException("Capture all circuit resources before writing the circuit.");
@@ -61,8 +63,7 @@ public final class CircuitFileWriter {
             text.append("<\\Verbindung>\n");
         }
         var settings = new TreeMap<>(model.getSavedSettings());
-        settings.remove("tOUTPUT_START");
-        settings.remove("transientUic");
+        settings.keySet().removeAll(RunSettings.KEYS);
         settings.remove(AcMetadataCodec.SETTINGS);
         settings.remove(AcMetadataCodec.PROVENANCE);
         settings.remove(HierarchyMetadataCodec.DOCUMENT);
@@ -83,16 +84,7 @@ public final class CircuitFileWriter {
         settings.keySet().removeIf(key -> key.startsWith("<") || key.startsWith("=")
                 || Set.of("e", "c", "eTH", "sp", "verbindungLK", "verbindungCONTROL",
                         "verbindungTHERM", "GeckoFileManager").contains(key));
-        settings.put("tDURATION", Double.toString(model.getSimulationDuration()));
-        if (model.getOutputStartTime() != 0) {
-            settings.put("tOUTPUT_START", Double.toString(model.getOutputStartTime()));
-        }
-        if (model.isTransientUic()) settings.put("transientUic", "1");
-        settings.put("dt", Double.toString(model.getTimeStep()));
-        settings.put("T_pre", Double.toString(model.getPreSimulationTime()));
-        settings.put("dt_pre", Double.toString(model.getPreSimulationTimeStep() > 0 ? model.getPreSimulationTimeStep() : model.getTimeStep()));
-        settings.put("tPAUSE", Double.toString(model.getPauseTime()));
-        settings.put("solverType", Integer.toString(model.getSolverType().getOldGeckoIndex()));
+        settings.putAll(runSettings.tokens());
         settings.put("FileVersion", Integer.toString(model.getFileVersion() > 0 ? model.getFileVersion() : 202));
         settings.put("UniqueFileId", Integer.toString(model.getUniqueFileId()));
         settings.put("dpix", Integer.toString(model.getDisplayPixels()));

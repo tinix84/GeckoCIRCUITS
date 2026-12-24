@@ -1,6 +1,7 @@
 package gecko.rest.service;
 
 import gecko.core.allg.PeriodicSteadyStateSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
 import java.io.ByteArrayInputStream;
@@ -328,7 +329,7 @@ public class SimulationService {
     private static SolverFeatures features(SimulationRequest request) {
         var search = request.getPeriodicSteadyState();
         if (search == null) return SolverFeatures.none();
-        return new SolverFeatures(0, false, false, new PeriodicSteadyStateSettings(
+        return SolverFeatures.none().withPeriodicSteadyState(new PeriodicSteadyStateSettings(
                 search.getPeriod() == null ? Double.NaN : search.getPeriod(),
                 search.getTolerance() == null ? PeriodicSteadyStateSettings.DEFAULT_TOLERANCE : search.getTolerance(),
                 search.getMaxPeriods() == null ? PeriodicSteadyStateSettings.DEFAULT_MAX_PERIODS : search.getMaxPeriods()));
