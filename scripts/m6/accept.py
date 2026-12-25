@@ -6,6 +6,7 @@ outputs (ac_compare.py for .ac, transient_compare.py for .tran), and append one 
 is recorded and the batch continues.
 Runs from WSL. Every file this command writes, including Windows temp and profile folders, stays
 under --output-dir, which must be on a drive with at least 3 GB free (checked before each case).
+The temporary folders are deleted when the batch ends.
 """
 import argparse
 from collections import Counter, defaultdict
@@ -26,12 +27,16 @@ import time
 import zipfile
 
 from ac_compare import FLOORS, compare_case_inputs
+from storage_guard import require_free_space
 from transient_compare import compare as compare_transient
 
 REPO = Path(__file__).resolve().parents[2]
 EVIDENCE = Path('/mnt/d/codex-evidence/gecko-m6-20261124')
+ARCHIVE = Path.home() / 'claude_wsl/gecko-verification/m6-evidence-20261124/LTspice_SMPS.zip'
+INVENTORY = EVIDENCE / 'archive-import-batch-01' / 'combined-classification.json'
+LTSPICE_STOCK = EVIDENCE / 'adi-ltspice-26_1_1' / 'stock' / 'lib'
+TIERS = Path(__file__).with_name('tiers.csv')
 PROFILE = 'ltspice-26.1.1-normal-27c-v1'
-MIN_FREE = 3_000_000_000
 FREQUENCY_RTOL = 1e-12  # Same grid tolerance as the hand qualifications of ID106 to ID119.
 TRANSIENT_POLICY = 'transient-windowed-v2'
 # User decision on #228: the absolute tolerance of a transient case is this fraction of its largest
@@ -53,13 +58,6 @@ def digest(path):
 
 def windows(path):
     return subprocess.run(['wslpath', '-w', str(path)], check=True, capture_output=True, text=True).stdout.strip()
-
-
-def require_space(path):
-    free = shutil.disk_usage(path).free
-    if free < MIN_FREE:
-        raise RuntimeError(f'Storage guard: {free} bytes free under {path}, need {MIN_FREE}. Batch stopped.')
-    return free
 
 
 def execute(stage, command, timeout, **options):
@@ -595,7 +593,11 @@ def markdown(summary, rows):
 
 def select(inventory, analysis, ids):
     prefix = '.' + analysis
-    wanted = None if ids == 'all' else {int(value) for value in ids.split(',')}
+    if ids in ('A', 'B', 'C'):
+        with TIERS.open(newline='', encoding='utf-8') as stream:
+            wanted = {int(row['id']) for row in csv.DictReader(stream) if row['tier'] == ids and row['type'] == prefix}
+    else:
+        wanted = None if ids == 'all' else {int(value) for value in ids.split(',')}
     cases = []
     for item in inventory:
         directives = [d for d in item['original_analyses'] if d.split()[0].casefold() == prefix]
@@ -609,7 +611,7 @@ def prepare(args):
     if str(out).casefold().startswith('/mnt/c'):
         raise RuntimeError('Write outputs to D:, never C:')
     out.mkdir(parents=True)
-    require_space(out)
+    require_free_space(out)
     author, harness, tmp = out / 'author', out / 'harness', out / 'tmp'
     with zipfile.ZipFile(args.archive) as archive:
         archive.extractall(author)
@@ -642,17 +644,15 @@ def prepare(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--analysis', choices=['ac', 'tran'], required=True)
-    parser.add_argument('--ids', required=True, help='"all" or comma-separated archive ids, e.g. 106,113')
+    parser.add_argument('--ids', required=True, help='"all", a tier of tiers.csv (A, B, C), or comma-separated archive ids, e.g. 106,113')
     parser.add_argument('--output-dir', type=Path, required=True, help='new folder on D:')
     parser.add_argument('--timeout', type=int, default=300, help='seconds per stage')
-    parser.add_argument('--inventory', type=Path,
-                        default=EVIDENCE / 'archive-import-batch-01' / 'combined-classification.json')
-    parser.add_argument('--archive', type=Path,
-                        default=Path.home() / 'claude_wsl/gecko-verification/m6-evidence-20261124/LTspice_SMPS.zip')
+    parser.add_argument('--inventory', type=Path, default=INVENTORY)
+    parser.add_argument('--archive', type=Path, default=ARCHIVE)
     parser.add_argument('--jar', type=Path,
                         default=REPO / 'src/modules/gecko-simulation-core/target/gecko-simulation-core-1.0-SNAPSHOT.jar')
     parser.add_argument('--ltspice', type=Path, default=EVIDENCE / 'adi-ltspice-26_1_1' / 'portable' / 'LTspice.exe')
-    parser.add_argument('--ltspice-stock', type=Path, default=EVIDENCE / 'adi-ltspice-26_1_1' / 'stock' / 'lib')
+    parser.add_argument('--ltspice-stock', type=Path, default=LTSPICE_STOCK)
     args = parser.parse_args(argv)
     cases = select(json.loads(args.inventory.read_text(encoding='utf-8')), args.analysis, args.ids)
     if not cases:
@@ -662,7 +662,7 @@ def main(argv=None):
     with (ctx['out'] / 'results.jsonl').open('a', encoding='utf-8') as results:
         for number, case in enumerate(cases, 1):
             try:
-                require_space(ctx['out'])
+                require_free_space(ctx['out'])
             except RuntimeError as error:
                 stopped = str(error)
                 break
@@ -675,6 +675,8 @@ def main(argv=None):
     summary = summarize(rows, stopped)
     (ctx['out'] / 'summary.json').write_text(json.dumps(summary, indent=2))
     (ctx['out'] / 'summary.md').write_text(markdown(summary, rows))
+    for folder in ('tmp', 'windows'):
+        shutil.rmtree(ctx['out'] / folder, ignore_errors=True)
     print(json.dumps({key: summary[key] for key in ('cases', 'accepted', 'failed_by_stage', 'stopped')}))
     return 0 if len(summary['accepted']) == len(cases) else 1
 

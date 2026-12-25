@@ -1,12 +1,17 @@
 # M6 batch acceptance (lean protocol, #198)
 
-Run from WSL in the repository root, after building the core jar once:
+Run from WSL in the repository root, after building the core jar once.
+The WSL disk is a file on `C:`. If `C:` is almost full, build in a worktree on a RAM disk. The offline build only reads the local Maven repository.
 
 ```bash
+git worktree add /dev/shm/gecko-m6 && cd /dev/shm/gecko-m6
+export JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=/dev/shm
 mvn -o -f pom-reactor.xml -pl src/modules/gecko-simulation-core -am -DskipTests package
 python3 -B scripts/m6/accept.py --analysis ac --ids 106,113 --output-dir /mnt/d/claude-m6/my-new-run
 python3 -B scripts/m6/accept.py --analysis ac --ids all --output-dir /mnt/d/claude-m6/my-new-run
 ```
+
+`--ids` also takes a tier: `--analysis ac --ids A` or `--analysis tran --ids B`.
 
 Each case runs four stages, each with its own timeout (`--timeout`, default 300 s):
 `import` (importer `Main` with the 26.1.1 profile, then reopen in core),
@@ -31,11 +36,26 @@ GeckoCIRCUITS records node voltages only in a transient run. The row lists the L
 A first or last sample that differs from a window bound by rounding only (1e-12 of the stop time) counts as on the bound.
 
 The output folder holds `results.jsonl` (one row per case, written as the batch runs), `summary.json` and `summary.md` (failures grouped by stage and normalised message, largest group first) and `cases/<id>/` with every intermediate file.
-The command writes nothing outside the output folder. Windows temp, `%APPDATA%` and `%LOCALAPPDATA%` for LTspice point into it, and the batch stops when its drive has under 3 GB free.
+The command writes nothing outside the output folder. Windows temp, `%APPDATA%` and `%LOCALAPPDATA%` for LTspice point into it. The batch deletes these temporary folders when it ends.
+
+**Storage floor for all commands in this folder:** the drive that a run writes to must have 3 GB free, plus the reserve of the command. No command checks another drive.
+
+## Tier inventory
+
+`tiers.csv` gives the tier (A, B or C) of each of the 379 declared analyses, with the device that decides it. The tier rule is in #48.
+`classify.py` writes the file. It expands each schematic of the pinned archive and runs no simulation.
+
+```bash
+python3 -B scripts/m6/classify.py --check   # compare with tiers.csv, write nothing
+python3 -B scripts/m6/classify.py           # write tiers.csv again after a change of the tier rule
+```
+
+The command prints each model that it cannot resolve. The encrypted vendor models of ids 015, 016, 017, 061 and 244 stay unresolved and count as vendor semiconductor subcircuits. Id 354 uses a diode model that the schematic does not define.
+The tier does not depend on what GeckoCIRCUITS supports. A batch run shows what `main` supports.
 
 # M6 archive scoreboard
 
-Run these commands from the repository root in PowerShell. Use a new run name each time. Outputs stay on D:, and the runner does not delete files.
+Run these commands from the repository root in PowerShell. Use a new run name each time. Outputs stay on D:. The runner deletes only its temporary folder, after a complete run.
 
 ```powershell
 $auditPython = 'C:\Users\tinix\miniconda3\envs\2brain_env\python.exe'
@@ -50,7 +70,7 @@ Inspect the preview, then repeat the command without `--dry-run`. The driver run
 
 The default runtime is the frozen audited baseline. **To test a changed checkout, pass `--runtime-manifest` for that checkout's matching build artifacts.** The manifest contains `java`, `core` and `desktop` objects, each with a `path` and `sha256`. The Java executable must have `javac.exe` beside it. The runner verifies the hashes before use.
 
-Each case needs the 4.2 GB free-space floor plus the 512 MB admission reserve on both drives. Monitoring retains a 32 MB dirty reserve. Evidence and temporary files share the run budget, including earlier modes and the final sibling report. Temporary directories are under `D:\codex-temp\gecko-m6\`.
+Each case needs the 3 GB floor plus the 512 MB admission reserve on the run drive. Monitoring retains a 32 MB dirty reserve. Evidence and temporary files share the run budget, including earlier modes and the final sibling report. Temporary directories are under `D:\codex-temp\gecko-m6\`.
 
 The qualification audit must be an immutable, hash-sealed snapshot. The driver verifies its inventory and carries its historical qualification ledger forward. A new ledger entry requires the separate numerical verification and review specified by issue #48. Parsing or completing an import never creates a numerical acceptance.
 
