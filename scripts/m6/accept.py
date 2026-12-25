@@ -69,9 +69,10 @@ def windows(path):
     return subprocess.run(['wslpath', '-w', str(path)], check=True, capture_output=True, text=True).stdout.strip()
 
 
-def execute(stage, command, timeout, **options):
+def execute(stage, command, timeout, stdout=subprocess.PIPE, **options):
     try:
-        return subprocess.run(command, capture_output=True, text=True, errors='replace', timeout=timeout, **options)
+        return subprocess.run(command, stdout=stdout, stderr=subprocess.PIPE, text=True, errors='replace',
+                              timeout=timeout, **options)
     except subprocess.TimeoutExpired:
         raise StageError(stage, f'timeout after {timeout} s') from None
 
@@ -188,10 +189,21 @@ def root_pins(netlist):
             for fields in map(str.split, root_lines(netlist)) if not fields[0].startswith('.')}
 
 
+def read_gecko(path):
+    """Read an AcMain result. Each trace becomes complex values while the file is read.
+
+    The [re, im] lists of all traces of a long sweep (090: 66 traces of 60001 points) need about 0.8 GB."""
+    def compact(record):
+        for key in record.keys() & {'voltageV', 'currentA', 'currentIntoChildA'}:
+            record[key] = [complex(re, im) for re, im in record[key]]
+        return record
+    with path.open(errors='replace') as data:
+        return json.load(data, object_hook=compact)
+
+
 def gecko_traces(result, netlist):
     """Name Gecko AC observations with LTspice trace keys through the shared root-level device pins."""
     pins = root_pins(netlist)
-    wave = lambda pairs: [complex(re, im) for re, im in pairs]
     traces, conflicts = {}, []
     for group in result['groups']:
         nodes = set()
@@ -204,9 +216,9 @@ def gecko_traces(result, netlist):
         if len(nodes) > 1:
             conflicts.append(sorted(nodes))
         elif nodes and not group['ground'] and nodes != {'0'}:
-            traces[f'v({nodes.pop()})'] = wave(group['voltageV'])
+            traces[f'v({nodes.pop()})'] = group['voltageV']
     for current in result['currents']:
-        values = wave(current['currentA'])
+        values = current['currentA']
         line = re.fullmatch(r'(.+) port ([12])', current['instance'])
         terminal = re.fullmatch(r'(.+) (collector|base|emitter)', current['instance'])
         if terminal:
@@ -223,7 +235,7 @@ def gecko_traces(result, netlist):
     for port in (result.get('hierarchy') or {}).get('ports', []):
         if not port['external']['occurrencePath']:
             key = trace_key(f'Ix({port["external"]["instance"]}:{port["internal"]["instance"]})')
-            traces[key] = wave(port['currentIntoChildA'])
+            traces[key] = port['currentIntoChildA']
     if conflicts:
         raise StageError('compare', f'Gecko node maps to several LTspice nodes: {conflicts[0]}')
     return traces
@@ -535,13 +547,18 @@ def run_case(ctx, case):
             return row
         frequency, reference = read_raw(raw)
 
-        result = execute('gecko', [*JAVA, f'-Djava.io.tmpdir={ctx["tmp"]}',
-                                   '-cp', str(ctx['jar']), 'gecko.core.ac.AcMain', str(model)], ctx['timeout'])
-        if result.returncode:
-            raise StageError('gecko', (result.stderr.strip().splitlines() or [f'exit {result.returncode}'])[0])
-        (folder / 'gecko-ac.json').write_text(result.stdout)
-        row['raw_sha256']['gecko_json'] = digest(folder / 'gecko-ac.json')
-        gecko = json.loads(result.stdout)
+        answer = folder / 'gecko-ac.json'
+        try:
+            with answer.open('wb') as output:  # The text of a long sweep does not go through this process.
+                result = execute('gecko', [*JAVA, f'-Djava.io.tmpdir={ctx["tmp"]}', '-cp', str(ctx['jar']),
+                                           'gecko.core.ac.AcMain', str(model)], ctx['timeout'], stdout=output)
+            if result.returncode:
+                raise StageError('gecko', (result.stderr.strip().splitlines() or [f'exit {result.returncode}'])[0])
+        except StageError:
+            answer.unlink()  # An incomplete result is not evidence.
+            raise
+        row['raw_sha256']['gecko_json'] = digest(answer)
+        gecko = read_gecko(answer)
         row['tool_versions']['java'] = gecko['metadata'].get('javaVersion')
         row['gecko_revision'] = gecko['metadata'].get('executionRevision')
 
