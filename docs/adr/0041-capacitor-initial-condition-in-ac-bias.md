@@ -16,7 +16,7 @@ The AC import accepted `IC=` and did not use it. The averaged power factor circu
 
 | Option | Pros | Cons |
 |---|---|---|
-| Use the value only as a start vector | The bias is a true equilibrium | The result is different from LTspice, for example by 4 % in id 251 |
+| Use the value only as a start vector | The bias is a true equilibrium | The bias is different from LTspice, which keeps the DC current of the capacitor |
 | **Hold the voltage** | It gives the LTspice result | The bias is not an equilibrium: the capacitor has a DC current |
 
 ## Decision and rationale
