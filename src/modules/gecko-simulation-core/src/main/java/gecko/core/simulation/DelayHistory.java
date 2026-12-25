@@ -11,8 +11,10 @@ final class DelayHistory implements SpiceValue.Past {
     private final ArrayList<double[]> rows = new ArrayList<>();
     private double time;
 
-    DelayHistory(double[] delays) {
+    /** @param fromRest whether each value is 0 before the start, as in LTspice with UIC. Otherwise the first value holds. */
+    DelayHistory(double[] delays, boolean fromRest) {
         this.delays = delays.clone();
+        if (fromRest) rows.add(new double[delays.length + 1]);
         double maximum = 0;
         for (double delay : delays) maximum = Math.max(maximum, delay);
         longest = maximum;
@@ -41,7 +43,7 @@ final class DelayHistory implements SpiceValue.Past {
         return Math.max(0, (time - delays[call] - last) / (time - last));
     }
 
-    /** The part of the committed values in the delayed value. LTspice holds the first value before the start. */
+    /** The part of the committed values in the delayed value. The first row holds before the start. */
     @Override public double held(int call) {
         if (rows.isEmpty() || delays[call] == 0) return 0;
         double target = time - delays[call];

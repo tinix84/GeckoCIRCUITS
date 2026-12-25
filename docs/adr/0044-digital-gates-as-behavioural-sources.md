@@ -28,7 +28,7 @@ A probe circuit in LTspice 26.1.1 gave these rules [S, High]:
 
 The source is `I = V(q,com) - if(logic, Vhigh, Vlow)`, which is the level behind 1 Ω as a Norton source. It adds no node and no branch current. The import puts the sources in a column to the right of the drawing and connects them with net labels. It gives a label to each gate net that has none.
 
-`delay(x, t)` keeps the committed values of its argument and interpolates between them. A delay that is shorter than the step uses a part of the present value, with the correct derivative. Before the first step, the function returns its argument.
+`delay(x, t)` keeps the committed values of its argument and interpolates between them. A delay that is shorter than the step uses a part of the present value, with the correct derivative. Before the first step, the function returns its argument, but with UIC it returns 0. LTspice 26.1.1 starts a delayed gate in the same way.
 
 The import refuses all other gate parameters, for example `Trise`, and all other symbols of the `Digital` folder.
 

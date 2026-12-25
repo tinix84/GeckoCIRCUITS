@@ -142,7 +142,7 @@ final class TransientSemiconductors {
         });
         int row = law.current() ? -1 : netlist.getNodeMax() + netlist.getVoltageSourceNumber(element);
         return new Source(element, row, compiled, probes,
-                compiled.transientOnly() ? new DelayHistory(compiled.delays()) : null);
+                compiled.transientOnly() ? new DelayHistory(compiled.delays(), model.isTransientUic()) : null);
     }
 
     /** Finds the public node of a SPICE name, without regard to case, through the terminal labels and aliases of the flat circuit. */

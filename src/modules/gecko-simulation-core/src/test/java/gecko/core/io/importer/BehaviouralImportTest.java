@@ -438,6 +438,28 @@ class BehaviouralImportTest {
         }
     }
 
+    /** As measured in LTspice 26.1.1: a delayed value is 0 before a start with UIC. */
+    @ParameterizedTest
+    @CsvSource({"'', 3", "uic, 0"})
+    void aDelayStartsFromZeroOnlyWithUic(String uic, double early) throws Exception {
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+                * delay of a constant
+                V1 in 0 3
+                B1 a 0 V=delay(V(in),1u)
+                R1 a 0 1k
+                .tran 0 2u 0 100n %s
+                .end
+                """.formatted(uic), "delay.cir");
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.toString());
+        var result = new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        float[] delayed = result.getSignalData(Arrays.asList(result.getSignalNames()).indexOf("V_" + component(model, "R1").getTerminalXLabels()[0]));
+        assertEquals(early, delayed[5], 1e-6);
+        assertEquals(3, delayed[delayed.length - 1], 1e-6);
+    }
+
     /** Each source is its own path to ground, so the solver must not add a reference conductance to its node. */
     @Test
     void sourcesThatConductKeepTheirLevelsWithoutAResistor() throws Exception {
