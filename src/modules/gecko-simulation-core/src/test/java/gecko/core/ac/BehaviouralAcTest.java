@@ -3,6 +3,8 @@ package gecko.core.ac;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
 import gecko.core.io.CircuitModel;
+import gecko.core.io.importer.ImportChoices;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import gecko.core.io.importer.SpiceImporter;
 import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.PreparationRequest;
@@ -10,6 +12,7 @@ import gecko.core.preparation.PreparationResult;
 import java.io.ByteArrayInputStream;
 import java.util.Map;
 import java.util.function.BiFunction;
+import java.util.function.DoubleUnaryOperator;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -99,6 +102,57 @@ class BehaviouralAcTest {
             assertTrue(error.getMessage().toLowerCase().contains(expression.substring(2, expression.length() - 1).toLowerCase()),
                     error.getMessage());
         }
+    }
+
+    /** The averaged buck-boost of archive id 078 in a slow voltage loop. LTspice needs source stepping (issue #230). */
+    @Test
+    void settlesAnAveragedConverterInAClosedLoop() {
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+                .ac dec 1 1 10
+                Vin a 0 40
+                L1 c xl 250u Rser=1m
+                Rl xl 0 50m
+                C1 out esr 680u
+                Resr esr 0 10m
+                R1 out 0 6
+                B5 amp 0 V=10k*(12+v(out))
+                Lol amp filt 100k Rser=1m
+                Rol filt err 100m
+                Col err inj 1k
+                Vac inj 0 0 AC 1
+                B1 d 0 V=limit(v(err)/2,0.05,0.95)
+                B2 dp 0 V=limit(2*250u*100k*i(Vs)/(v(d)*v(a,cx)+1u)-v(d),0.05,1-v(d))
+                B3 a out I=v(d)/(v(d)+v(dp))*i(Vs)
+                B4 cx out V=v(d)/(v(d)+v(dp))*v(a,out)
+                Vs cx cz 0
+                Rs cz c 1m
+                """, "loop.cir");
+        assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
+        String out = node(model, "R1", 0);
+        // The volt-second balance with 52 mOhm in series: Vout = -Vin D / ((1 - D) (1 + 52m / (6 (1 - D)^2))).
+        DoubleUnaryOperator law = duty ->
+                -40 * duty / ((1 - duty) * (1 + 0.052 / (6 * (1 - duty) * (1 - duty))));
+        double low = 0.05, high = 0.5;
+        while (high - low > 1e-12) {
+            double duty = (low + high) / 2;
+            if (law.applyAsDouble(duty) > -12) low = duty; else high = duty;
+        }
+        double slope = (law.applyAsDouble(low + 1e-6) - law.applyAsDouble(low - 1e-6)) / 2e-6;
+        assertClose(new Complex(slope / 2, 0), voltage(solve(model), out, 0), 1e-3);
+    }
+
+    /** The start vector is 0 V, thus the first solve must hold 1/v(period). LTspice limits 1/0 and continues. */
+    @Test
+    void startsALawThatIsNotFiniteAtZero() {
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+                .ac dec 1 1k 10k
+                V1 ton 0 2 AC 1
+                B1 period 0 V=v(ton)+3
+                B2 rate 0 V=1/v(period)
+                R1 rate 0 1k
+                """, "rate.cir");
+        assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
+        assertClose(new Complex(-1.0 / 25, 0), voltage(solve(model), node(model, "R1", 0), 0), 1e-9);
     }
 
     /** Selects the laws. The importer names nodes N1, N2, ..., so laws read node names from the imported terminals. */

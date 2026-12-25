@@ -35,3 +35,4 @@
 | 2026-12-25 | [ADR-0037: Resolve block parameters with the scope rules of LTspice](0037-ltspice-parameter-scope.md) |
 | 2026-12-25 | [ADR-0038: Solve coupled inductors with branch currents in AC analysis](0038-inductor-coupling-ac.md) |
 | 2026-12-25 | [ADR-0039: Solve ideal and exponential diodes in one AC bias](0039-one-bias-solve-for-both-diode-laws.md) |
+| 2026-12-25 | [ADR-0040: Settle a difficult AC bias from rest](0040-dc-bias-continuation.md) |

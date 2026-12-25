@@ -162,9 +162,38 @@ public final class AcExecutionPlan {
         }
     }
 
-    /** A behavioural source (ADR-0033). */
-    private record BehaviouralDevice(int branch, SpiceValue.Behaviour law, BehaviouralProbes probes) {
-        SpiceValue.Behaviour.Point at(Complex[] bias) { return law.at(values(bias)); }
+    /**
+     * A behavioural source (ADR-0033).
+     *
+     * @param follow the part of the distance from {@code held} to the value of the law that the output moves. It is 1
+     *               except in the pseudo-transient of the bias.
+     */
+    private record BehaviouralDevice(int branch, SpiceValue.Behaviour law, BehaviouralProbes probes, double follow, double held) {
+        BehaviouralDevice(int branch, SpiceValue.Behaviour law, BehaviouralProbes probes) { this(branch, law, probes, 1, 0); }
+
+        BehaviouralDevice following(double part, double from) { return new BehaviouralDevice(branch, law, probes, part, from); }
+
+        SpiceValue.Behaviour.Point at(Complex[] bias) {
+            if (follow == 1) return law.at(values(bias));
+            SpiceValue.Behaviour.Point point;
+            try {
+                point = law.at(values(bias));
+            } catch (IllegalArgumentException nonfinite) {
+                // The path can cross a pole of the law, such as 1/v(period) at 0 V. The last solve does not accept one.
+                return new SpiceValue.Behaviour.Point(held, new double[law.probes().size()], -1);
+            }
+            double[] gradient = Arrays.stream(point.gradient()).map(slope -> follow * slope).toArray();
+            return new SpiceValue.Behaviour.Point(Math.fma(follow, point.value() - held, held), gradient, point.branches());
+        }
+
+        boolean finiteAt(Complex[] bias) {
+            try {
+                at(bias);
+                return true;
+            } catch (IllegalArgumentException nonfinite) {
+                return false;
+            }
+        }
 
         double[] values(Complex[] bias) { return probes.values(row -> bias[row].real()); }
 
@@ -494,7 +523,12 @@ public final class AcExecutionPlan {
                         bias = solveBipolarBias(prepared, biasDiodes, List.of(), sources, nextCurrent);
                     } catch (IllegalArgumentException stepped) {
                         direct.addSuppressed(stepped);
-                        throw direct;
+                        try {
+                            bias = settlePseudoTransient(prepared, biasDiodes, sources, nextCurrent);
+                        } catch (IllegalArgumentException unsettled) {
+                            direct.addSuppressed(unsettled);
+                            throw direct;
+                        }
                     }
                 }
                 diodeOperatingPoints = commitDiodeBias(prepared, biasDiodes, bias);
@@ -622,7 +656,11 @@ public final class AcExecutionPlan {
     /** Newton bias of diodes and behavioural sources (ADR-0033, ADR-0039). */
     private static Complex[] solveNewtonBias(List<Branch> branches, Map<Integer, BiasDiode> diodes,
             List<BehaviouralDevice> sources, int size) {
-        BiasEquations fixed = linearBiasEquations(branches, diodes, size);
+        return solveNewtonBias(branches, diodes, sources, linearBiasEquations(branches, diodes, size), new double[size], 1);
+    }
+
+    private static Complex[] solveNewtonBias(List<Branch> branches, Map<Integer, BiasDiode> diodes,
+            List<BehaviouralDevice> sources, BiasEquations fixed, double[] start, double slack) {
         var problem = new DampedNewton.Problem<BiasEquations>() {
             @Override public DampedNewton.Trial<BiasEquations> evaluate(double[] solution) {
                 Complex[] bias = complex(solution);
@@ -637,15 +675,117 @@ public final class AcExecutionPlan {
             }
 
             @Override public boolean converged(DampedNewton.Trial<BiasEquations> trial, double[] next) {
-                return trial.error() <= 1e-12 && biasConverged(branches, diodes, sources, complex(trial.solution()), complex(next));
+                return trial.error() <= 1e-12 * slack
+                        && biasConverged(branches, diodes, sources, complex(trial.solution()), complex(next), slack);
             }
         };
-        var result = DampedNewton.solve(problem, problem.evaluate(new double[size]), 51);
+        var result = DampedNewton.solve(problem, problem.evaluate(finiteStart(branches, diodes, sources, fixed, start)), 51);
         return switch (result.status()) {
             case CONVERGED -> complex(result.last().solution());
             case STALLED -> throw new IllegalArgumentException("The " + biasName(sources) + " DC bias cannot reduce its residual.");
             case LIMIT -> throw new IllegalArgumentException("The " + biasName(sources) + " DC bias did not converge.");
         };
+    }
+
+    /**
+     * Moves a start vector at which a law is not finite, such as {@code 1/v(period)} at 0 V. Each such law holds the
+     * value 0 for one linear solve. LTspice continues with a limited value from the same start.
+     */
+    private static double[] finiteStart(List<Branch> branches, Map<Integer, BiasDiode> diodes,
+            List<BehaviouralDevice> sources, BiasEquations fixed, double[] start) {
+        // One solve gives a value to the nodes that a held law reads. A chain of such laws needs one solve for each.
+        for (int solves = 0; solves < sources.size(); solves++) {
+            Complex[] bias = complex(start);
+            var finite = sources.stream().filter(source -> source.finiteAt(bias)).toList();
+            if (finite.size() == sources.size()) break;
+            var held = diodeBiasEquations(branches, diodes, finite, fixed, bias);
+            start = Arrays.stream(solve(held.matrix, held.rhs)).mapToDouble(Complex::real).toArray();
+        }
+        return start;
+    }
+
+    private static final double PATH_SLACK = 1e4; // The path only gives a start to the last solve.
+    private static final double SOURCE_LAG = 1e-6; // s, less than the time constants of a converter and its control
+    private static final double FIRST_STEP = 1e-5; // s, so that the first step can jump across a pole of a law near 0 V
+
+    /**
+     * Follows the inductors and capacitors of the circuit from rest with implicit Euler steps that increase. Each
+     * behavioural source follows its law with a short lag, because a loop of such sources stores no energy. A state
+     * that does not change is a DC solution, for each step size. Thus the path sets only the start of the last solve.
+     */
+    private static Complex[] settlePseudoTransient(List<Branch> branches, Map<Integer, BiasDiode> diodes,
+            List<BehaviouralDevice> sources, int size) {
+        var fixed = linearBiasEquations(branches, diodes, size);
+        double[] state = new double[size], currents = new double[branches.size()];
+        double[] outputs = new double[sources.size()];
+        double step = FIRST_STEP;
+        // ponytail: a fixed attempt cap. A circuit that oscillates at rest reports nonconvergence.
+        for (int attempt = 0; attempt < 1000 && step >= 1e-15; attempt++) {
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException("The AC bias solve was stopped.");
+            boolean last = step > 1e6;
+            try {
+                if (last) return solveNewtonBias(branches, diodes, sources, fixed, state, 1);
+                double s = 1 / step;
+                var lagging = new ArrayList<BehaviouralDevice>();
+                for (var source : sources) lagging.add(source.following(step / (step + SOURCE_LAG), outputs[lagging.size()]));
+                Complex[] solved = solveNewtonBias(branches, diodes, lagging,
+                        eulerEquations(branches, diodes, fixed, state, currents, s), state, PATH_SLACK);
+                double[] next = Arrays.stream(solved).mapToDouble(Complex::real).toArray();
+                for (int i = 0; i < currents.length; i++) {
+                    var branch = branches.get(i);
+                    if (branch.currentRow >= 0 || branch.gain != null || branch.immittance == null || diodes.containsKey(i)) continue;
+                    currents[i] = branch.immittance.evaluate(new Complex(s, 0)).real() * voltage(next, branch)
+                            + memoryCurrent(branch, state, currents[i], s);
+                }
+                outputs = lagging.stream().mapToDouble(source -> source.at(solved).value()).toArray();
+                state = next;
+                step *= 2;
+            } catch (IllegalArgumentException failed) {
+                step /= 8;
+            }
+        }
+        throw new IllegalArgumentException("The nonlinear DC bias does not settle from rest.");
+    }
+
+    /** The linear bias equations of one Euler step, with {@code s} the reciprocal of the step. */
+    private static BiasEquations eulerEquations(List<Branch> branches, Map<Integer, BiasDiode> diodes,
+            BiasEquations fixed, double[] state, double[] currents, double s) {
+        int size = state.length;
+        var matrix = new Complex[size][size];
+        for (var row : matrix) Arrays.fill(row, Complex.ZERO);
+        var rhs = fixed.rhs.clone();
+        for (int i = 0; i < branches.size(); i++) {
+            if (diodes.containsKey(i)) continue;
+            var branch = branches.get(i);
+            int p = branch.positive, n = branch.negative, row = branch.currentRow;
+            if (branch.capacitance > 0) {
+                double admittance = s * branch.capacitance;
+                add(matrix, p, row, Complex.ONE);
+                add(matrix, n, row, Complex.ONE.scale(-1));
+                add(matrix, row, p, new Complex(-admittance, 0));
+                add(matrix, row, n, new Complex(admittance, 0));
+                add(matrix, row, row, Complex.ONE);
+                rhs[row] = new Complex(-admittance * voltage(state, branch), 0);
+            } else {
+                stamp(matrix, rhs.clone(), branch, new Complex(s, 0), 0);
+                if (branch.immittance == null) continue;
+                double memory = branch.immittance.evaluate(new Complex(s, 0)).real()
+                        - branch.immittance.evaluate(Complex.ZERO).real();
+                if (row >= 0) rhs[row] = rhs[row].subtract(new Complex(memory * state[row], 0));
+                else stampCurrent(rhs, p, n, new Complex(memoryCurrent(branch, state, currents[i], s), 0));
+            }
+        }
+        return new BiasEquations(matrix, rhs);
+    }
+
+    /** @return the current that an admittance keeps from the last step: an inductor keeps its current, a capacitor its voltage */
+    private static double memoryCurrent(Branch branch, double[] state, double current, double s) {
+        double now = branch.immittance.evaluate(new Complex(s, 0)).real(), rest = branch.immittance.evaluate(Complex.ZERO).real();
+        return now < rest ? (1 - now / rest) * current : (rest - now) * voltage(state, branch);
+    }
+
+    private static double voltage(double[] state, Branch branch) {
+        return (branch.positive < 0 ? 0 : state[branch.positive]) - (branch.negative < 0 ? 0 : state[branch.negative]);
     }
 
     /** The segment of an ideal diode. An exponential law is smooth and has one segment. */
@@ -660,22 +800,24 @@ public final class AcExecutionPlan {
 
     /** Checks the voltage of each diode and the value of each probe. */
     private static boolean biasConverged(List<Branch> branches, Map<Integer, BiasDiode> diodes,
-            List<BehaviouralDevice> sources, Complex[] bias, Complex[] next) {
+            List<BehaviouralDevice> sources, Complex[] bias, Complex[] next, double slack) {
         for (int index : diodes.keySet()) {
             var branch = branches.get(index);
-            if (!settled(branchVoltage(bias, branch), branchVoltage(next, branch))) return false;
+            if (!settled(branchVoltage(bias, branch), branchVoltage(next, branch), slack)) return false;
         }
         for (var source : sources) {
             double[] values = source.values(bias), corrected = source.values(next);
             for (int k = 0; k < values.length; k++) {
-                if (!settled(values[k], corrected[k])) return false;
+                if (!settled(values[k], corrected[k], slack)) return false;
             }
         }
         return true;
     }
 
-    static boolean settled(double value, double next) {
-        return Math.abs(next - value) <= 1e-10 + 1e-9 * Math.abs(value);
+    static boolean settled(double value, double next) { return settled(value, next, 1); }
+
+    private static boolean settled(double value, double next, double slack) {
+        return Math.abs(next - value) <= slack * (1e-10 + 1e-9 * Math.abs(value));
     }
 
     private static String biasName(List<BehaviouralDevice> sources) {
