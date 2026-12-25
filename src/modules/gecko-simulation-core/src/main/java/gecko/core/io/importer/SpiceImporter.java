@@ -196,7 +196,7 @@ public final class SpiceImporter {
                     continue;
                 }
             }
-            if (directive.equals(".four")) {
+            if (List.of(".four", ".meas", ".measure").contains(directive)) {
                 model.addConversionIssue(new ImportIssue(ImportIssue.IGNORED_DIRECTIVE, "SPICE", directive,
                         "The import ignores \"" + text.strip() + "\". It evaluates results and does not change the circuit.",
                         model.getFilePath() + ":" + line.number(), false));

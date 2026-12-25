@@ -497,10 +497,13 @@ class LtspiceImporterTest {
         }
     }
 
-    @Test void recordsAFourierDirectiveAsANote() throws Exception {
-        var issues = roundTrip(convert(fixture("rc.asc") + "\nTEXT 0 224 Left 2 !.four 50 10 -1 V(out)")).getConversionIssues();
+    @ParameterizedTest
+    @ValueSource(strings = {".four 50 10 -1 V(out)", ".meas tran peak max V(out)", ".measure tran peak max V(out)"})
+    void recordsIgnoredDirectivesAsNotes(String directive) throws Exception {
+        var issues = roundTrip(convert(fixture("rc.asc") + "\nTEXT 0 224 Left 2 !" + directive)).getConversionIssues();
         assertEquals(List.of("IGNORED_DIRECTIVE"), issues.stream().map(issue -> issue.code()).toList());
         assertTrue(issues.getFirst().note());
+        assertTrue(issues.getFirst().message().contains(directive), issues.getFirst().message());
     }
 
     @Test void bareParameterLoggingStillRequiresAnAdmittedAnalysis() throws Exception {
