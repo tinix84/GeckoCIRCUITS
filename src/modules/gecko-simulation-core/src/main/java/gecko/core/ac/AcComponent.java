@@ -503,8 +503,27 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         @Override public List<String> labels(Map<String, String> scope, SpicePorts type) { return List.of(modelName + (transientLaw ? " (exponential transient)" : " (exponential AC)")); }
     }
 
-    public record EvaluatedDiode(double forwardVoltage, double onResistance, double offResistance) {
+    public record EvaluatedDiode(double forwardVoltage, double onResistance, double offResistance) implements BiasDiode {
+        private record Segment(double current, double conductance) implements BiasDiode.Point {
+            @Override public Complex admittance(Complex s) { return new Complex(conductance, 0); }
+        }
+
         double conductance(boolean on) { return 1 / (on ? onResistance : offResistance); }
+
+        @Override public boolean forward(double voltage) { return voltage > forwardVoltage; }
+
+        @Override public BiasDiode.Point at(double voltage) {
+            boolean on = forward(voltage);
+            double slope = conductance(on);
+            return new Segment(on ? Math.fma(slope, voltage - forwardVoltage, conductance(false) * forwardVoltage)
+                    : slope * voltage, slope);
+        }
+
+        @Override public void checkBias(double voltage, String instance) {
+            if (AcExecutionPlan.settled(voltage, forwardVoltage)) {
+                throw new IllegalArgumentException("The DC diode bias is at a nonsmooth threshold.");
+            }
+        }
     }
 
     public record Controlled(String expression, boolean laplace) implements Law {

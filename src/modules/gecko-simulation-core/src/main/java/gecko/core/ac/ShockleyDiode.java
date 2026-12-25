@@ -3,7 +3,7 @@ package gecko.core.ac;
 /** Evaluation of a Shockley junction at the nominal LTspice temperature of 27 °C. */
 public record ShockleyDiode(double saturationCurrent, double emissionCoefficient, double resistance, double transitTime,
                      double junctionCapacitance, double junctionPotential, double gradingCoefficient,
-                     double breakdownVoltage, double breakdownCurrent) {
+                     double breakdownVoltage, double breakdownCurrent) implements BiasDiode {
     ShockleyDiode(double saturationCurrent, double emissionCoefficient, double resistance, double transitTime) {
         this(saturationCurrent, emissionCoefficient, resistance, transitTime, 0, 1, 0.5, Double.POSITIVE_INFINITY, 1e-10);
     }
@@ -23,19 +23,20 @@ public record ShockleyDiode(double saturationCurrent, double emissionCoefficient
         }
     }
 
-    record Point(double current, double junctionConductance, double seriesResistance, double chargeSlope) {
-        double conductance() {
+    record Point(double current, double junctionConductance, double seriesResistance, double chargeSlope)
+            implements BiasDiode.Point {
+        @Override public double conductance() {
             double slope = junctionConductance + GMIN;
             return slope / (1 + seriesResistance * slope);
         }
 
-        Complex admittance(Complex s) {
+        @Override public Complex admittance(Complex s) {
             var junction = new Complex(junctionConductance + GMIN, 0).add(s.scale(chargeSlope));
             return junction.divide(Complex.ONE.add(junction.scale(seriesResistance)));
         }
     }
 
-    Point at(double voltage) {
+    @Override public Point at(double voltage) {
         double scale = emissionCoefficient * THERMAL_VOLTAGE;
         double junctionVoltage = voltage;
         if (resistance > 0 && voltage != 0) {
@@ -66,6 +67,15 @@ public record ShockleyDiode(double saturationCurrent, double emissionCoefficient
      */
     boolean breaksDown(double voltage) {
         return breakdownCurrent / THERMAL_VOLTAGE * Math.exp(-(voltage + breakdownVoltage) / THERMAL_VOLTAGE) > 1e-6 * GMIN;
+    }
+
+    @Override public boolean forward(double voltage) { return voltage > 0; }
+
+    @Override public void checkBias(double voltage, String instance) {
+        if (breaksDown(voltage)) {
+            throw new IllegalArgumentException("The exponential diode " + instance
+                    + " reaches reverse breakdown at its DC bias, which the AC law does not model.");
+        }
     }
 
     static double depletion(double capacitance, double voltage, double potential, double exponent) {

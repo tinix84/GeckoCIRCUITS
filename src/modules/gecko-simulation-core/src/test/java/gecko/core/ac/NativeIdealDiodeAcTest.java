@@ -94,6 +94,45 @@ class NativeIdealDiodeAcTest {
         }
     }
 
+    /** The usual clamp of an averaged model: a source reads a node that an ideal diode holds (ADR-0039). */
+    @Test
+    void solvesIdealAndExponentialDiodesWithABehaviouralSource() throws Exception {
+        var model = roundTrip(new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES, OptInLaw.EXPONENTIAL_DIODES)).convert("""
+                .ac dec 1 10 100
+                V1 rail 0 5 AC 1
+                R1 rail leaf 1k
+                D1 leaf 0 clamp
+                B1 square 0 V=10*v(leaf)*v(leaf)
+                R2 square knee 1k
+                D2 knee 0 junction
+                .model junction D(Is=10f)
+                """ + MODEL, "mixed.cir"));
+        var plan = new AcExecutionPlan(model);
+        var result = plan.execute();
+        // (5 - v) / 1k = 0.5 / 1meg + (v - 0.5) / 10
+        double leaf = (5e-3 - 0.5e-6 + 0.05) / (1e-3 + 0.1), slope = 1e-3 / (1e-3 + 0.1);
+        near(new Complex(slope, 0), voltage(result, "D1", 1, 0));
+        near(new Complex(20 * leaf * slope, 0), voltage(result, "R2", 1, 0));
+        var knee = plan.diodeOperatingPoints().getLast();
+        assertEquals("D2", knee.instance());
+        assertEquals((10 * leaf * leaf - knee.voltageV()) / 1000, knee.currentA(), 1e-11);
+        near(voltage(result, "R2", 1, 0).scale(1 / (1 + 1000 * knee.conductanceS())), voltage(result, "D2", 1, 0));
+    }
+
+    @Test
+    void findsTheSegmentOfMoreThanTwoIdealDiodes() {
+        var plan = new AcExecutionPlan(importDeck("""
+                V1 a 0 5 AC 1
+                R1 a b 1k
+                D1 b 0 clamp
+                R2 a c 1k
+                D2 0 c clamp
+                R3 a d 1k
+                D3 d b clamp
+                """ + MODEL));
+        assertEquals(List.of(true, false, true), plan.diodeOperatingPoints().stream().map(point -> point.forward()).toList());
+    }
+
     @Test
     void refusesToSubstituteTheLegacyTransientDiodeForAnAcLaw() {
         var model = importDeck("V1 rail 0 1 AC 1\nR1 rail leaf 1k\nD1 leaf 0 clamp\n" + MODEL);

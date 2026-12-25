@@ -19,8 +19,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
+import java.util.stream.LongStream;
 
 /** Prepared linear AC network. Each execution stamps and solves its own equations. */
 public final class AcExecutionPlan {
@@ -471,40 +473,37 @@ public final class AcExecutionPlan {
                 && (!inductors.isEmpty() || frequencyDependentGain)) {
             throw new IllegalArgumentException("Nonlinear DC bias requires static gains and nonzero inductor series resistance.");
         }
-        if (!exponentialDiodes.isEmpty() && !diodes.isEmpty()) {
-            throw new IllegalArgumentException("Use one diode law in an AC bias solve.");
-        }
-        if ((!sources.isEmpty() || !charges.isEmpty()) && !diodes.isEmpty()) {
-            throw new IllegalArgumentException("Use exponential diodes with AC behavioural sources.");
-        }
+        var biasDiodes = new TreeMap<Integer, BiasDiode>(diodes);
+        biasDiodes.putAll(exponentialDiodes);
+        // One or two ideal diodes alone have a direct solution for each combination of segments.
+        boolean enumerate = exponentialDiodes.isEmpty() && diodes.size() <= 2;
         Complex[] bias = null;
         if (bipolars.isEmpty()) {
             bipolarStamps = List.of();
             if (sources.isEmpty() && charges.isEmpty()) {
-                diodeOperatingPoints = exponentialDiodes.isEmpty()
+                diodeOperatingPoints = enumerate
                         ? (diodes.isEmpty() ? List.of() : linearizeDiodes(prepared, diodes, nextCurrent))
-                        : commitDiodeBias(prepared, exponentialDiodes,
-                                solveExponentialBias(prepared, exponentialDiodes, sources, nextCurrent));
+                        : commitDiodeBias(prepared, biasDiodes,
+                                solveNewtonBias(prepared, biasDiodes, sources, nextCurrent));
             } else {
                 try {
-                    bias = solveExponentialBias(prepared, exponentialDiodes, sources, nextCurrent);
+                    bias = solveNewtonBias(prepared, biasDiodes, sources, nextCurrent);
                 } catch (IllegalArgumentException direct) {
                     // Like LTspice, step the sources when direct Newton fails.
                     try {
-                        bias = solveBipolarBias(prepared, exponentialDiodes, List.of(), sources, nextCurrent);
+                        bias = solveBipolarBias(prepared, biasDiodes, List.of(), sources, nextCurrent);
                     } catch (IllegalArgumentException stepped) {
                         direct.addSuppressed(stepped);
                         throw direct;
                     }
                 }
-                diodeOperatingPoints = commitDiodeBias(prepared, exponentialDiodes, bias);
+                diodeOperatingPoints = commitDiodeBias(prepared, biasDiodes, bias);
             }
         } else {
-            if (!diodes.isEmpty()) throw new IllegalArgumentException("Use exponential diodes with AC bipolar transistors.");
-            Complex[] solved = solveBipolarBias(prepared, exponentialDiodes, bipolars, sources, nextCurrent);
+            Complex[] solved = solveBipolarBias(prepared, biasDiodes, bipolars, sources, nextCurrent);
             bias = solved;
             bipolarStamps = bipolars.stream().map(device -> new LinearBipolar(device, device.at(solved))).toList();
-            diodeOperatingPoints = commitDiodeBias(prepared, exponentialDiodes, bias);
+            diodeOperatingPoints = commitDiodeBias(prepared, biasDiodes, bias);
         }
         var linearSources = new ArrayList<LinearBehavioural>();
         for (var source : sources) linearSources.add(new LinearBehavioural(source, prepared.get(source.branch), source.at(bias).gradient()));
@@ -526,9 +525,6 @@ public final class AcExecutionPlan {
 
     private static List<DiodeOperatingPoint> linearizeDiodes(List<Branch> branches,
             Map<Integer, AcComponent.EvaluatedDiode> diodes, int size) {
-        if (diodes.size() > 2) {
-            throw new IllegalArgumentException("Use at most two ideal diodes in the bounded AC operating point.");
-        }
         var indices = List.copyOf(diodes.keySet());
         List<DiodeOperatingPoint> accepted = null;
         boolean closeToThreshold = false;
@@ -623,15 +619,16 @@ public final class AcExecutionPlan {
         }
     }
 
-    /** Newton bias of exponential diodes and behavioural sources (ADR-0033). */
-    private static Complex[] solveExponentialBias(List<Branch> branches, Map<Integer, ShockleyDiode> diodes,
+    /** Newton bias of diodes and behavioural sources (ADR-0033, ADR-0039). */
+    private static Complex[] solveNewtonBias(List<Branch> branches, Map<Integer, BiasDiode> diodes,
             List<BehaviouralDevice> sources, int size) {
         BiasEquations fixed = linearBiasEquations(branches, diodes, size);
         var problem = new DampedNewton.Problem<BiasEquations>() {
             @Override public DampedNewton.Trial<BiasEquations> evaluate(double[] solution) {
                 Complex[] bias = complex(solution);
-                BiasEquations equations = exponentialBiasEquations(branches, diodes, sources, fixed, bias);
-                long[] outcomes = sources.stream().mapToLong(source -> source.at(bias).branches()).toArray();
+                BiasEquations equations = diodeBiasEquations(branches, diodes, sources, fixed, bias);
+                long[] outcomes = LongStream.concat(sources.stream().mapToLong(source -> source.at(bias).branches()),
+                        diodes.entrySet().stream().mapToLong(diode -> segment(branches, diode, bias))).toArray();
                 return new DampedNewton.Trial<>(solution, equations.residualAt(bias, fixed), outcomes, equations);
             }
 
@@ -651,12 +648,18 @@ public final class AcExecutionPlan {
         };
     }
 
+    /** The segment of an ideal diode. An exponential law is smooth and has one segment. */
+    private static long segment(List<Branch> branches, Map.Entry<Integer, BiasDiode> diode, Complex[] bias) {
+        return diode.getValue() instanceof AcComponent.EvaluatedDiode ideal
+                && ideal.forward(branchVoltage(bias, branches.get(diode.getKey()))) ? 1 : 0;
+    }
+
     private static Complex[] complex(double[] values) {
         return Arrays.stream(values).mapToObj(value -> new Complex(value, 0)).toArray(Complex[]::new);
     }
 
-    /** Checks the voltage of each exponential diode and the value of each probe. */
-    private static boolean biasConverged(List<Branch> branches, Map<Integer, ShockleyDiode> diodes,
+    /** Checks the voltage of each diode and the value of each probe. */
+    private static boolean biasConverged(List<Branch> branches, Map<Integer, BiasDiode> diodes,
             List<BehaviouralDevice> sources, Complex[] bias, Complex[] next) {
         for (int index : diodes.keySet()) {
             var branch = branches.get(index);
@@ -671,15 +674,15 @@ public final class AcExecutionPlan {
         return true;
     }
 
-    private static boolean settled(double value, double next) {
+    static boolean settled(double value, double next) {
         return Math.abs(next - value) <= 1e-10 + 1e-9 * Math.abs(value);
     }
 
     private static String biasName(List<BehaviouralDevice> sources) {
-        return sources.isEmpty() ? "exponential diode" : "nonlinear";
+        return sources.isEmpty() ? "diode" : "nonlinear";
     }
 
-    private static Complex[] solveBipolarBias(List<Branch> branches, Map<Integer, ShockleyDiode> diodes,
+    private static Complex[] solveBipolarBias(List<Branch> branches, Map<Integer, BiasDiode> diodes,
             List<BipolarDevice> bipolars, List<BehaviouralDevice> sources, int size) {
         double[] weights = new double[size];
         Arrays.fill(weights, 1e3);
@@ -690,39 +693,37 @@ public final class AcExecutionPlan {
             var fixed = linearBiasEquations(branches, diodes, size, fraction);
             bipolars.forEach(device -> device.stampSeries(fixed.matrix));
             return bias -> {
-                var equations = exponentialBiasEquations(branches, diodes, sources, fixed, bias);
+                var equations = diodeBiasEquations(branches, diodes, sources, fixed, bias);
                 bipolars.forEach(device -> device.stampBias(equations.matrix, equations.rhs, bias));
                 long outcomes = 1;
                 for (var source : sources) outcomes = outcomes * 31 + source.at(bias).branches();
+                for (var diode : diodes.entrySet()) outcomes = outcomes * 31 + segment(branches, diode, bias);
                 return new BipolarBias.Equations(equations.matrix, equations.rhs, outcomes);
             };
         });
     }
 
     private static List<DiodeOperatingPoint> commitDiodeBias(List<Branch> branches,
-            Map<Integer, ShockleyDiode> diodes, Complex[] bias) {
+            Map<Integer, BiasDiode> diodes, Complex[] bias) {
         var points = new ArrayList<DiodeOperatingPoint>();
         for (var entry : diodes.entrySet()) {
             int index = entry.getKey();
             var branch = branches.get(index);
             double voltage = branchVoltage(bias, branch);
-            if (entry.getValue().breaksDown(voltage)) {
-                throw new IllegalArgumentException("The exponential diode " + branch.instance
-                        + " reaches reverse breakdown at its DC bias, which the AC law does not model.");
-            }
+            entry.getValue().checkBias(voltage, branch.instance);
             var diode = entry.getValue().at(voltage);
-            points.add(new DiodeOperatingPoint(branch.instance, voltage > 0, voltage,
+            points.add(new DiodeOperatingPoint(branch.instance, entry.getValue().forward(voltage), voltage,
                     diode.current(), diode.conductance()));
             branches.set(index, branch.withAdmittance(diode::admittance));
         }
         return List.copyOf(points);
     }
 
-    private static BiasEquations linearBiasEquations(List<Branch> branches, Map<Integer, ShockleyDiode> diodes, int size) {
+    private static BiasEquations linearBiasEquations(List<Branch> branches, Map<Integer, BiasDiode> diodes, int size) {
         return linearBiasEquations(branches, diodes, size, 1);
     }
 
-    private static BiasEquations linearBiasEquations(List<Branch> branches, Map<Integer, ShockleyDiode> diodes,
+    private static BiasEquations linearBiasEquations(List<Branch> branches, Map<Integer, BiasDiode> diodes,
             int size, double sourceScale) {
         Complex[][] matrix = new Complex[size][size];
         for (var row : matrix) Arrays.fill(row, Complex.ZERO);
@@ -740,7 +741,7 @@ public final class AcExecutionPlan {
         return new BiasEquations(matrix, rhs);
     }
 
-    private static BiasEquations exponentialBiasEquations(List<Branch> branches, Map<Integer, ShockleyDiode> diodes,
+    private static BiasEquations diodeBiasEquations(List<Branch> branches, Map<Integer, BiasDiode> diodes,
             List<BehaviouralDevice> sources, BiasEquations fixed, Complex[] bias) {
         var matrix = new Complex[fixed.matrix.length][];
         for (int row = 0; row < matrix.length; row++) matrix[row] = fixed.matrix[row].clone();
