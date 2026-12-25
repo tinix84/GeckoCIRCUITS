@@ -88,6 +88,25 @@ public final class AcEditorDialogs {
                     return new AcComponent.Passive(text, law.initial());
                 };
             }
+            case AcComponent.LossyCapacitor law -> {
+                var farads = addField(fields, "Capacitance (F)", law.expression());
+                var series = addField(fields, "Series resistance (Ω)", law.series());
+                var parallel = addField(fields, "Parallel resistance (Ω)", law.parallel());
+                updatedLaw = () -> {
+                    var edited = new AcComponent.LossyCapacitor(farads.getText().strip(), series.getText().strip(), parallel.getText().strip());
+                    edited.validate(parameters);
+                    return edited;
+                };
+            }
+            case AcComponent.AcResistance law -> {
+                var ohms = addField(fields, "Resistance (Ω)", law.expression());
+                var acOhms = addField(fields, "AC resistance (Ω)", law.acExpression());
+                updatedLaw = () -> {
+                    var edited = new AcComponent.AcResistance(ohms.getText().strip(), acOhms.getText().strip());
+                    edited.validate(parameters);
+                    return edited;
+                };
+            }
             case AcComponent.Voltage law -> {
                 var dc = addField(fields, "DC value (V)", law.dc());
                 var waveform = addField(fields, "Transient waveform", law.waveform());

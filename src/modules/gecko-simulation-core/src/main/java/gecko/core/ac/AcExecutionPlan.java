@@ -415,6 +415,14 @@ public final class AcExecutionPlan {
                                 -1, s -> new Complex(1 / value, 0), 0, null, Complex.ZERO, 0));
                     }
                 }
+                case AcComponent.LossyCapacitor law -> {
+                    if (type != SpicePorts.CAP) throw wrongLaw(owned);
+                    prepared.add(new Branch(instance, ports[0], ports[1], -1, -1, -1, law.admittance(parameters), 0, null, Complex.ZERO, 0));
+                }
+                case AcComponent.AcResistance law -> {
+                    if (type != SpicePorts.RES) throw wrongLaw(owned);
+                    prepared.add(new Branch(instance, ports[0], ports[1], -1, -1, -1, law.admittance(parameters), 0, null, Complex.ZERO, 0));
+                }
                 case AcComponent.Voltage law -> {
                     if (type != SpicePorts.VOLTAGE) throw wrongLaw(owned);
                     double dc = SpiceValue.evaluate(law.dc(), parameters);

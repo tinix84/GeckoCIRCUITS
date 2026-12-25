@@ -4,6 +4,7 @@ import gecko.core.allg.TechFormat;
 import gecko.core.io.AcMetadataCodec;
 import gecko.core.io.SpicePorts;
 import gecko.core.io.importer.SpiceValue;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,7 +35,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
     public enum RunMode { AC, CORE_TRANSIENT, LEGACY }
 
     /** One device law. It states every fact that its callers need, so a new law does not compile without them (ADR-0034). */
-    public sealed interface Law permits Passive, Inductance, Voltage, Current, Controlled, Transconductance, TransmissionLine, IdealDiode, ExponentialDiode, Bipolar, Mosfet, Behavioural, Charge {
+    public sealed interface Law permits Passive, LossyCapacitor, AcResistance, Inductance, Voltage, Current, Controlled, Transconductance, TransmissionLine, IdealDiode, ExponentialDiode, Bipolar, Mosfet, Behavioural, Charge {
         /** The name of the law in a message to the user. */
         String displayName();
 
@@ -98,6 +99,8 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
     private static final Map<String, SavedForm> SAVED_FORMS = Map.ofEntries(
             Map.entry("PASSIVE", new SavedForm(1, f -> new Passive(f.get(0)))),
             Map.entry("HELD_CAPACITOR_V1", new SavedForm(2, f -> new Passive(f.get(0), f.get(1)))),
+            Map.entry("LOSSY_CAPACITOR_V1", new SavedForm(3, f -> new LossyCapacitor(f.get(0), f.get(1), f.get(2)))),
+            Map.entry("AC_RESISTANCE_V1", new SavedForm(2, f -> new AcResistance(f.get(0), f.get(1)))),
             Map.entry("INDUCTANCE", new SavedForm(2, f -> new Inductance(f.get(0), f.get(1)))),
             Map.entry("INDUCTANCE_ORIGIN_V1", new SavedForm(6, true, Inductance::readWithOrigin)),
             Map.entry("VOLTAGE", new SavedForm(4, f -> new Voltage(f.get(0), f.get(1), f.get(2), f.get(3)))),
@@ -209,6 +212,71 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
             String value = engineering(expression, parameters);
             if (!initial.isEmpty()) return List.of("C = " + value + " F", "IC = " + engineering(initial, parameters) + " V");
             return List.of(type == SpicePorts.RES ? "R = " + value + " Ω" : "C = " + value + " F");
+        }
+    }
+
+    /**
+     * A capacitor with the LTspice attributes {@code Rser} and {@code Rpar}. The parallel resistance connects the two
+     * terminals, thus it is not in series with {@code Rser}. The current includes the current of both resistances.
+     *
+     * @param series the series resistance, or empty for 0 Ω
+     * @param parallel the parallel resistance, or empty for no resistance
+     */
+    public record LossyCapacitor(String expression, String series, String parallel) implements Law {
+        public SpiceValue.Transfer admittance(Map<String, String> parameters) {
+            double farads = SpiceValue.evaluate(expression, parameters);
+            double rser = series.isEmpty() ? 0 : SpiceValue.evaluate(series, parameters);
+            double rpar = parallel.isEmpty() ? Double.POSITIVE_INFINITY : SpiceValue.evaluate(parallel, parameters);
+            if (!(farads > 0) || !(rser >= 0) || !(rpar > 0)) {
+                throw new IllegalArgumentException("Require a positive capacitance and Rpar, and a nonnegative Rser.");
+            }
+            return s -> s.scale(farads).divide(s.scale(farads * rser).add(Complex.ONE)).add(new Complex(1 / rpar, 0));
+        }
+
+        @Override public String displayName() { return "capacitor with resistances"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
+        @Override public int terminalCount() { return 2; }
+        @Override public List<String> savedFields() { return List.of("LOSSY_CAPACITOR_V1", expression, series, parallel); }
+        @Override public void validate(Map<String, String> parameters) { admittance(parameters); }
+        @Override public List<Integer> nativeSlots() { return List.of(0); }
+
+        @Override
+        public double[] nativeValues(Map<String, String> parameters, String instance) {
+            return new double[]{SpiceValue.requirePositivePassive(SpiceValue.evaluate(expression, parameters), instance)};
+        }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            var labels = new ArrayList<>(List.of("C = " + engineering(expression, parameters) + " F"));
+            if (!series.isEmpty()) labels.add("Rser = " + engineering(series, parameters) + " Ω");
+            if (!parallel.isEmpty()) labels.add("Rpar = " + engineering(parallel, parameters) + " Ω");
+            return labels;
+        }
+    }
+
+    /** A resistor with the LTspice attribute {@code ac}: the bias uses the first value and the AC solution the second. */
+    public record AcResistance(String expression, String acExpression) implements Law {
+        public SpiceValue.Transfer admittance(Map<String, String> parameters) {
+            double bias = SpiceValue.evaluate(expression, parameters), ac = SpiceValue.evaluate(acExpression, parameters);
+            if (!(bias > 0) || !(ac > 0)) throw new IllegalArgumentException("Require a positive resistance and AC resistance.");
+            return s -> new Complex(1 / (s.equals(Complex.ZERO) ? bias : ac), 0);
+        }
+
+        @Override public String displayName() { return "resistor with an AC value"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
+        @Override public int terminalCount() { return 2; }
+        @Override public List<String> savedFields() { return List.of("AC_RESISTANCE_V1", expression, acExpression); }
+        @Override public void validate(Map<String, String> parameters) { admittance(parameters); }
+        @Override public List<Integer> nativeSlots() { return List.of(0); }
+
+        @Override
+        public double[] nativeValues(Map<String, String> parameters, String instance) {
+            return new double[]{SpiceValue.requirePositivePassive(SpiceValue.evaluate(expression, parameters), instance)};
+        }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            return List.of("R = " + engineering(expression, parameters) + " Ω", "AC R = " + engineering(acExpression, parameters) + " Ω");
         }
     }
 

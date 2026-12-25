@@ -383,6 +383,14 @@ public final class SpiceImporter {
             return element.twoTerminal(new AcComponent.Charge(OWN_VOLTAGE.matcher(args[0].substring(2)).replaceAll(
                     java.util.regex.Matcher.quoteReplacement("V(" + element.fields()[1] + "," + element.fields()[2] + ")"))));
         }
+        if (sheet.ac() && args.length > 1) law = acAttributes(element.kind(), args);
+        if (law != null) {
+            law.validate(sheet.parameters());
+            double[] values = new double[element.kind() == 'R' ? 3 : 11];
+            values[0] = value(args[0], sheet.parameters());
+            element.data().setNumericParameters(values);
+            return element.twoTerminal(law);
+        }
         double v = SpiceValue.requirePositivePassive(value(args[0], sheet.parameters()), element.name());
         double[] values = new double[element.kind() == 'R' ? 3 : element.kind() == 'L' ? 5 : 11];
         values[0] = v;
@@ -401,6 +409,23 @@ public final class SpiceImporter {
             law = args.length > 1 ? new AcComponent.Passive(args[0], args[1].substring(3)) : new AcComponent.Passive(args[0]);
         }
         return element.twoTerminal(law, scalarBindings);
+    }
+
+    /** The law of a resistor with {@code ac}, or of a capacitor with {@code Rser} or {@code Rpar}. Null for other attributes. */
+    private static AcComponent.Law acAttributes(char kind, String[] args) {
+        if (kind == 'R') {
+            if (args.length == 3 && args[1].equalsIgnoreCase("ac")) return new AcComponent.AcResistance(args[0], args[2]);
+            return args.length == 2 && args[1].regionMatches(true, 0, "ac=", 0, 3) && args[1].length() > 3
+                    ? new AcComponent.AcResistance(args[0], args[1].substring(3)) : null;
+        }
+        if (kind != 'C') return null;
+        var values = new HashMap<String, String>();
+        for (int i = 1; i < args.length; i++) {
+            String[] pair = args[i].split("=", 2);
+            String key = pair[0].toLowerCase(Locale.ROOT);
+            if (pair.length < 2 || pair[1].isEmpty() || !Set.of("rser", "rpar").contains(key) || values.put(key, pair[1]) != null) return null;
+        }
+        return new AcComponent.LossyCapacitor(args[0], values.getOrDefault("rser", ""), values.getOrDefault("rpar", ""));
     }
 
     /** Converts K to the native coupling block (ADR-0038). */
