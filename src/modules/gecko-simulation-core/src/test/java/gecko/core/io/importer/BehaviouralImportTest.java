@@ -438,6 +438,27 @@ class BehaviouralImportTest {
         }
     }
 
+    /** Each source is its own path to ground, so the solver must not add a reference conductance to its node. */
+    @Test
+    void sourcesThatConductKeepTheirLevelsWithoutAResistor() throws Exception {
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+                * two outputs of 1 Ohm
+                V1 in 0 5
+                B1 a 0 I=V(a)-if(V(in)>=2.5,5,0)
+                B2 b 0 I=V(b)-if(V(in)>=2.5,3,0)
+                .tran 100n 2u
+                .end
+                """, "outputs.cir");
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.toString());
+        var result = new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        double[] levels = Arrays.stream(result.getSignalNames()).mapToInt(Arrays.asList(result.getSignalNames())::indexOf)
+                .mapToDouble(signal -> result.getSignalData(signal)[10]).sorted().toArray();
+        assertArrayEquals(new double[]{3, 5, 5}, levels, 1e-6);
+    }
+
     /** Without R1, only the two gates connect the net between them, and the sheet has no label for it. */
     @Test
     void aGateReadsANetThatOnlyGatesConnect() throws Exception {

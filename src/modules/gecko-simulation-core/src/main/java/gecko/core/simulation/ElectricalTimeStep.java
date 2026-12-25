@@ -1276,6 +1276,7 @@ final class ElectricalTimeStep {
     private record NumericalNetlist(CircuitNetlist source, int[] order, TransientSemiconductors nonlinearDevices)
             implements INetList {
         @Override public boolean usesWireReference() { return order.length != 0; }
+        @Override public boolean joinsNodes(int index) { return source.joinsNodes(index); }
         @Override public int getNodeMax() { return source.getNodeMax(); }
         @Override public int getVoltageSourceMax() { return source.getVoltageSourceMax(); }
         @Override public int getElementCount() { return source.getElementCount(); }
