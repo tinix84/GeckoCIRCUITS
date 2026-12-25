@@ -370,6 +370,41 @@ class BehaviouralImportTest {
         return model.getCircuitComponents().stream().filter(data -> data.getName().equals(name)).findFirst().orElseThrow();
     }
 
+    /** Only behavioural parts connect the net between B1 and E1, and the sheet has no label for it. */
+    @Test
+    void aNetThatOnlyLawsReadHasAName() throws Exception {
+        var model = new LtspiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+                Version 4
+                SHEET 1 880 680
+                WIRE 152 16 0 16
+                WIRE 152 32 152 16
+                FLAG 0 96 0
+                FLAG 152 80 0
+                FLAG 200 16 out
+                FLAG 200 96 0
+                FLAG 320 16 out
+                FLAG 320 96 0
+                SYMBOL bv 0 0 R0
+                SYMATTR InstName B1
+                SYMATTR Value V=2
+                SYMBOL e 200 0 R0
+                SYMATTR InstName E1
+                SYMATTR Value 3
+                SYMBOL res 304 0 R0
+                SYMATTR InstName R1
+                SYMATTR Value 1k
+                TEXT 0 200 Left 2 !.tran 0 10u 0 1u
+                """, "net.asc");
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.toString());
+        var result = new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        float[] out = result.getSignalData(Arrays.asList(result.getSignalNames()).indexOf("V_out"));
+        for (float value : out) assertEquals(6, value, 1e-6);
+    }
+
     private static final String GATES = """
             Version 4
             SHEET 1 880 680
