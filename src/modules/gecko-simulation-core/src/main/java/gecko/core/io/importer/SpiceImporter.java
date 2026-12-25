@@ -1001,6 +1001,9 @@ public final class SpiceImporter {
         return isIdealDiodeModel(line) || choices.has(OptInLaw.EXPONENTIAL_DIODES) && fields.length == 3 && modelType(fields[2]).equals("d");
     }
 
+    /** Temperature coefficients have no effect at the nominal 27 °C, and the flicker terms only set the noise. Fc has its own check. */
+    private static final Set<String> DIODE_PARAMETERS_WITHOUT_EFFECT = Set.of("eg", "xti", "tikf", "trs1", "trs2", "kf", "af", "fc");
+
     private static AcComponent.ExponentialDiode exponentialDiode(String name, String definition, boolean transientLaw) {
         if (definition == null || !modelType(definition).equals("d")) {
             throw new IllegalArgumentException("Require a local exponential diode model.");
@@ -1015,15 +1018,20 @@ public final class SpiceImporter {
                     parameters.getOrDefault("tt", "0"), transientLaw);
         }
         var unsupported = parameters.keySet().stream().filter(key -> !List.of("is", "n", "rs", "tt", "cjo", "vj", "m",
-                "bv", "ibv", "iave", "vpk", "mfg", "type").contains(key)).sorted().toList();
+                "bv", "ibv", "ikf", "isr", "nr", "iave", "vpk", "mfg", "type").contains(key)
+                && !DIODE_PARAMETERS_WITHOUT_EFFECT.contains(key)).sorted().toList();
         if (!unsupported.isEmpty()) {
             throw new IllegalArgumentException("The exponential AC diode model has unsupported parameters: "
                     + String.join(", ", unsupported) + ".");
         }
+        if (parameters.containsKey("fc") && SpiceValue.evaluate(parameters.get("fc"), Map.of()) != 0.5) {
+            throw new IllegalArgumentException("The exponential AC diode model supports only Fc = 0.5.");
+        }
         return new AcComponent.ExponentialDiode(name, parameters.getOrDefault("is", "1e-14"),
                 parameters.getOrDefault("n", "1"), parameters.getOrDefault("rs", "0"), parameters.getOrDefault("tt", "0"),
                 parameters.getOrDefault("cjo", "0"), parameters.getOrDefault("vj", "1"), parameters.getOrDefault("m", "0.5"),
-                parameters.getOrDefault("bv", ""), parameters.getOrDefault("ibv", ""));
+                parameters.getOrDefault("bv", ""), parameters.getOrDefault("ibv", ""))
+                .withHighInjection(parameters.getOrDefault("ikf", ""), parameters.getOrDefault("isr", ""), parameters.getOrDefault("nr", ""));
     }
 
     private static Map<String, String> idealDiodeExpressions(String definition) {

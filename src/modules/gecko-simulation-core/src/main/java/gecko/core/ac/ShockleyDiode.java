@@ -3,9 +3,11 @@ package gecko.core.ac;
 /** Evaluation of a Shockley junction at the nominal LTspice temperature of 27 °C. */
 public record ShockleyDiode(double saturationCurrent, double emissionCoefficient, double resistance, double transitTime,
                      double junctionCapacitance, double junctionPotential, double gradingCoefficient,
-                     double breakdownVoltage, double breakdownCurrent, double gmin) implements BiasDiode {
+                     double breakdownVoltage, double breakdownCurrent, double gmin,
+                     double kneeCurrent, double recombinationCurrent, double recombinationCoefficient) implements BiasDiode {
     ShockleyDiode(double saturationCurrent, double emissionCoefficient, double resistance, double transitTime) {
-        this(saturationCurrent, emissionCoefficient, resistance, transitTime, 0, 1, 0.5, Double.POSITIVE_INFINITY, 1e-10, GMIN);
+        this(saturationCurrent, emissionCoefficient, resistance, transitTime, 0, 1, 0.5, Double.POSITIVE_INFINITY, 1e-10, GMIN,
+                Double.POSITIVE_INFINITY, 0, 2);
     }
     private static final double THERMAL_VOLTAGE = 1.380649e-23 * 300.15 / 1.602176634e-19;
     static final double GMIN = 1e-12; // S, the LTspice default
@@ -19,7 +21,9 @@ public record ShockleyDiode(double saturationCurrent, double emissionCoefficient
                 && junctionPotential > 0 && Double.isFinite(junctionPotential)
                 && gradingCoefficient >= 0 && gradingCoefficient <= 1
                 && breakdownVoltage > 0 && breakdownCurrent > 0 && Double.isFinite(breakdownCurrent)
-                && gmin >= 0 && Double.isFinite(gmin))) {
+                && gmin >= 0 && Double.isFinite(gmin) && kneeCurrent > 0
+                && recombinationCurrent >= 0 && Double.isFinite(recombinationCurrent)
+                && recombinationCoefficient > 0 && Double.isFinite(recombinationCoefficient))) {
             throw new IllegalArgumentException("Require finite exponential diode parameters with positive Is and N.");
         }
     }
@@ -54,7 +58,7 @@ public record ShockleyDiode(double saturationCurrent, double emissionCoefficient
             }
         }
         double current = current(junctionVoltage, scale);
-        double conductance = saturationCurrent * Math.exp(junctionVoltage / scale) / scale;
+        double conductance = conductance(junctionVoltage, scale);
         if (!Double.isFinite(current) || !Double.isFinite(conductance)) {
             throw new IllegalArgumentException("The exponential diode trial exceeds the numerical range.");
         }
@@ -124,6 +128,33 @@ public record ShockleyDiode(double saturationCurrent, double emissionCoefficient
     }
 
     private double current(double voltage, double scale) {
-        return saturationCurrent * Math.expm1(voltage / scale) + gmin * voltage;
+        double diffusion = saturationCurrent * Math.expm1(voltage / scale);
+        return diffusion * knee(diffusion) + recombinationCurrent * Math.expm1(voltage / recombinationScale())
+                * Math.pow(generation(voltage), gradingCoefficient / 2) + gmin * voltage;
+    }
+
+    /** The slope of {@link #current} without Gmin. */
+    private double conductance(double voltage, double scale) {
+        double diffusion = saturationCurrent * Math.expm1(voltage / scale);
+        double slope = saturationCurrent * Math.exp(voltage / scale) / scale;
+        if (diffusion > 0) slope *= knee(diffusion) * (1 - diffusion / (kneeCurrent + diffusion) / 2);
+        if (recombinationCurrent == 0) return slope;
+        double generation = generation(voltage), factor = Math.pow(generation, gradingCoefficient / 2);
+        return slope + recombinationCurrent * factor * (Math.exp(voltage / recombinationScale()) / recombinationScale()
+                - Math.expm1(voltage / recombinationScale()) * gradingCoefficient * (1 - voltage / junctionPotential)
+                / junctionPotential / generation);
+    }
+
+    /** The PSpice high-injection factor of the forward diffusion current. */
+    private double knee(double diffusion) {
+        return diffusion > 0 ? 1 / Math.sqrt(1 + diffusion / kneeCurrent) : 1;
+    }
+
+    private double recombinationScale() { return recombinationCoefficient * THERMAL_VOLTAGE; }
+
+    /** The PSpice width term of the space charge that generates the recombination current. */
+    private double generation(double voltage) {
+        double width = 1 - voltage / junctionPotential;
+        return width * width + 0.005;
     }
 }

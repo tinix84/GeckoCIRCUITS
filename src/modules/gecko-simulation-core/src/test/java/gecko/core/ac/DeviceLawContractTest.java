@@ -50,6 +50,8 @@ class DeviceLawContractTest {
                         "exponential diode", 2, "EXPONENTIAL_DIODE_V3|d|{x}|1|0.1|1n|2p|0.8|0.5|100|1m", AC_ONLY, "d (exponential AC)"),
                 new Row(new AcComponent.ExponentialDiode("d", "{x}", "1", "0.1", "1n").withGmin("100p"),
                         "exponential diode", 2, "EXPONENTIAL_DIODE_V4|d|{x}|1|0.1|1n|0|1|0.5|||100p", AC_ONLY, "d (exponential AC)"),
+                new Row(new AcComponent.ExponentialDiode("d", "{x}", "1", "0.1", "1n").withHighInjection("1m", "", "3"),
+                        "exponential diode", 2, "EXPONENTIAL_DIODE_V5|d|{x}|1|0.1|1n|0|1|0.5||||1m||3", AC_ONLY, "d (exponential AC)"),
                 new Row(new AcComponent.ExponentialDiode("d", "{x}", "1", "0.1", "1n", true),
                         "exponential diode", 2, "EXPONENTIAL_DIODE_TRANSIENT_V1|d|{x}|1|0.1|1n", CORE, "d (exponential transient)"),
                 new Row(new AcComponent.Bipolar("q", true, "{x}", Map.of("bf", "100")), "bipolar transistor", 3, "BIPOLAR_V1|q|PNP|{x}|1.YmY.MTAw", AC_ONLY, "q (AC bipolar)", 6),
