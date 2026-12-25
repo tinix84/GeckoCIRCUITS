@@ -11,14 +11,14 @@ import numpy as np
 
 
 def _trace(rows):
-    times, values = [], []
-    for time, value in rows:
-        if not math.isfinite(time) or not math.isfinite(value):
-            raise ValueError('Use finite times and values')
-        if times and time <= times[-1]:
-            raise ValueError('Use strictly increasing times')
-        times.append(time)
-        values.append(value)
+    """Times and values of an iterable of pairs, or of a (times, values) tuple of arrays."""
+    arrays = isinstance(rows, tuple) and all(isinstance(row, np.ndarray) for row in rows)
+    table = [np.asarray(row, float) for row in rows] if arrays else np.array(list(rows), float).reshape(-1, 2).T
+    times, values = table
+    if not np.isfinite(times).all() or not np.isfinite(values).all():
+        raise ValueError('Use finite times and values')
+    if (np.diff(times) <= 0).any():
+        raise ValueError('Use strictly increasing times')
     if len(times) < 2:
         raise ValueError('Supply at least two samples per trace')
     return times, values
@@ -43,7 +43,7 @@ def _interpolate(left, right, fraction):
 
 def _sample(trace, points):
     """Linear trace value at each point. A point outside the trace takes the value of the nearest end."""
-    times, values = np.asarray(trace[0]), np.asarray(trace[1])
+    times, values = trace
     points = np.clip(points, times[0], times[-1])
     index = np.minimum(np.searchsorted(times, points, side='right') - 1, len(times) - 2)
     fraction = (points - times[index]) / _finite_all(times[index + 1] - times[index])
@@ -86,20 +86,27 @@ class _Integrals:
                          reference, np.where(ignored, reference, candidate), np.where(ignored, 0.0, error)])
 
     def between(self, begin, end):
+        # Blocks of windows fit in the processor cache. That is several times faster than all windows in one step.
+        blocks = [self._block(begin[i:i + 16384], end[i:i + 16384]) for i in range(0, len(begin), 16384)]
+        return _finite_all(np.concatenate(blocks, axis=1))
+
+    def _block(self, begin, end):
         first = np.minimum(np.searchsorted(self.grid, begin, side='right') - 1, self.size - 1)
         last = np.minimum(np.searchsorted(self.grid, end, side='right') - 1, self.size - 1)
         total = self._moments(first, begin, np.minimum(end, self.grid[first + 1]))
         total += np.where(last > first, self._moments(last, np.maximum(begin, self.grid[last]), end), 0.0)
         left, right = first + 1, last
         for level in self.levels:
-            take = (left < right) & (left % 2 == 1)
-            total += np.where(take, level[:, np.minimum(left, level.shape[1] - 1)], 0.0)
-            left = left + take
-            take = (left < right) & (right % 2 == 1)
-            right = right - take
-            total += np.where(take, level[:, np.minimum(right, level.shape[1] - 1)], 0.0)
+            if not (left < right).any():
+                break
+            take = np.flatnonzero((left < right) & (left % 2 == 1))
+            total[:, take] += level[:, left[take]]
+            left[take] += 1
+            take = np.flatnonzero((left < right) & (right % 2 == 1))
+            right[take] -= 1
+            total[:, take] += level[:, right[take]]
             left, right = left // 2, right // 2
-        return _finite_all(total)
+        return total
 
 
 def _metric(error, scale, fraction, atol, begin, end):
@@ -136,7 +143,7 @@ def _reference_edges(trace, tolerance, threshold):
     An edge changes the level by more than the threshold in one tolerance. A change that takes longer than one
     tolerance is a waveform and not an edge. Changes less than half a tolerance apart are one edge with an overshoot.
     If the level then returns, they are a spike and not an edge, so all checks apply to it."""
-    times, half = np.asarray(trace[0]), tolerance / 2
+    times, half = trace[0], tolerance / 2
     points = np.unique(np.concatenate((times - half, times + half)))
     change = _sample(trace, points + half) - _sample(trace, points - half)
     sign = np.where(abs(change) > threshold, np.sign(change), 0)
@@ -159,7 +166,7 @@ def _reference_edges(trace, tolerance, threshold):
 
 
 def _crossings(trace, first, last, level, rising):
-    times, values = np.asarray(trace[0]), np.asarray(trace[1])
+    times = trace[0]
     points = np.concatenate(([first], times[(times > first) & (times < last)], [last]))
     above = (_sample(trace, points) >= level) == rising
     index = np.flatnonzero(~above[:-1] & above[1:])
@@ -213,11 +220,11 @@ def compare(reference, candidate, *, start, stop, ts, atol, scale=None, policy='
     for name, (times, _) in (('reference', reference), ('candidate', candidate)):
         if times[0] > start or times[-1] < stop:
             raise ValueError(f'Supply full declared coverage in the {name} trace')
-    reference_peak = max(abs(float(value)) for value in (*_sample(reference, np.array([start, stop])),
-                                                         *(v for t, v in zip(*reference) if start < t < stop)))
+    recorded_values = reference[1][(reference[0] > start) & (reference[0] < stop)]
+    reference_peak = float(abs(np.concatenate((_sample(reference, np.array([start, stop])), recorded_values))).max())
     signal_scale = reference_peak if scale is None else scale
     edges = _reference_edges(reference, edge_tolerance, max(atol, .10 * signal_scale)) if edge_tolerance else []
-    inside = np.concatenate((*(np.asarray(times) for times, _ in (reference, candidate)),
+    inside = np.concatenate((reference[0], candidate[0],
                              np.array([bound for edge in edges for bound in edge[:2]])))
     grid = np.concatenate(([start], np.unique(inside[(inside > start) & (inside < stop)]), [stop]))
     ref, cand = _sample(reference, grid), _sample(candidate, grid)
@@ -253,8 +260,8 @@ def compare(reference, candidate, *, start, stop, ts, atol, scale=None, policy='
     return dict(scope='transient_metrics_only', passed=passed, start=start, stop=stop, ts=ts,
                 absolute_tolerance=atol, signal_scale=signal_scale,
                 scale_origin='reference_peak' if scale is None else 'predeclared',
-                input_extents={'reference': [reference[0][0], reference[0][-1]],
-                               'candidate': [candidate[0][0], candidate[0][-1]]},
+                input_extents={'reference': reference[0][[0, -1]].tolist(),
+                               'candidate': candidate[0][[0, -1]].tolist()},
                 union_knot_count=len(grid), peak=peak, full=full, sliding=sliding,
                 window_protocol='union_knots_and_shifted_knots_plus_head_and_tail', **(dict(edges=timing) if timing else {}))
 

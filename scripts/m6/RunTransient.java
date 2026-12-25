@@ -10,7 +10,9 @@ import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
 import gecko.core.preparation.SolverOverrides;
 import gecko.core.simulation.HeadlessSimulationEngine;
-import java.io.PrintWriter;
+import java.io.BufferedOutputStream;
+import java.io.DataOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -25,7 +27,7 @@ import java.util.stream.Stream;
 public class RunTransient {
     public static void main(String[] args) throws Exception {
         if (args.length != 4) {
-            System.err.println("Usage: RunTransient <circuit.ipes> <signals.csv> <terminals.json> <largest step in s>");
+            System.err.println("Usage: RunTransient <circuit.ipes> <signals.bin> <terminals.json> <largest step in s>");
             System.exit(1);
         }
         var model = new CircuitFileParser().parse(Files.newInputStream(Path.of(args[0])), args[0]);
@@ -80,13 +82,11 @@ public class RunTransient {
         double[] times = result.getTimeArray();
         float[][] values = new float[names.length][];
         for (int i = 0; i < names.length; i++) values[i] = result.getSignalData(i);
-        try (var out = new PrintWriter(Files.newBufferedWriter(Path.of(args[1])))) {
-            out.println("time," + String.join(",", names));
-            for (int t = 0; t < times.length; t++) {
-                var row = new StringBuilder().append(times[t]);
-                for (float[] signal : values) row.append(',').append(signal[t]);
-                out.println(row);
-            }
+        // One text line with the number of samples and the names, then the times (double) and each signal (float), big-endian.
+        try (var out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(Path.of(args[1])), 1 << 20))) {
+            out.write((times.length + "," + String.join(",", names) + "\n").getBytes(StandardCharsets.UTF_8));
+            for (double time : times) out.writeDouble(time);
+            for (float[] signal : values) for (int t = 0; t < times.length; t++) out.writeFloat(signal[t]);
         }
     }
 }

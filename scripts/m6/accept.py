@@ -22,12 +22,15 @@ import os
 from pathlib import Path
 import platform
 import re
+import resource
 import shutil
 import subprocess
 import sys
 import threading
 import time
 import zipfile
+
+import numpy as np
 
 from ac_compare import FLOORS, compare_case_inputs
 from storage_guard import require_free_space
@@ -51,6 +54,8 @@ TIME_RTOL = 1e-12  # A first or last sample this close to a declared bound, rela
 
 KEEP_PLAIN = 300_000  # Bytes. A larger case file is compressed.
 JAVA = ('java', '-Xmx2g', '-Djava.awt.headless=true')  # The heap limit keeps parallel cases in the WSL memory.
+# A case with too many samples then fails alone. Without this limit, one case used 15 GB and stopped WSL.
+MEMORY_LIMIT = 6 * 2**30  # Bytes of each process.
 # ponytail: one LTspice at a time. The timeout below stops each LTspice that started after its own start.
 LTSPICE_LOCK = threading.Lock()
 
@@ -399,17 +404,28 @@ def edge_tolerance(directive, ts):
 
 
 def read_transient_raw(path):
-    from spicelib import RawRead
-    data = RawRead(str(path), verbose=False)
-    if data.raw_params.get('Plotname') != 'Transient Analysis':
-        raise StageError('ltspice', f'RAW is not a transient plot: {data.raw_params.get("Plotname")}')
-    if len(data.get_steps()) != 1:
+    """Times and traces of a transient RAW file. The traces stay in the file: a long run has more than 1 GB."""
+    with open(path, 'rb') as stream:
+        head = stream.read(1 << 20)
+    marker = 'Binary:\n'.encode('utf-16-le')
+    if marker not in head:
+        raise StageError('ltspice', 'RAW has no binary section')
+    size = head.index(marker) + len(marker)
+    lines = head[:size].decode('utf-16-le').split('\n')
+    fields = dict(line.split(':', 1) for line in lines if ':' in line and not line.startswith('\t'))
+    flags = fields['Flags'].split()
+    if fields['Plotname'].strip() != 'Transient Analysis':
+        raise StageError('ltspice', f'RAW is not a transient plot: {fields["Plotname"].strip()}')
+    if 'stepped' in flags:
         raise StageError('ltspice', 'stepped transient RAW is unsupported')
-    names = data.get_trace_names()
+    if 'fastaccess' in flags or 'complex' in flags:
+        raise StageError('ltspice', f'RAW layout is unsupported: {" ".join(flags)}')
+    names = [line.split('\t')[2] for line in lines if line.startswith('\t')]
+    columns = np.dtype([(str(index), '<f8' if index == 0 or 'double' in flags else '<f4') for index in range(len(names))])
+    data = np.memmap(path, columns, 'r', size, (int(fields['No. Points']),))
     # LTspice marks some compressed points with a negative time. The times count from the start of the recording.
-    offset = float(data.raw_params.get('Offset') or 0)
-    times = [offset + abs(value) for value in data.get_trace(names[0]).get_wave().tolist()]
-    return times, {name: data.get_trace(name).get_wave().tolist() for name in names[1:]}
+    times = float(fields.get('Offset') or 0) + abs(data['0'])
+    return times, {name: data[str(index)] for index, name in enumerate(names) if index}
 
 
 def gate_pins(name, pins):
@@ -438,24 +454,24 @@ def label_nodes(terminals, netlist):
     return {label: nodes.pop() for label, nodes in found.items()}
 
 
-def read_gecko_csv(path, labels):
-    """Recorded `V_<label>` columns of RunTransient, named with LTspice trace keys."""
-    with open(path, newline='') as stream:
-        rows = csv.reader(stream)
-        header = next(rows)
-        columns = list(zip(*([float(value) for value in row] for row in rows))) or [()] * len(header)
+def read_gecko_signals(path, labels):
+    """Recorded `V_<label>` signals of RunTransient, named with LTspice trace keys. The values stay in the file."""
+    with open(path, 'rb') as stream:
+        count, *header = stream.readline().decode().rstrip('\n').split(',')
+        count, start = int(count), stream.tell()
     # A net that only blocks connect has no device. Both tools give it the name of its flag. `N<number>` is generated.
     nodes = [labels.get(name[2:]) or (not re.fullmatch(r'N\d+', name[2:]) and name[2:].casefold())
              if name.startswith('V_') else None for name in header]
-    traces = {f'v({node})': list(column) for node, column in zip(nodes, columns) if node}
-    return list(columns[0]), traces
+    column = lambda index: np.memmap(path, '>f4', 'r', start + 8 * count + 4 * count * index, (count,))
+    return (np.fromfile(path, '>f8', count, offset=start).astype(float),
+            {f'v({node})': column(index) for index, node in enumerate(nodes) if node})
 
 
 def on_bounds(times, start, stop):
     """Move a first or last sample that differs from a declared bound only by rounding onto the bound."""
-    times = list(times)
+    times = np.array(times, float)
     for index, bound in ((0, start), (-1, stop)):
-        if times and abs(times[index] - bound) <= TIME_RTOL * stop:
+        if len(times) and abs(times[index] - bound) <= TIME_RTOL * stop:
             times[index] = bound
     return times
 
@@ -490,9 +506,9 @@ def score_transient(times, reference, gecko_times, candidate, window, ts, tolera
                policy=TRANSIENT_POLICY, window=[start, stop], edge_tolerance=tolerance)
     files = {}
     if shared:
-        atol = ATOL_FRACTION * max(abs(value) for name in shared for value in reference[name])
+        atol = ATOL_FRACTION * float(max(abs(np.asarray(reference[name])).max() for name in shared))
         try:
-            signals = {name: compare_transient(zip(times, reference[name]), zip(gecko_times, candidate[trace_key(name)]),
+            signals = {name: compare_transient((times, np.asarray(reference[name])), (gecko_times, np.asarray(candidate[trace_key(name)])),
                                                start=start, stop=stop, ts=ts, atol=atol, policy=TRANSIENT_POLICY,
                                                edge_tolerance=tolerance)
                        for name in shared}
@@ -526,14 +542,19 @@ def run_transient(ctx, folder, model, directive, raw, net, row):
     row.update(switching_period=ts, switching_period_origin=origin)
     times, reference = read_transient_raw(raw)
 
-    signals, terminals = folder / 'gecko-tran.csv', folder / 'gecko-terminals.json'
+    signals, terminals = folder / 'gecko-tran.bin', folder / 'gecko-terminals.json'
+    size = 4 * sum(unit(name) == 'V' for name in reference) * (window[1] - window[0]) / (ts / STEPS_PER_PERIOD)
+    try:
+        require_free_space(folder, int(size))
+    except RuntimeError as error:
+        raise StageError('gecko', str(error)) from None
     result = execute('gecko', [*JAVA, f'-Djava.io.tmpdir={ctx["tmp"]}',
                                '-cp', ':'.join(map(str, (ctx['harness'], ctx['jar'], *ctx['ejml']))), 'RunTransient',
                                str(model), str(signals), str(terminals), repr(ts / STEPS_PER_PERIOD)], ctx['timeout'])
     if result.returncode:
         raise StageError('gecko', (result.stderr.strip().splitlines() or [f'exit {result.returncode}'])[0])
-    row['raw_sha256']['gecko_csv'] = digest(signals)
-    gecko_times, candidate = read_gecko_csv(signals, label_nodes(json.loads(terminals.read_text()), netlist))
+    row['raw_sha256']['gecko_signals'] = digest(signals)
+    gecko_times, candidate = read_gecko_signals(signals, label_nodes(json.loads(terminals.read_text()), netlist))
     return score_transient(times, reference, gecko_times, candidate, window, ts, edge_tolerance(directive, ts))
 
 
@@ -756,6 +777,7 @@ def main(argv=None):
     cases = select(json.loads(args.inventory.read_text(encoding='utf-8')), args.analysis, args.ids)
     if not cases:
         parser.error('no matching case')
+    resource.setrlimit(resource.RLIMIT_DATA, (MEMORY_LIMIT, MEMORY_LIMIT))
     ctx = prepare(args)
     rows, stopped = run_batch(ctx, cases, args.jobs)
     summary = summarize(rows, stopped)
