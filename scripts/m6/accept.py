@@ -363,9 +363,9 @@ def transient_window(directive):
 def switching_period(netlist):
     """Switching period in seconds that the root sheet declares, and where it comes from.
 
-    A root parameter `ts` or `tsw`, else `1/fsw` or `1/fs`, else the smallest period of a root PULSE source.
+    A root parameter `ts` or `tsw`, else `1/fsw` or `1/fs`, else the smallest period of a root PULSE or SINE source.
     Only literal numbers count. A schematic that declares none fails: the period is never taken from a waveform."""
-    parameters, pulses = {}, []
+    parameters, periods = {}, []
     for line in root_lines(netlist):
         if line.split()[0].casefold() == '.param':
             for name, text in re.findall(r'(\w+)\s*=\s*\{?([^\s{}]+)', line):
@@ -374,14 +374,18 @@ def switching_period(netlist):
             fields = arguments.replace(',', ' ').split()
             period = spice_number(fields[6]) if len(fields) > 6 else None
             if period:
-                pulses.append((period, line.split()[0].casefold().split('§')[-1]))
+                periods.append((period, 'PULSE of ' + line.split()[0].casefold().split('§')[-1]))
+        for arguments in re.findall(r'(?i)\bSINE?\s*\(([^)]*)\)', line):
+            fields = arguments.replace(',', ' ').split()
+            frequency = spice_number(fields[2]) if len(fields) > 2 else None
+            if frequency:
+                periods.append((1 / frequency, 'SINE of ' + line.split()[0].casefold().split('§')[-1]))
     for name, inverse in (('ts', False), ('tsw', False), ('fsw', True), ('fs', True)):
         if parameters.get(name):
             return (1 / parameters[name] if inverse else parameters[name]), f'.param {name}'
-    if pulses:
-        period, source = min(pulses)
-        return period, f'PULSE of {source}'
-    raise StageError('declare', 'the root sheet declares no switching period (ts, tsw, fsw, fs or a PULSE period)')
+    if periods:
+        return min(periods)
+    raise StageError('declare', 'the root sheet declares no switching period (ts, tsw, fsw, fs, or a PULSE or SINE period)')
 
 
 def read_transient_raw(path):
@@ -392,8 +396,9 @@ def read_transient_raw(path):
     if len(data.get_steps()) != 1:
         raise StageError('ltspice', 'stepped transient RAW is unsupported')
     names = data.get_trace_names()
-    # LTspice marks some compressed points with a negative time.
-    times = [abs(value) for value in data.get_trace(names[0]).get_wave().tolist()]
+    # LTspice marks some compressed points with a negative time. The times count from the start of the recording.
+    offset = float(data.raw_params.get('Offset') or 0)
+    times = [offset + abs(value) for value in data.get_trace(names[0]).get_wave().tolist()]
     return times, {name: data.get_trace(name).get_wave().tolist() for name in names[1:]}
 
 
@@ -407,7 +412,8 @@ def label_nodes(terminals, netlist):
     found = defaultdict(set)
     for name, labels in terminals.items():
         for label, node in zip(labels, pins.get(name.casefold(), [])):
-            found[label].add(node)
+            if label:
+                found[label].add(node)
     conflicts = sorted(sorted(nodes) for nodes in found.values() if len(nodes) > 1)
     if conflicts:
         raise StageError('compare', f'Gecko node maps to several LTspice nodes: {conflicts[0]}')

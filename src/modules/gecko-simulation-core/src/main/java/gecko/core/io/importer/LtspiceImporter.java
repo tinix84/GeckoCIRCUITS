@@ -552,7 +552,9 @@ public final class LtspiceImporter {
                 }
             }
         }
-        boolean useFlagGeometry = model.getAcSettings() != null || child || !calls.isEmpty() || placed.stream().anyMatch(PlacedSymbol::detached);
+        boolean useFlagGeometry = model.getAcSettings() != null || child || !calls.isEmpty() || placed.stream().anyMatch(PlacedSymbol::detached)
+                || model.getCircuitComponents().stream().anyMatch(component -> component.getAcComponent() != null
+                        && component.getAcComponent().law() instanceof AcComponent.Behavioural);
         if (!ac && useFlagGeometry) flags.addAll(unnamedNets(model, flags, nodeKeys, nodeLabels));
         Layout layout = planLayout(grid, model, symbolByName, wireVertices, nodeKeys, nodeLabels,
                 useFlagGeometry ? flags : null, anchors);
@@ -561,6 +563,15 @@ public final class LtspiceImporter {
             component.getPosition()[1] = center.y;
         });
         layout.connections.forEach(model::addConnection);
+        if (!ac && !child && calls.isEmpty()) {
+            // On a flat sheet, a probe finds a net only through the terminal labels of a part.
+            for (var component : model.getCircuitComponents()) {
+                if (component.getAcComponent() == null
+                        || !(component.getAcComponent().law() instanceof AcComponent.Behavioural)) continue;
+                component.setTerminalXLabels(new String[]{component.getAcComponent().aliases().get(0)});
+                component.setTerminalYLabels(new String[]{component.getAcComponent().aliases().get(1)});
+            }
+        }
         if (layout.conflict != null) {
             model.addConversionIssue(new ImportIssue("UNSUPPORTED_LAYOUT", "LTSPICE", null, layout.conflict, sourceName, true));
         }

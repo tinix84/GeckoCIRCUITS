@@ -523,8 +523,8 @@ public final class SpiceImporter {
                         "Child waveform CONTROL components and resources are unsupported.");
                 return null;
             }
-            if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && (sheet.child() != null && (periodic || piecewiseLinear(spec))
-                    || waveform.startsWith("SIN") && steps(sheet.model()) > MAX_SAMPLES)) {
+            // A CONTROL source reaches the electrical solver some steps late. A law has its value at the step itself.
+            if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && (periodic || piecewiseLinear(spec))) {
                 source(element.data(), "0", sheet.model(), sheet.parameters());
                 return element.twoTerminal(new AcComponent.Behavioural(waveformLaw(spec, sheet), element.kind() == 'I'));
             }
@@ -838,6 +838,7 @@ public final class SpiceImporter {
         for (var data : model.getCircuitComponents()) {
             used.addAll(List.of(data.getTerminalXLabels()));
             used.addAll(List.of(data.getTerminalYLabels()));
+            if (data.getAcComponent() != null) used.addAll(data.getAcComponent().aliases());
         }
         var signals = new ArrayList<String>();
         for (var entry : nodes.entrySet()) {

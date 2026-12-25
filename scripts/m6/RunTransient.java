@@ -1,6 +1,7 @@
 import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SparseSolverSettings;
 import gecko.core.io.CircuitFileParser;
+import gecko.core.io.HierarchyIndex;
 import gecko.core.io.importer.Main;
 import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.ExecutionOptions;
@@ -24,10 +25,15 @@ public class RunTransient {
         var model = new CircuitFileParser().parse(Files.newInputStream(Path.of(args[0])), args[0]);
         // One row per component: the name and its terminal labels, X side first. accept.py maps labels to LTspice nodes.
         Files.writeString(Path.of(args[2]), model.getCircuitComponents().stream()
-                .map(data -> Main.json(data.getName()) + ":[" + Stream.<String>concat(
-                        Stream.of(data.getTerminalXLabels()), Stream.of(data.getTerminalYLabels()))
+                .filter(data -> HierarchyIndex.parent(data.getSavedBlock()) == 0)
+                .map(data -> Main.json(data.getName()) + ":[" + (data.getAcComponent() != null ? data.getAcComponent().aliases().stream()
+                        : Stream.concat(Stream.of(data.getTerminalXLabels()), Stream.of(data.getTerminalYLabels())))
                         .map(Main::json).collect(Collectors.joining(",")) + "]")
                 .collect(Collectors.joining(",\n", "{", "}\n")));
+        // The engine records the start of each step. Two more steps at each end cover the declared window.
+        double margin = 2 * model.getTimeStep();
+        model.setOutputStartTime(Math.max(0, model.getOutputStartTime() - margin));
+        model.setSimulationDuration(model.getSimulationDuration() + margin);
         var preparation = new CircuitPreparation();
         // Each iteration of a device law factorizes the matrix again. The sparse solver is 3 to 4 times faster in a large
         // schematic. Without UIC, LTspice starts a transient at the DC operating point.
