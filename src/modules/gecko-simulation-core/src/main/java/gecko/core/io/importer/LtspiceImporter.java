@@ -194,7 +194,8 @@ public final class LtspiceImporter {
 
     private record Layout(Grid grid, Map<ComponentData, Point> centers, List<ConnectionData> connections, String conflict) { }
     private record Pin(String name, int order, Point position) { }
-    private record Call(Symbol symbol, Path schematic, List<Pin> pins) { }
+    /** A call of a child sheet, or of a library subcircuit if that is not null. The path is then the library. */
+    private record Call(Symbol symbol, Path schematic, List<Pin> pins, SubcircuitSheet subcircuit) { }
     private record SheetImport(CircuitModel model, Grid grid, List<Call> calls, List<Flag> flags,
                                List<Wire> wires, List<PlacedSymbol> primitives,
                                List<ParameterDefinition> parameters, Map<String, String> scope,
@@ -419,7 +420,7 @@ public final class LtspiceImporter {
         }
         var scalarReads = child ? HierarchyImport.scalarReads(symbols, directives, path.toString())
                 : List.<CircuitHierarchy.RequiredInput>of();
-        List<Call> calls = hierarchy == null ? List.of() : hierarchy.resolveCalls(path, symbols, sourceName, issues);
+        List<Call> calls = hierarchy == null ? List.of() : hierarchy.resolveCalls(path, symbols, directives, sourceName, issues);
         if (hierarchy != null && (child || !calls.isEmpty())) {
             var namesAtPoint = new HashMap<Point, String>();
             for (Flag flag : flags) {
@@ -832,7 +833,7 @@ public final class LtspiceImporter {
      * Symbol-local pins in SPICE order. The stock e2 and g2 draw the sense pins of e and g in swapped places;
      * Misc\\Gpoly has the output pins of g.
      */
-    private static List<SpicePorts.Point> sourcePins(SpicePorts type, String kind) {
+    static List<SpicePorts.Point> sourcePins(SpicePorts type, String kind) {
         if (polySource(kind, 'g')) return sourcePins(SpicePorts.G, "g").subList(0, 2);
         var pins = new ArrayList<>(type.ports().stream().map(SpicePorts.PortSpec::sourceLocalPoint).toList());
         if (kind.equalsIgnoreCase("e2") || kind.equalsIgnoreCase("g2")) Collections.swap(pins, 2, 3);
@@ -990,8 +991,9 @@ public final class LtspiceImporter {
             return sheet;
         }
 
-        List<Call> resolveCalls(Path path, List<Symbol> symbols, String sourceName, List<ImportIssue> issues) {
+        List<Call> resolveCalls(Path path, List<Symbol> symbols, List<Line> directives, String sourceName, List<ImportIssue> issues) {
             var calls = new ArrayList<Call>();
+            var libraries = subcircuitLibraries(path, directives, sourceName, issues);
             var names = new HashSet<String>();
             for (var symbol : List.copyOf(symbols)) {
                 boolean primitive;
@@ -1009,12 +1011,14 @@ public final class LtspiceImporter {
                 try {
                     if (!symbol.attributes().containsKey("instname")
                             || symbol.attributes().containsKey("spicemodel") || symbol.attributes().containsKey("modelfile")
-                            || !symbol.attributes().getOrDefault("prefix", "X").equalsIgnoreCase("X")) {
+                            || !symbol.attributes().getOrDefault("prefix", "X").matches("(?i)X.*")) {
                         throw new IllegalArgumentException("Require a native ASC block call.");
                     }
                     Path asy = resolveDependency(path, symbol.kind(), ".asy");
-                    Path asc = resolveDependency(path, symbol.kind(), ".asc");
-                    if (!asy.getParent().equals(asc.getParent())) {
+                    String called = symbol.attributes().getOrDefault("value", "").split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
+                    Path library = libraries.get(called);
+                    Path asc = library != null ? library : resolveDependency(path, symbol.kind(), ".asc");
+                    if (library == null && !asy.getParent().equals(asc.getParent())) {
                         throw new IllegalArgumentException("Require the child ASC and ASY in the same directory.");
                     }
                     byte[] raw = Files.readAllBytes(asy);
@@ -1025,12 +1029,65 @@ public final class LtspiceImporter {
                             orientation.place(symbol.origin(), pin.position()))).toList();
                     // An attribute the placement leaves unset netlists from the block symbol.
                     defaults.forEach(symbol.attributes()::putIfAbsent);
-                    calls.add(new Call(symbol, asc, pins));
+                    if (library == null) {
+                        calls.add(new Call(symbol, asc, pins, null));
+                        continue;
+                    }
+                    var subcircuit = SubcircuitSheet.read(decode(Files.readAllBytes(library)), called);
+                    if (subcircuit.formals().size() != pins.size()) {
+                        throw new IllegalArgumentException("The symbol and the subcircuit " + called + " have different pin counts.");
+                    }
+                    symbol.attributes().put("value", symbol.attributes().get("value").substring(called.length()).strip());
+                    // A subcircuit call connects its nodes by position. The pin names of the symbol have no effect.
+                    calls.add(new Call(symbol, library, pins.stream().map(pin -> new Pin(subcircuit.formals().get(pin.order() - 1),
+                            pin.order(), pin.position())).toList(), subcircuit));
                 } catch (IOException | IllegalArgumentException | ArithmeticException error) {
                     issue(issues, "INVALID_HIERARCHY_CALL", symbol.name(), error.getMessage(), sourceName, symbol.line());
                 }
             }
             return calls;
+        }
+
+        /** Finds the subcircuits of the library directives, and removes the directives that it resolves. */
+        private Map<String, Path> subcircuitLibraries(Path path, List<Line> directives, String sourceName, List<ImportIssue> issues) {
+            var libraries = new HashMap<String, Path>();
+            directives.removeIf(directive -> {
+                String[] fields = directive.text().split("\\s+", 2);
+                if (fields.length < 2 || !Set.of(".lib", ".inc", ".include").contains(fields[0].toLowerCase(Locale.ROOT))) return false;
+                try {
+                    Path library = resolveLibrary(path, fields[1].replace("\"", ""));
+                    SubcircuitSheet.names(decode(Files.readAllBytes(library))).forEach(name -> libraries.putIfAbsent(name, library));
+                } catch (IOException | IllegalArgumentException error) {
+                    issue(issues, "UNSUPPORTED_LIBRARY", fields[0], error.getMessage(), sourceName, directive.number());
+                }
+                return true;
+            });
+            return libraries;
+        }
+
+        /** Resolves a path relative to the schematic. The file must be in a source root. */
+        private Path resolveLibrary(Path caller, String literal) throws IOException {
+            Path cursor = caller.toRealPath().getParent();
+            for (String segment : literal.strip().replaceAll("[\\\\/]+", "/").split("/")) {
+                if (segment.equals("..")) cursor = cursor.getParent();
+                else if (!segment.equals(".")) cursor = child(cursor, segment);
+                if (cursor == null) throw new IllegalArgumentException("Missing library " + literal);
+            }
+            Path library = cursor.toRealPath();
+            for (var root : sourceRoots) {
+                if (Files.isRegularFile(library) && library.startsWith(root.toRealPath())) return library;
+            }
+            throw new IllegalArgumentException("Require a library file in a source root: " + literal);
+        }
+
+        /** Finds an entry of a folder, without regard to case. */
+        private static Path child(Path folder, String name) throws IOException {
+            if (!Files.isDirectory(folder)) return null;
+            try (var entries = Files.list(folder)) {
+                var named = entries.filter(entry -> entry.getFileName().toString().equalsIgnoreCase(name)).toList();
+                if (named.size() > 1) throw new IllegalArgumentException("Ambiguous source path segment: " + name);
+                return named.isEmpty() ? null : named.getFirst();
+            }
         }
 
         private Path resolveDependency(Path caller, String literal, String extension) throws IOException {
@@ -1046,12 +1103,7 @@ public final class LtspiceImporter {
             for (var root : roots) {
                 Path cursor = root;
                 for (String segment : segments) {
-                    if (!Files.isDirectory(cursor)) { cursor = null; break; }
-                    try (var entries = Files.list(cursor)) {
-                        var named = entries.filter(entry -> entry.getFileName().toString().equalsIgnoreCase(segment)).toList();
-                        if (named.size() > 1) throw new IllegalArgumentException("Ambiguous source path segment: " + segment);
-                        cursor = named.isEmpty() ? null : named.getFirst();
-                    }
+                    cursor = child(cursor, segment);
                     if (cursor == null) break;
                 }
                 if (cursor != null && Files.isRegularFile(cursor)) matches.add(cursor.toRealPath());
@@ -1071,8 +1123,10 @@ public final class LtspiceImporter {
             }
             try {
                 byte[] childSource = Files.readAllBytes(call.schematic());
-                recordDependency(call.schematic(), call.symbol().kind() + ".asc", childSource);
-                String definitionId = call.schematic().toString();
+                var subcircuit = call.subcircuit();
+                recordDependency(call.schematic(), subcircuit == null ? call.symbol().kind() + ".asc"
+                        : call.schematic().getFileName().toString(), childSource);
+                String definitionId = call.schematic() + (subcircuit == null ? "" : "#" + subcircuit.name());
                 definitionSources.putIfAbsent(definitionId, ArtifactDigest.sha256(childSource));
                 var formals = call.pins().stream().map(pin -> new CircuitHierarchy.Formal(pin.order(), pin.name(),
                         "formal:" + pin.name().toLowerCase(Locale.ROOT))).toList();
@@ -1088,7 +1142,7 @@ public final class LtspiceImporter {
                     }
                 });
                 boolean groundPort = formals.stream().anyMatch(formal -> formal.name().equalsIgnoreCase("gnd"));
-                var child = convertSheet(decode(childSource), context, call.schematic(), this, childContext, origin, groundPort);
+                var child = convertSheet(subcircuit == null ? decode(childSource) : subcircuit.schematic(), context, call.schematic(), this, childContext, origin, groundPort);
                 var definition = new CircuitHierarchy.Definition(definitionId, definitionId, formals,
                         child.parameters(), child.requiredInputs());
                 var occurrence = withoutUnused(definition, written);

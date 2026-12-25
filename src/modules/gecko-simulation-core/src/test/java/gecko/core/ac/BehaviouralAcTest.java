@@ -268,6 +268,72 @@ class BehaviouralAcTest {
         assertClose(new Complex(1.0 / 3, 0), out, 1e-9);
     }
 
+    /** The symbol calls a subcircuit of a library. The path is relative to the schematic, and it has other letter cases. */
+    @Test
+    void importsASubcircuitOfALibraryInTheProject(@TempDir Path project) throws Exception {
+        for (String name : List.of("res.asy", "voltage.asy", "bv.asy")) {
+            try (var stock = getClass().getResourceAsStream("/ltspice-hierarchy/" + name)) {
+                Files.write(project.resolve(name), stock.readAllBytes());
+            }
+        }
+        Files.writeString(project.resolve("half.asy"), """
+                Version 4
+                SymbolType BLOCK
+                PIN 0 0 LEFT 8
+                PINATTR PinName output
+                PINATTR SpiceOrder 1
+                PIN 0 64 LEFT 8
+                PINATTR PinName input
+                PINATTR SpiceOrder 2
+                """);
+        Files.createDirectory(project.resolve("Models"));
+        Files.writeString(project.resolve("Models/Half.lib"), """
+                * a source of half the input with a series resistance
+                .subckt HALF 1 CTRL
+                R1 1 1x
+                + {Series} ; ohm
+                B1 1x 0 V= V(CTRL)/2
+                .ENDS
+                """);
+        String sheet = """
+                Version 4
+                SHEET 1 880 680
+                FLAG 0 16 in
+                FLAG 0 96 0
+                FLAG 128 16 out
+                FLAG 128 96 0
+                FLAG 304 0 out
+                FLAG 304 64 in
+                SYMBOL voltage 0 0 R0
+                SYMATTR InstName V1
+                SYMATTR Value 0 AC 1
+                SYMBOL res 112 0 R0
+                SYMATTR InstName Rl
+                SYMATTR Value 1k
+                SYMBOL half 304 0 R0
+                SYMATTR InstName U1
+                SYMATTR Prefix X1
+                SYMATTR Value HALF
+                SYMATTR Value2 series=1k
+                TEXT 0 200 Left 2 !.ac dec 1 10 100
+                TEXT 0 240 Left 2 !.LIB ..\\models\\half.lib
+                """;
+        Files.createDirectory(project.resolve("Circuits"));
+        var source = Files.writeString(project.resolve("Circuits/root.asc"), sheet);
+        var importer = new LtspiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES));
+        var model = importer.convert(source, project, List.of(project), AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C);
+        assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
+        assertTrue(model.getAcProvenance().dependencySha256().containsKey("Models/Half.lib"),
+                model.getAcProvenance().dependencySha256().toString());
+        assertClose(new Complex(0.25, 0), voltage(solve(model), node(model, "Rl", 0), 0), 1e-9);
+
+        // The library is not in a source root here.
+        Files.writeString(project.resolve("Circuits/half.asy"), Files.readString(project.resolve("half.asy")));
+        var error = assertThrows(IllegalArgumentException.class, () -> importer.convert(source, project,
+                List.of(project.resolve("Circuits")), AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C));
+        assertTrue(error.getMessage().contains("Require a library file in a source root"), error.getMessage());
+    }
+
     /** The start vector is 0 V, thus the first solve must hold 1/v(period). LTspice limits 1/0 and continues. */
     @Test
     void startsALawThatIsNotFiniteAtZero() {
