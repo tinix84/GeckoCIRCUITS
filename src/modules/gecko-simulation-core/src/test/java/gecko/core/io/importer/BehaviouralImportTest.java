@@ -1,5 +1,7 @@
 package gecko.core.io.importer;
 
+import gecko.core.allg.AdaptiveStepSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.ac.AcComponent;
 import gecko.core.ac.AcResult;
 import gecko.core.ac.Complex;
@@ -10,6 +12,7 @@ import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.ExecutionOptions;
 import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
+import gecko.core.preparation.SolverOverrides;
 import gecko.core.simulation.HeadlessSimulationEngine;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -436,6 +439,43 @@ class BehaviouralImportTest {
             if (Math.abs(time[i] - 6e-6) > 25e-9) assertEquals((time[i] < 6e-6 ? 1.1 : 6) / 1.001, and[i], 1e-3, "t=" + time[i]);
             if (Math.abs(time[i] - fall) > 35e-9) assertEquals(time[i] < fall ? 4.5 : 0, inverted[i], 1e-3, "t=" + time[i]);
         }
+    }
+
+    /** The law has no solution at any step width: V(a) above 0.5 V asks for 0 V, and below for 1 V. */
+    @ParameterizedTest
+    @CsvSource({"DC, does not settle to a DC operating point", "FIXED, did not converge", "ADAPTIVE, did not converge"})
+    void aLawWithoutASolutionStopsTheRun(String start, String message) throws Exception {
+        // From 0.5 us, so that the run commits steps before it fails.
+        String law = start.equals("DC") ? "if(V(a)>0.5,0,1)" : "if(time<0.5u,0,if(V(a)>0.5,0,1))";
+        var none = SolverFeatures.none();
+        var result = run("B1 a 0 V=" + law + "\nR1 a 0 1k\n", switch (start) {
+            case "DC" -> none.withDcOperatingPoint(true);
+            case "FIXED" -> none;
+            default -> none.withAdaptiveStep(new AdaptiveStepSettings(1e-3));
+        });
+        assertFalse(result.isSuccess());
+        assertTrue(result.getErrorMessage().contains(message), result.getErrorMessage());
+    }
+
+    /** Like LTspice, the DC start holds an inductor at its initial current: 2 A in 3 Ohm. */
+    @Test
+    void theDcStartHoldsAnInitialInductorCurrent() throws Exception {
+        var result = run("B1 in 0 V=5\nL1 in a 1 IC=2\nR1 a 0 3\n", SolverFeatures.none().withDcOperatingPoint(true));
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        double[] start = java.util.stream.IntStream.range(0, 2).mapToDouble(signal -> result.getSignalData(signal)[0]).sorted().toArray();
+        assertArrayEquals(new double[]{5, 6}, start, 1e-3);
+    }
+
+    private static gecko.core.simulation.SimulationResult run(String parts, SolverFeatures features) throws Exception {
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES))
+                .convert("* parts\n" + parts + ".tran 100n 1u\n.end\n", "parts.cir");
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+        var preparation = new CircuitPreparation();
+        var request = new PreparationRequest(new SolverOverrides(null, null, null, features),
+                PreparationRequest.defaults().parameters());
+        var prepared = preparation.prepare(preparation.capture(model), request);
+        var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.toString());
+        return new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
     }
 
     /** As measured in LTspice 26.1.1: a delayed value is 0 before a start with UIC. */

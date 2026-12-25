@@ -315,8 +315,7 @@ final class ElectricalTimeStep {
             return width;
         } catch (TransientSemiconductors.Nonconvergence failure) {
             restoreTrialState();
-            // The second-order Gear formula requires two equal steps.
-            if (width / 2 < smallest || matrixSolver.getSolverType() == SolverType.SOLVER_GS) throw failure;
+            if (width / 2 < smallest) throw failure;
         }
         // The first solution has no history. A smaller width moves it nearer to the initial conditions.
         if (committedOnce) {
