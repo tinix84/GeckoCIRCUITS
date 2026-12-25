@@ -107,7 +107,18 @@ class BehaviouralAcTest {
     /** The averaged buck-boost of archive id 078 in a slow voltage loop. LTspice needs source stepping (issue #230). */
     @Test
     void settlesAnAveragedConverterInAClosedLoop() {
-        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+        assertClosedLoopGain(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES), "");
+        // A transistor on the input selects the bias solver for transistors.
+        assertClosedLoopGain(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES, OptInLaw.BIPOLAR_TRANSISTORS), """
+                Rb a base 100k
+                Q1 a base e 0 QN
+                Re e 0 1k
+                .model QN NPN(Is=1e-14 Bf=100)
+                """);
+    }
+
+    private static void assertClosedLoopGain(ImportChoices choices, String load) {
+        var model = new SpiceImporter(choices).convert("""
                 .ac dec 1 1 10
                 Vin a 0 40
                 L1 c xl 250u Rser=1m
@@ -126,7 +137,7 @@ class BehaviouralAcTest {
                 B4 cx out V=v(d)/(v(d)+v(dp))*v(a,out)
                 Vs cx cz 0
                 Rs cz c 1m
-                """, "loop.cir");
+                """ + load, "loop.cir");
         assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
         String out = node(model, "R1", 0);
         // The volt-second balance with 52 mOhm in series: Vout = -Vin D / ((1 - D) (1 + 52m / (6 (1 - D)^2))).

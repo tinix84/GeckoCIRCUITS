@@ -35,7 +35,8 @@ If a law is not finite at the start vector, it has the value 0 for one linear so
 ## Consequences
 
 - A circuit that oscillates at rest reports that its bias does not settle.
-- Bipolar transistors keep source stepping only.
+- A circuit with bipolar transistors uses source stepping first and then this path. Its Newton solve is the damped solve of the transistor bias.
+- The transistor solve ignores the rounding of the linear terms in its residual, as the diode solve does. A resistance of 1 µΩ at 20 V has a rounding of a few nanoamperes, and no step can reduce it.
 
 ## Status
 
