@@ -69,7 +69,7 @@ public final class SpiceImporter {
 
     public CircuitModel convert(String source, String sourceName) {
         var model = convert(sourceName, source.hashCode(), lines(source), new LinkedHashMap<>(), Map.of(),
-                AcInputOrigin.PORTABLE_CIR, null, List.of()).model();
+                AcInputOrigin.PORTABLE_CIR, null, List.of(), Set.of()).model();
         choices.requireUse(model);
         return model;
     }
@@ -83,7 +83,7 @@ public final class SpiceImporter {
 
     SheetResult convert(String sourceName, int sourceId, List<Line> statements, Map<String, String> nodes,
                         Map<String, ComponentData> placements, AcInputOrigin origin, ChildContext child,
-                        List<CircuitHierarchy.RequiredInput> scalarReads) {
+                        List<CircuitHierarchy.RequiredInput> scalarReads, Set<String> blockNets) {
         var model = new CircuitModel();
         model.setFilePath(sourceName);
         model.setFileVersion(202);
@@ -336,7 +336,7 @@ public final class SpiceImporter {
         if (uicDirective != null && lines.stream().filter(line -> keyword(line.text()).equals(".tran")).count() != 1) {
             issue(model, uicDirective, "MULTIPLE_ANALYSES", ".tran", "UIC requires one transient analysis.");
         }
-        if (!ac && child == null) addScope(model, nodes);
+        if (!ac && child == null) addScope(model, nodes, blockNets);
         int circuitRows = (model.getCircuitComponents().size() + 5) / 6;
         for (int index = 0; index < model.getControlComponents().size(); index++) {
             model.getControlComponents().get(index).getPosition()[1] = 5 + circuitRows * 14 + index / 6 * 12;
@@ -833,8 +833,9 @@ public final class SpiceImporter {
         return token.matches("(?is)^pwl(?=$|[\\s(]).*");
     }
 
-    static void addScope(CircuitModel model, Map<String, String> nodes) {
-        var used = new HashSet<String>();
+    /** @param blockNets labels of the nets on block pins. A block pin is not a terminal of a component. */
+    static void addScope(CircuitModel model, Map<String, String> nodes, Set<String> blockNets) {
+        var used = new HashSet<String>(blockNets);
         for (var data : model.getCircuitComponents()) {
             used.addAll(List.of(data.getTerminalXLabels()));
             used.addAll(List.of(data.getTerminalYLabels()));

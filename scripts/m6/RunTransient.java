@@ -18,8 +18,8 @@ import java.util.stream.Stream;
 /** Runs the saved transient of an imported circuit. Writes the recorded signals as CSV and the terminal labels as JSON. */
 public class RunTransient {
     public static void main(String[] args) throws Exception {
-        if (args.length != 3) {
-            System.err.println("Usage: RunTransient <circuit.ipes> <signals.csv> <terminals.json>");
+        if (args.length != 4) {
+            System.err.println("Usage: RunTransient <circuit.ipes> <signals.csv> <terminals.json> <largest step in s>");
             System.exit(1);
         }
         var model = new CircuitFileParser().parse(Files.newInputStream(Path.of(args[0])), args[0]);
@@ -30,6 +30,7 @@ public class RunTransient {
                         : Stream.concat(Stream.of(data.getTerminalXLabels()), Stream.of(data.getTerminalYLabels())))
                         .map(Main::json).collect(Collectors.joining(",")) + "]")
                 .collect(Collectors.joining(",\n", "{", "}\n")));
+        model.setTimeStep(Math.min(model.getTimeStep(), Double.parseDouble(args[3])));
         // The engine records the start of each step. Two more steps at each end cover the declared window.
         double margin = 2 * model.getTimeStep();
         model.setOutputStartTime(Math.max(0, model.getOutputStartTime() - margin));

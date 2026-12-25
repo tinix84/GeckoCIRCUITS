@@ -536,7 +536,7 @@ class LtspiceImporterTest {
         var model = new SpiceImporter().convert("child.asc", 0,
                 List.of(new SpiceImporter.Line(1, ".tran 1u 2m"),
                         new SpiceImporter.Line(2, ".options logparams")),
-                new java.util.LinkedHashMap<>(), java.util.Map.of(), AcInputOrigin.UNSELECTED_ASC, child, List.of())
+                new java.util.LinkedHashMap<>(), java.util.Map.of(), AcInputOrigin.UNSELECTED_ASC, child, List.of(), java.util.Set.of())
                 .model();
         assertEquals(List.of("UNSUPPORTED_DIRECTIVE"), model.getConversionIssues().stream().map(issue -> issue.code()).toList());
     }

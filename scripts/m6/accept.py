@@ -45,6 +45,7 @@ TRANSIENT_POLICY = 'transient-windowed-v2'
 # User decision on #228: the absolute tolerance of a transient case is this fraction of its largest
 # compared reference voltage.
 ATOL_FRACTION = 1e-6
+STEPS_PER_PERIOD = 100  # A sheet can declare a larger step than the period, because LTspice reduces it at each edge.
 TIME_RTOL = 1e-12  # A first or last sample this close to a declared bound, relative to the stop time, is on it.
 
 
@@ -402,6 +403,13 @@ def read_transient_raw(path):
     return times, {name: data.get_trace(name).get_wave().tolist() for name in names[1:]}
 
 
+def gate_pins(name, pins):
+    """Pins of the source that the importer makes for one output of an LTspice A device: `BA1_Q` or `BA1_NQ` of `A1`."""
+    gate = re.fullmatch(r'b(a.*)_(n?q)', name)
+    nodes = pins.get(gate[1], []) if gate else []
+    return [nodes[6 if gate[2] == 'q' else 5], nodes[7]] if len(nodes) > 7 else []
+
+
 def label_nodes(terminals, netlist):
     """Map each Gecko terminal label to its LTspice node through root devices of the same name.
 
@@ -411,7 +419,8 @@ def label_nodes(terminals, netlist):
     pins = root_pins(netlist)
     found = defaultdict(set)
     for name, labels in terminals.items():
-        for label, node in zip(labels, pins.get(name.casefold(), [])):
+        key = name.casefold()
+        for label, node in zip(labels, pins.get(key) or gate_pins(key, pins)):
             if label:
                 found[label].add(node)
     conflicts = sorted(sorted(nodes) for nodes in found.values() if len(nodes) > 1)
@@ -426,8 +435,10 @@ def read_gecko_csv(path, labels):
         rows = csv.reader(stream)
         header = next(rows)
         columns = list(zip(*([float(value) for value in row] for row in rows))) or [()] * len(header)
-    traces = {f'v({labels[name[2:]]})': list(column) for name, column in zip(header[1:], columns[1:])
-              if name.startswith('V_') and name[2:] in labels}
+    # A net that only blocks connect has no device. Both tools give it the name of its flag. `N<number>` is generated.
+    nodes = [labels.get(name[2:]) or (not re.fullmatch(r'N\d+', name[2:]) and name[2:].casefold())
+             if name.startswith('V_') else None for name in header]
+    traces = {f'v({node})': list(column) for node, column in zip(nodes, columns) if node}
     return list(columns[0]), traces
 
 
@@ -504,7 +515,7 @@ def run_transient(ctx, folder, model, directive, raw, net, row):
     signals, terminals = folder / 'gecko-tran.csv', folder / 'gecko-terminals.json'
     result = execute('gecko', [*JAVA, f'-Djava.io.tmpdir={ctx["tmp"]}',
                                '-cp', ':'.join(map(str, (ctx['harness'], ctx['jar'], *ctx['ejml']))), 'RunTransient',
-                               str(model), str(signals), str(terminals)], ctx['timeout'])
+                               str(model), str(signals), str(terminals), repr(ts / STEPS_PER_PERIOD)], ctx['timeout'])
     if result.returncode:
         raise StageError('gecko', (result.stderr.strip().splitlines() or [f'exit {result.returncode}'])[0])
     row['raw_sha256']['gecko_csv'] = digest(signals)

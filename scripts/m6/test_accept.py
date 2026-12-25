@@ -262,6 +262,10 @@ class TransientNodeMappingTest(TestCase):
         terminals = {'V1': ['N1', '0'], 'Load': ['N1', 'N2'], 'C1': ['N2', '0'], 'VOLT.N2': []}
         self.assertEqual(label_nodes(terminals, self.NET), {'N1': 'in', 'N2': 'n001', '0': '0'})
 
+    def test_a_gate_output_takes_the_node_of_its_output_pin(self):
+        net = 'A1 in 0 0 0 0 qb q 0 BUF\n'
+        self.assertEqual(label_nodes({'BA1_Q': ['N1', '0'], 'BA1_NQ': ['N2', '0']}, net), {'N1': 'q', 'N2': 'qb', '0': '0'})
+
     def test_a_label_on_two_ltspice_nodes_is_a_failure(self):
         with self.assertRaisesRegex(StageError, 'several LTspice nodes'):
             label_nodes({'V1': ['N1', '0'], 'C1': ['N1', '0']}, self.NET)

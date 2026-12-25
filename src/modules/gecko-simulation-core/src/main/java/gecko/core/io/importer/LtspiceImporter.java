@@ -540,7 +540,9 @@ public final class LtspiceImporter {
             }
         }
         var converted = spiceImporter.convert(sourceName, source.hashCode(), statements, nodeLabels,
-                placements, origin, childContext, scalarReads);
+                placements, origin, childContext, scalarReads,
+                calls.stream().flatMap(call -> call.pins().stream()).map(pin -> nodeLabels.get(nodeKeys.get(pin.position())))
+                        .collect(java.util.stream.Collectors.toSet()));
         var model = converted.model();
         issues.forEach(model::addConversionIssue);
         for (var component : model.getCircuitComponents()) {
