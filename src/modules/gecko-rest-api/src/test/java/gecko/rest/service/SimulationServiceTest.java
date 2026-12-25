@@ -469,6 +469,22 @@ class SimulationServiceTest {
     }
 
     @Test
+    void errorCommitsFailureReleasesSubscribersAndPropagates() {
+        execution = (config, cancelled) -> { throw new OutOfMemoryError("simulated"); };
+        String id = submit().getSimulationId();
+        RecordingEmitter stream = stream(id);
+        assertThrows(OutOfMemoryError.class, () -> executor.runNext());
+        SimulationResponse failed = service.getSimulation(id);
+        String message = "Simulation error: java.lang.OutOfMemoryError: simulated";
+        assertEquals(SimulationStatus.FAILED, failed.getStatus());
+        assertEquals(message, failed.getErrorMessage());
+        assertNotNull(failed.getEndTime());
+        assertFalse(service.isRunning(id));
+        assertEquals(1, stream.completions);
+        verify(webSocket).broadcastCompletion(id, false, message);
+    }
+
+    @Test
     void subscribersReceiveExistingProgressAndTerminalFormatsOnce() {
         String id = submit().getSimulationId();
         RecordingEmitter stream = stream(id);
