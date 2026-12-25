@@ -131,7 +131,8 @@ def _window_metrics(integrals, begin, end, atol, full=False):
     for name, (error, fraction) in checks.items():
         limit = np.maximum(atol, fraction * reference_rms)
         ratio = np.where(error == 0, 0.0, np.where(limit == 0, np.inf, error / np.where(limit == 0, 1, limit)))
-        worst = np.lexsort((-np.arange(len(error)), error, ratio, error > limit))[-1]
+        ties = np.flatnonzero(ratio == ratio.max())
+        worst = ties[np.argmax(error[ties])]
         metrics[name] = _metric(float(error[worst]), float(reference_rms[worst]), fraction, atol,
                                 float(begin[worst]), float(end[worst]))
     return metrics
