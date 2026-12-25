@@ -553,13 +553,7 @@ public final class LtspiceImporter {
             }
         }
         boolean useFlagGeometry = model.getAcSettings() != null || child || !calls.isEmpty() || placed.stream().anyMatch(PlacedSymbol::detached);
-        boolean laws = model.getCircuitComponents().stream().anyMatch(component -> component.getAcComponent() != null
-                && component.getAcComponent().law() instanceof AcComponent.Behavioural);
-        if (!ac && (useFlagGeometry || laws)) {
-            var unnamed = unnamedNets(model, flags, nodeKeys, nodeLabels);
-            useFlagGeometry |= !unnamed.isEmpty();
-            flags.addAll(unnamed);
-        }
+        if (!ac && useFlagGeometry) flags.addAll(unnamedNets(model, flags, nodeKeys, nodeLabels));
         Layout layout = planLayout(grid, model, symbolByName, wireVertices, nodeKeys, nodeLabels,
                 useFlagGeometry ? flags : null, anchors);
         layout.centers.forEach((component, center) -> {

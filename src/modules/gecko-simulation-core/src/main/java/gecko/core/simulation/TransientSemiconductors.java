@@ -145,7 +145,7 @@ final class TransientSemiconductors {
                 compiled.transientOnly() ? new DelayHistory(compiled.delays()) : null);
     }
 
-    /** Finds the public node of a SPICE name, without regard to case, through the terminal labels of the flat circuit. */
+    /** Finds the public node of a SPICE name, without regard to case, through the terminal labels and aliases of the flat circuit. */
     private static OptionalInt node(CircuitModel model, CircuitNetlist netlist, String label) {
         for (var component : model.getCircuitComponents()) {
             int element = netlist.getElementIndexByName(component.getName());
@@ -156,6 +156,11 @@ final class TransientSemiconductors {
             for (String terminal : component.getTerminalYLabels()) {
                 if (label.equalsIgnoreCase(terminal)) return OptionalInt.of(netlist.getNodeY(element));
             }
+            // A part that the importer places by its drawing has the names of its nets only as aliases.
+            var aliases = component.getAcComponent() == null ? List.<String>of() : component.getAcComponent().aliases();
+            if (aliases.size() < 2) continue;
+            if (label.equalsIgnoreCase(aliases.get(0))) return OptionalInt.of(netlist.getNodeX(element));
+            if (label.equalsIgnoreCase(aliases.get(1))) return OptionalInt.of(netlist.getNodeY(element));
         }
         return OptionalInt.empty();
     }
