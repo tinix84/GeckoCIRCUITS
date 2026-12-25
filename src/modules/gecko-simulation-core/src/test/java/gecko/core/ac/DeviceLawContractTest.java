@@ -31,7 +31,7 @@ class DeviceLawContractTest {
         return List.of(
                 new Row(new AcComponent.Passive("{x}"), "passive element", 2, "PASSIVE|{x}", ALL, "C = 2 F", 0),
                 new Row(new AcComponent.Passive("{x}", "3"), "passive element", 2, "HELD_CAPACITOR_V1|{x}|3", ALL, "C = 2 F|IC = 3 V", 0, 1),
-                new Row(new AcComponent.LossyCapacitor("{x}", "3", ""), "capacitor with resistances", 2, "LOSSY_CAPACITOR_V1|{x}|3|", AC_ONLY, "C = 2 F|Rser = 3 Ω", 0),
+                new Row(new AcComponent.LossyCapacitor("{x}", "3", ""), "capacitor for AC analysis", 2, "LOSSY_CAPACITOR_V1|{x}|3|", AC_ONLY, "C = 2 F|Rser = 3 Ω", 0),
                 new Row(new AcComponent.AcResistance("{x}", "3"), "resistor with an AC value", 2, "AC_RESISTANCE_V1|{x}|3", AC_ONLY, "R = 2 Ω|AC R = 3 Ω", 0),
                 new Row(new AcComponent.Inductance("{x}", "10m"), "AC inductor", 2, "INDUCTANCE|{x}|10m", AC_ONLY, "L = 2 H|Rser = 10e-3 Ω (Explicit positive)", 0),
                 new Row(new AcComponent.Inductance("{x}", new AcComponent.ImportedDefault(), AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C),

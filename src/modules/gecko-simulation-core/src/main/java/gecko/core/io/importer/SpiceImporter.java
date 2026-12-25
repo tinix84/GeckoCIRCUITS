@@ -388,7 +388,9 @@ public final class SpiceImporter {
             return element.twoTerminal(new AcComponent.Charge(OWN_VOLTAGE.matcher(args[0].substring(2)).replaceAll(
                     java.util.regex.Matcher.quoteReplacement("V(" + element.fields()[1] + "," + element.fields()[2] + ")"))));
         }
-        if (sheet.ac() && args.length > 1) law = acAttributes(element.kind(), args);
+        if (sheet.ac() && (args.length > 1 || element.kind() == 'C' && value(args[0], sheet.parameters()) < 0)) {
+            law = acAttributes(element.kind(), args);
+        }
         if (law != null) {
             law.validate(sheet.parameters());
             double[] values = new double[element.kind() == 'R' ? 3 : 11];
@@ -416,7 +418,7 @@ public final class SpiceImporter {
         return element.twoTerminal(law, scalarBindings);
     }
 
-    /** The law of a resistor with {@code ac}, or of a capacitor with {@code Rser} or {@code Rpar}. Null for other attributes. */
+    /** The law of a resistor with {@code ac}, or of a capacitor with {@code Rser}, {@code Rpar} or a negative value. Null for other attributes. */
     private static AcComponent.Law acAttributes(char kind, String[] args) {
         if (kind == 'R') {
             if (args.length == 3 && args[1].equalsIgnoreCase("ac")) return new AcComponent.AcResistance(args[0], args[2]);

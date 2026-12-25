@@ -223,6 +223,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
     /**
      * A capacitor with the LTspice attributes {@code Rser} and {@code Rpar}. The parallel resistance connects the two
      * terminals, thus it is not in series with {@code Rser}. The current includes the current of both resistances.
+     * The capacitance can be negative, as in LTspice, because an AC analysis stays linear with it.
      *
      * @param series the series resistance, or empty for 0 Ω
      * @param parallel the parallel resistance, or empty for no resistance
@@ -232,13 +233,13 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
             double farads = SpiceValue.evaluate(expression, parameters);
             double rser = series.isEmpty() ? 0 : SpiceValue.evaluate(series, parameters);
             double rpar = parallel.isEmpty() ? Double.POSITIVE_INFINITY : SpiceValue.evaluate(parallel, parameters);
-            if (!(farads > 0) || !(rser >= 0) || !(rpar > 0)) {
-                throw new IllegalArgumentException("Require a positive capacitance and Rpar, and a nonnegative Rser.");
+            if (farads == 0 || !(rser >= 0) || !(rpar > 0)) {
+                throw new IllegalArgumentException("Require a nonzero capacitance, a positive Rpar, and a nonnegative Rser.");
             }
             return s -> s.scale(farads).divide(s.scale(farads * rser).add(Complex.ONE)).add(new Complex(1 / rpar, 0));
         }
 
-        @Override public String displayName() { return "capacitor with resistances"; }
+        @Override public String displayName() { return "capacitor for AC analysis"; }
         @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
         @Override public int terminalCount() { return 2; }
         @Override public List<String> savedFields() { return List.of("LOSSY_CAPACITOR_V1", expression, series, parallel); }
@@ -247,7 +248,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         @Override
         public double[] nativeValues(Map<String, String> parameters, String instance) {
-            return new double[]{SpiceValue.requirePositivePassive(SpiceValue.evaluate(expression, parameters), instance)};
+            return new double[]{SpiceValue.evaluate(expression, parameters)};
         }
 
         @Override

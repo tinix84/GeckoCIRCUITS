@@ -30,7 +30,9 @@ class PassiveAttributesAcTest {
             R7 e 0 1k
             B1 z 0 V=V(d)*V(b)
             R8 z 0 1k
-            .param r=1k
+            R9 in f 1k
+            C4 f 0 {100n-c}
+            .param r=1k c=200n
             .ac dec 1 1k 10k
             """;
     private static final SpiceImporter IMPORTER = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES));
@@ -50,13 +52,15 @@ class PassiveAttributesAcTest {
         assertVoltage(result, "R7", 1.0 / 3, 0);
         // The product needs the bias of both nodes: 0.2 V with the DC resistance, and 4/3 V with Rpar.
         assertVoltage(result, "R8", 0.7800974723699814, -0.04751378478510726);
+        // A negative capacitance: 1 / (1 - 2j*pi*0.1).
+        assertVoltage(result, "C4", 0.7169568003248977, 0.4504772433683886);
         var current = result.currents().stream().filter(trace -> trace.instance().equals("C2")).findFirst().orElseThrow().currentA().getFirst();
         assertEquals(0, current.subtract(new Complex(0.0004328459714834263, 0.00023756892392553646)).abs(), 1e-9);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"C1 a 0 100n Rser=70 Lser=1n", "C1 a 0 100n Rser=1 Rser=2", "C1 a 0 100n Rpar=0", "C1 a 0 100n Rser=-1",
-        "R9 a 0 1k ac", "R9 a 0 1k ac=0", "R9 a 0 1k tc=1"})
+        "C1 a 0 0", "R9 a 0 1k ac", "R9 a 0 1k ac=0", "R9 a 0 1k tc=1"})
     void refusesAnotherAttribute(String element) {
         var model = IMPORTER.convert("V1 a 0 1 AC 1\nR1 a 0 1k\n" + element + "\n.ac dec 1 1k 10k\n", "attributes.cir");
         assertEquals(1, model.getImportIssues().size(), model.getImportIssues().toString());

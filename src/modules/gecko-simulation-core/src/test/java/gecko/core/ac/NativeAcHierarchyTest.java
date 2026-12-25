@@ -405,9 +405,12 @@ class NativeAcHierarchyTest {
             Files.writeString(sources.resolve("wrapper.asc"),
                     fixtureText("wrapper.asc").replace("series={caller}", "series={caller} filterCap=" + invalid));
             var invalidImport = new LtspiceImporter().convert(sources.resolve("root.asc"), sources, List.of(sources));
-            assertTrue(invalidImport.getConversionIssues().stream().anyMatch(issue ->
+            // As in LTspice, an AC analysis admits a negative capacitance. It has its own law.
+            boolean negative = invalid.equals("-1");
+            assertEquals(!negative, invalidImport.getConversionIssues().stream().anyMatch(issue ->
                     issue.component().equals("Csh") && issue.message().contains("positive passive component value on Csh")));
-            assertFalse(invalidImport.getCircuitComponents().stream().anyMatch(component -> component.getName().equals("Csh")));
+            assertEquals(negative, invalidImport.getCircuitComponents().stream().anyMatch(component -> component.getName().equals("Csh")
+                    && component.getAcComponent().law() instanceof AcComponent.LossyCapacitor));
             for (var component : model.getCircuitComponents()) {
                 if (!component.getName().equals("Csh")) continue;
                 var law = component.getAcComponent();
