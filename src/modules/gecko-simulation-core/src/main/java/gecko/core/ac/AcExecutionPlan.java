@@ -800,15 +800,23 @@ public final class AcExecutionPlan {
 
     private static Complex[] continueBias(List<Branch> branches, Map<Integer, BiasDiode> diodes,
             List<BehaviouralDevice> sources, int size, StepSolver solver) {
+        IllegalArgumentException unsettled;
         try {
-            return settlePseudoTransient(branches, diodes, sources, size, solver);
-        } catch (IllegalArgumentException unsettled) {
-            try {
-                return stepGmin(branches, diodes, sources, size, solver);
-            } catch (IllegalArgumentException stepped) {
-                unsettled.addSuppressed(stepped);
-                throw unsettled;
-            }
+            return settlePseudoTransient(branches, diodes, sources, size, solver, true);
+        } catch (IllegalArgumentException failed) {
+            unsettled = failed;
+        }
+        try {
+            return stepGmin(branches, diodes, sources, size, solver);
+        } catch (IllegalArgumentException failed) {
+            unsettled.addSuppressed(failed);
+        }
+        // A descending step can stop at a local minimum of the error. A full step that flips a comparison can leave it.
+        try {
+            return settlePseudoTransient(branches, diodes, sources, size, solver, false);
+        } catch (IllegalArgumentException failed) {
+            unsettled.addSuppressed(failed);
+            throw unsettled;
         }
     }
 
@@ -850,7 +858,7 @@ public final class AcExecutionPlan {
      * that does not change is a DC solution, for each step size. Thus the path sets only the start of the last solve.
      */
     private static Complex[] settlePseudoTransient(List<Branch> branches, Map<Integer, BiasDiode> diodes,
-            List<BehaviouralDevice> sources, int size, StepSolver solver) {
+            List<BehaviouralDevice> sources, int size, StepSolver solver, boolean descend) {
         var fixed = linearBiasEquations(branches, diodes, size);
         double[] state = new double[size], currents = new double[branches.size()];
         double[] outputs = new double[sources.size()];
@@ -860,12 +868,12 @@ public final class AcExecutionPlan {
             if (Thread.currentThread().isInterrupted()) throw new CancellationException("The AC bias solve was stopped.");
             boolean last = step > 1e6;
             try {
-                if (last) return solver.solve(sources, fixed, state, 1, true);
+                if (last) return solver.solve(sources, fixed, state, 1, descend);
                 double s = 1 / step;
                 var lagging = new ArrayList<BehaviouralDevice>();
                 for (var source : sources) lagging.add(source.following(step / (step + SOURCE_LAG), outputs[lagging.size()]));
                 Complex[] solved = solver.solve(lagging,
-                        eulerEquations(branches, diodes, fixed, state, currents, s), state, PATH_SLACK, true);
+                        eulerEquations(branches, diodes, fixed, state, currents, s), state, PATH_SLACK, descend);
                 double[] next = Arrays.stream(solved).mapToDouble(Complex::real).toArray();
                 for (int i = 0; i < currents.length; i++) {
                     var branch = branches.get(i);
