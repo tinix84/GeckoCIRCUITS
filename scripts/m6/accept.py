@@ -485,7 +485,7 @@ def run_transient(ctx, folder, model, directive, raw, net, row):
 
     signals, terminals = folder / 'gecko-tran.csv', folder / 'gecko-terminals.json'
     result = execute('gecko', [*JAVA, f'-Djava.io.tmpdir={ctx["tmp"]}',
-                               '-cp', f'{ctx["harness"]}:{ctx["jar"]}', 'RunTransient',
+                               '-cp', ':'.join(map(str, (ctx['harness'], ctx['jar'], *ctx['ejml']))), 'RunTransient',
                                str(model), str(signals), str(terminals)], ctx['timeout'])
     if result.returncode:
         raise StageError('gecko', (result.stderr.strip().splitlines() or [f'exit {result.returncode}'])[0])
@@ -656,7 +656,10 @@ def prepare(args):
     from importlib.metadata import version
     versions = dict(python=platform.python_version(), spicelib=version('spicelib'),
                     gecko_core_jar_sha256=digest(args.jar), ltspice_exe_sha256=digest(args.ltspice))
-    return dict(out=out, author=author, harness=harness, tmp=tmp, jar=args.jar.resolve(), stock=stock,
+    ejml = sorted(path for path in args.ejml.glob('**/*.jar') if 'sources' not in path.name)
+    if args.analysis == 'tran' and not ejml:
+        raise RuntimeError(f'No EJML jar in {args.ejml}. Build the core module once.')
+    return dict(out=out, author=author, harness=harness, tmp=tmp, jar=args.jar.resolve(), ejml=ejml, stock=stock,
                 ltspice=args.ltspice, timeout=args.timeout, windows_env=env, commit=commit, versions=versions,
                 analysis=args.analysis)
 
@@ -697,6 +700,8 @@ def main(argv=None):
     parser.add_argument('--archive', type=Path, default=ARCHIVE)
     parser.add_argument('--jar', type=Path,
                         default=REPO / 'src/modules/gecko-simulation-core/target/gecko-simulation-core-1.0-SNAPSHOT.jar')
+    parser.add_argument('--ejml', type=Path, default=Path.home() / '.m2/repository/org/ejml',
+                        help='folder of the EJML jars, which the sparse solver of a transient run needs')
     parser.add_argument('--ltspice', type=Path, default=EVIDENCE / 'adi-ltspice-26_1_1' / 'portable' / 'LTspice.exe')
     parser.add_argument('--ltspice-stock', type=Path, default=LTSPICE_STOCK)
     args = parser.parse_args(argv)

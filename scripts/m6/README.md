@@ -24,6 +24,7 @@ A reference trace that Gecko lacks fails the case. LTspice-only subcircuit inter
 
 `--analysis tran` runs the Tier B `.tran` analyses with the recorded-window policy `transient-windowed-v2` (#228).
 The stages are `import` (importer `Main` without the AC profile), `ltspice`, `declare`, `gecko` (`RunTransient.java`: prepare and run in the core, write every recorded signal) and `compare` (`transient_compare.py` on every root node voltage).
+A schematic with a device law runs with the sparse solver, which needs the EJML jars (`--ejml`, default: the local Maven repository). Some switching schematics need more than 15 minutes, so set `--timeout`.
 The comparison inputs come from the schematic only, with no per-case value:
 
 | Input | Source |
