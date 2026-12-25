@@ -72,8 +72,9 @@ public final class SpiceImporter {
     }
 
     record SheetResult(CircuitModel model, List<ParameterDefinition> parameters, Map<String, String> scope,
-                       List<CircuitHierarchy.RequiredInput> requiredInputs) { }
-    record ChildContext(boolean ac,
+                       List<CircuitHierarchy.RequiredInput> requiredInputs, String gmin) { }
+    /** @param gmin the Gmin option of the caller. It applies to a child sheet without its own option. */
+    record ChildContext(boolean ac, String gmin,
                         BiFunction<List<ParameterDefinition>, List<CircuitHierarchy.RequiredInput>,
                                 Map<String, String>> bindParameters) { }
 
@@ -190,7 +191,7 @@ public final class SpiceImporter {
         var behavioural = new ArrayList<ComponentData>();
         var couplings = new ArrayList<Line>();
         var sheet = new Sheet(model, nodes, parameters, definitions, origin, child, ac, transientParsed,
-                ac ? gmin(lines) : "");
+                ac ? gmin(lines, child == null ? "" : child.gmin()) : "");
         for (var line : lines) {
             String text = line.text();
             String directive = keyword(text);
@@ -334,7 +335,7 @@ public final class SpiceImporter {
         for (int index = 0; index < model.getControlComponents().size(); index++) {
             model.getControlComponents().get(index).getPosition()[1] = 5 + circuitRows * 14 + index / 6 * 12;
         }
-        return new SheetResult(model, List.copyOf(orderedParameters), Map.copyOf(parameters), requiredInputs);
+        return new SheetResult(model, List.copyOf(orderedParameters), Map.copyOf(parameters), requiredInputs, sheet.gmin());
     }
 
     /** What one element conversion reads from its sheet. */
@@ -342,9 +343,8 @@ public final class SpiceImporter {
                          Map<String, String> definitions, AcInputOrigin origin, ChildContext child,
                          boolean ac, boolean transientParsed, String gmin) { }
 
-    // ponytail: the option of one sheet. Pass it to the child sheets if a circuit has diodes there.
-    private static String gmin(List<Line> lines) {
-        String gmin = "";
+    private static String gmin(List<Line> lines, String inherited) {
+        String gmin = inherited;
         for (var line : lines) {
             if (!IGNORED_OPTIONS.matcher(line.text().strip()).matches()) continue;
             var option = GMIN_OPTION.matcher(line.text());

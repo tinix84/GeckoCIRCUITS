@@ -532,7 +532,7 @@ class LtspiceImporterTest {
     }
 
     @Test void childTransientWithoutRootAnalysisDoesNotEnableParameterLogging() {
-        var child = new SpiceImporter.ChildContext(false, (definitions, required) -> java.util.Map.of());
+        var child = new SpiceImporter.ChildContext(false, "", (definitions, required) -> java.util.Map.of());
         var model = new SpiceImporter().convert("child.asc", 0,
                 List.of(new SpiceImporter.Line(1, ".tran 1u 2m"),
                         new SpiceImporter.Line(2, ".options logparams")),

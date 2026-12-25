@@ -145,6 +145,47 @@ class NativeHierarchicalBipolarTest {
     }
 
     @Test
+    void theGminOptionOfTheRootSheetSetsTheLeakageOfAChildDiode() throws Exception {
+        stockSymbols();
+        Files.writeString(directory.resolve("root.asc"), """
+                Version 4
+                SHEET 1 880 680
+                FLAG 0 16 supply
+                FLAG 0 96 0
+                FLAG 256 160 supply
+                FLAG 256 208 0
+                FLAG 256 256 0
+                SYMBOL voltage 0 0 R0
+                SYMATTR InstName V1
+                SYMATTR Value 5 AC 1
+                SYMBOL stage 256 160 R0
+                SYMATTR InstName X1
+                TEXT 0 304 Left 2 !.ac dec 2 10 100k
+                TEXT 0 336 Left 2 !.options reltol=0.01 gmin=100p
+                """);
+        Files.writeString(directory.resolve("stage.asc"), """
+                Version 4
+                SHEET 1 880 680
+                WIRE 64 32 64 0
+                FLAG 64 0 C
+                FLAG 0 48 B
+                FLAG 64 96 E
+                FLAG 0 112 E
+                SYMBOL zener 80 96 R180
+                SYMATTR InstName D1
+                SYMATTR Value leak
+                SYMBOL zener -16 48 R0
+                SYMATTR InstName D2
+                SYMATTR Value leak
+                TEXT 0 200 Left 2 !.model leak D(Vfwd=1)
+                """);
+        var model = new LtspiceImporter().convert(directory.resolve("root.asc"), directory, java.util.List.of(directory),
+                AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C);
+        // LTspice gives a blocked ideal diode without Roff the conductance Gmin on each sheet.
+        assertEquals(-5 * 100e-12, new AcExecutionPlan(model).diodeOperatingPoints().getFirst().currentA(), 1e-15);
+    }
+
+    @Test
     void modelFilesCannotIntroduceSpiceDirectives() throws Exception {
         var cards = Files.writeString(directory.resolve("bad.models"), ".include hidden.lib\n");
         assertThrows(IllegalArgumentException.class, () -> new LtspiceImporter(new ImportChoices(java.util.Set.of(OptInLaw.BIPOLAR_TRANSISTORS), cards, null)));

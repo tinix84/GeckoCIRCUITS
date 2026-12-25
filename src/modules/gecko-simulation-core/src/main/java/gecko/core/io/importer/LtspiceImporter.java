@@ -192,7 +192,7 @@ public final class LtspiceImporter {
     private record SheetImport(CircuitModel model, Grid grid, List<Call> calls, List<Flag> flags,
                                List<Wire> wires, List<PlacedSymbol> primitives,
                                List<ParameterDefinition> parameters, Map<String, String> scope,
-                               List<CircuitHierarchy.RequiredInput> requiredInputs) { }
+                               List<CircuitHierarchy.RequiredInput> requiredInputs, String gmin) { }
 
     public record ImportResult(CircuitModel model, LtspiceImportReceipt receipt) { }
 
@@ -504,7 +504,7 @@ public final class LtspiceImporter {
             model.getControlComponents().get(i).getPosition()[1] = Math.addExact(bottom, 12 + i / 6 * 12);
         }
         return new SheetImport(model, layout.grid(), calls, flags, wires, placed, converted.parameters(),
-                converted.scope(), converted.requiredInputs());
+                converted.scope(), converted.requiredInputs(), converted.gmin());
     }
 
     private static Layout planLayout(Grid grid, CircuitModel model, Map<String, PlacedSymbol> symbols,
@@ -1056,7 +1056,7 @@ public final class LtspiceImporter {
                 var written = new CircuitHierarchy.Occurrence(definitionId, call.symbol().name(),
                         SpiceImporter.parameterAssignments(value(call.symbol())));
                 boolean ac = document.getAcSettings() != null;
-                var childContext = new SpiceImporter.ChildContext(ac, (parameters, requiredInputs) -> {
+                var childContext = new SpiceImporter.ChildContext(ac, parent.gmin(), (parameters, requiredInputs) -> {
                     try {
                         var called = new CircuitHierarchy.Definition(definitionId, definitionId, formals, parameters, requiredInputs);
                         return called.bind(document.rootParameterMap(), callerParameters, withoutUnused(called, written));
