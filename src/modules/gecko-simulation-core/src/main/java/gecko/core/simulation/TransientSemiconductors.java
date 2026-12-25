@@ -211,6 +211,7 @@ final class TransientSemiconductors {
             start = problem.evaluate(solver.getP().clone());
         }
         var result = DampedNewton.solve(problem, start, 50);
+        if (result.status() != DampedNewton.Status.CONVERGED) result = DampedNewton.solveUndamped(problem, start, 100);
         // A limiter in a loop with a high gain is continuous, and full steps jump between its two limits.
         if (result.status() != DampedNewton.Status.CONVERGED) result = DampedNewton.solve(problem, start, 200, true);
         // No smaller step reduces a residual at the rounding limit, as at a node with only the leakage of open diodes.

@@ -107,6 +107,12 @@ class SpiceValueBehaviourTest {
         var ratio = SpiceValue.behaviour("V(nDC)/(V(nDC)+V(nDPC))*I(VSense)", Map.of()).at(new double[]{0, 0, 0});
         assertEquals(0, ratio.value());
         assertArrayEquals(new double[]{0, 0, 0}, ratio.gradient());
+        // LTspice 26.1.1 gives 0 here. An angle nearer than 1 pV to the origin is rounding noise.
+        for (double noise : new double[]{0, 1e-19}) {
+            var angle = SpiceValue.behaviour("atan2(V(a),V(b))", Map.of()).at(new double[]{noise, -noise});
+            assertEquals(0, angle.value());
+            assertArrayEquals(new double[]{0, 0}, angle.gradient());
+        }
         assertThrows(IllegalArgumentException.class, () -> SpiceValue.behaviour("1/v(a)", Map.of()).at(new double[]{0}));
     }
 

@@ -124,6 +124,27 @@ class DampedNewtonTest {
         assertEquals(5000.0 / 1001, result.last().solution()[0], 1e-12);
     }
 
+    @Test
+    void undampedStepsSettleAChainWhileTheErrorIncreases() {
+        // a = 10 and b = a^2 from 0. The first full step gives a = 10, b = 0, so the error increases from 10 to 100.
+        var errors = new ArrayList<Double>();
+        var chain = new DampedNewton.Problem<Void>() {
+            @Override public DampedNewton.Trial<Void> evaluate(double[] x) {
+                errors.add(Math.max(Math.abs(x[0] - 10), Math.abs(x[1] - x[0] * x[0])));
+                return new DampedNewton.Trial<>(x, errors.getLast(), new long[0], null);
+            }
+            @Override public double[] step(DampedNewton.Trial<Void> trial) {
+                double a = trial.solution()[0];
+                return new double[]{10, a * a + 2 * a * (10 - a)};
+            }
+            @Override public boolean converged(DampedNewton.Trial<Void> trial, double[] next) { return trial.error() == 0; }
+        };
+        var result = DampedNewton.solveUndamped(chain, chain.evaluate(new double[2]), 50);
+        assertEquals(DampedNewton.Status.CONVERGED, result.status());
+        assertArrayEquals(new double[]{10, 100}, result.last().solution());
+        assertEquals(List.of(10.0, 100.0, 0.0), errors);
+    }
+
     private static int limit(double x) { return Double.compare(1000 * (5 - x), Math.clamp(1000 * (5 - x), 0.1, 10)); }
 
     @Test

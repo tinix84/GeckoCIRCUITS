@@ -198,6 +198,8 @@ public final class SpiceValue {
             Dual y = arguments.get(0).dual(scope, inputs, depth + 1), x = arguments.get(1).dual(scope, inputs, depth + 1);
             double squared = x.value() * x.value() + y.value() * y.value();
             double[] gradient = new double[inputs.size()];
+            // LTspice gives 0 at the origin. Nearer than 1 pV, the angle is only rounding noise.
+            if (squared < 1e-24) return new Dual(0, gradient);
             for (int i = 0; i < gradient.length; i++) {
                 gradient[i] = (x.value() * y.gradient()[i] - y.value() * x.gradient()[i]) / squared;
             }

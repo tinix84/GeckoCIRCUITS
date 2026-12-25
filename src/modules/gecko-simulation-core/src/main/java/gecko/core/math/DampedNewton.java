@@ -61,22 +61,49 @@ public final class DampedNewton {
         }
     }
 
+    /**
+     * Takes each full step, also when the error increases. Sources that read one another in a chain settle one by one,
+     * and the error of a later source can increase while an earlier one settles. A step gets smaller only until each
+     * law is finite.
+     */
+    public static <S> Result<S> solveUndamped(Problem<S> problem, Trial<S> start, int limit) {
+        Trial<S> trial = start;
+        for (int solves = 1; ; solves++) {
+            double[] next = problem.step(trial);
+            if (problem.converged(trial, next)) return new Result<>(trial, Status.CONVERGED);
+            if (solves >= limit) return new Result<>(trial, Status.LIMIT);
+            Trial<S> accepted = null;
+            for (int half = 0; accepted == null && half < HALVINGS; half++) {
+                accepted = evaluate(problem, between(trial.solution(), next, Math.scalb(1.0, -half)));
+            }
+            if (accepted == null) return new Result<>(trial, Status.STALLED);
+            trial = accepted;
+        }
+    }
+
+    private static double[] between(double[] from, double[] to, double fraction) {
+        double[] candidate = new double[from.length];
+        for (int row = 0; row < candidate.length; row++) candidate[row] = Math.fma(fraction, to[row] - from[row], from[row]);
+        return candidate;
+    }
+
+    /** @return the trial, or null if a law is not finite there */
+    private static <S> Trial<S> evaluate(Problem<S> problem, double[] solution) {
+        try {
+            return problem.evaluate(solution);
+        } catch (IllegalArgumentException outOfRange) {
+            return null;
+        }
+    }
+
     /** @return the first acceptable trial on the way to {@code next}, or null if there is none */
     private static <S> Trial<S> damp(Problem<S> problem, Trial<S> trial, double[] next, boolean descend) {
         double[] from = trial.solution();
         double fraction = 1;
         Trial<S> jump = null;
         for (int half = 0; half < HALVINGS; half++, fraction /= 2) {
-            double[] candidate = new double[from.length];
-            for (int row = 0; row < candidate.length; row++) {
-                candidate[row] = Math.fma(fraction, next[row] - from[row], from[row]);
-            }
-            Trial<S> evaluated;
-            try {
-                evaluated = problem.evaluate(candidate);
-            } catch (IllegalArgumentException outOfRange) {
-                continue;  // A smaller step may stay within the finite range of each law.
-            }
+            Trial<S> evaluated = evaluate(problem, between(from, next, fraction));
+            if (evaluated == null) continue;  // A smaller step may stay within the finite range of each law.
             // A comparison that changes its result is a jump, not a descent direction: take the full step.
             if (evaluated.error() < trial.error()) return evaluated;
             if (half == 0 && !Arrays.equals(evaluated.outcomes(), trial.outcomes())) {
