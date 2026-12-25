@@ -39,3 +39,4 @@
 | 2026-12-25 | [ADR-0041: Hold a capacitor at its initial condition in the AC bias](0041-capacitor-initial-condition-in-ac-bias.md) |
 | 2026-12-25 | [ADR-0042: Solve a lossless transmission line with two current rows in AC analysis](0042-lossless-transmission-line-in-ac.md) |
 | 2026-12-25 | [ADR-0043: Flatten the detached execution copy for a transient run](0043-flat-transient-execution-copy.md) |
+| 2026-12-25 | [ADR-0044: Import the stock digital gates as behavioural sources](0044-digital-gates-as-behavioural-sources.md) |

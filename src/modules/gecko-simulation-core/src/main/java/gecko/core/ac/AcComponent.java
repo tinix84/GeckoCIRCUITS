@@ -126,6 +126,9 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
                     .withHighInjection(f.get(11), f.get(12), f.get(13)))),
             Map.entry("EXPONENTIAL_DIODE_TRANSIENT_V1", new SavedForm(5, f -> new ExponentialDiode(f.get(0), f.get(1),
                     f.get(2), f.get(3), f.get(4), true))),
+            Map.entry("EXPONENTIAL_DIODE_TRANSIENT_V2", new SavedForm(14, f -> new ExponentialDiode(f.get(0), f.get(1), f.get(2),
+                    f.get(3), f.get(4), f.get(5), f.get(6), f.get(7), f.get(8), f.get(9)).withGmin(f.get(10))
+                    .withHighInjection(f.get(11), f.get(12), f.get(13)).forTransient())),
             Map.entry("BIPOLAR_V1", new SavedForm(4, f -> new Bipolar(f.get(0), isFirst(f.get(1), "PNP", "NPN"), f.get(2),
                     AcMetadataCodec.decodeParameters(f.get(3))))),
             Map.entry("MOSFET_TRANSIENT_V1", new SavedForm(5, f -> new Mosfet(f.get(0), isFirst(f.get(1), "PMOS", "NMOS"),
@@ -605,25 +608,24 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
             if (!modelName.matches("[A-Za-z0-9_.$+-]+")) {
                 throw new IllegalArgumentException("Require a local exponential diode model name.");
             }
-            if (transientLaw && !("0".equals(junctionCapacitance) && "1".equals(junctionPotential)
-                    && "0.5".equals(gradingCoefficient) && breakdownVoltage.isEmpty() && breakdownCurrent.isEmpty())) {
-                throw new IllegalArgumentException("Transient exponential diodes support diffusion charge only.");
-            }
-            if (transientLaw && !(kneeCurrent + recombinationCurrent + recombinationCoefficient).isEmpty()) {
-                throw new IllegalArgumentException("Transient exponential diodes do not support Ikf, Isr, and Nr.");
-            }
-            if (transientLaw && !gmin.isEmpty()) throw new IllegalArgumentException("Transient exponential diodes use the default Gmin.");
             modelName = modelName.toLowerCase(Locale.ROOT);
         }
 
-        /** @return this AC law with the junction conductance of {@code .options gmin}. A blank value is the LTspice default of 1 pS. */
+        /** @return this law for a transient run of the Core backend */
+        public ExponentialDiode forTransient() {
+            return new ExponentialDiode(modelName, saturationCurrent, emissionCoefficient, seriesResistance, transitTime,
+                    junctionCapacitance, junctionPotential, gradingCoefficient, breakdownVoltage, breakdownCurrent, true, gmin,
+                    kneeCurrent, recombinationCurrent, recombinationCoefficient);
+        }
+
+        /** @return this law with the junction conductance of {@code .options gmin}. A blank value is the LTspice default of 1 pS. */
         public ExponentialDiode withGmin(String value) {
             return new ExponentialDiode(modelName, saturationCurrent, emissionCoefficient, seriesResistance, transitTime,
                     junctionCapacitance, junctionPotential, gradingCoefficient, breakdownVoltage, breakdownCurrent, transientLaw, value,
                     kneeCurrent, recombinationCurrent, recombinationCoefficient);
         }
 
-        /** @return this AC law with Ikf, Isr and Nr. A blank value is the LTspice default: no knee, no recombination, and 2. */
+        /** @return this law with Ikf, Isr and Nr. A blank value is the LTspice default: no knee, no recombination, and 2. */
         public ExponentialDiode withHighInjection(String ikf, String isr, String nr) {
             return new ExponentialDiode(modelName, saturationCurrent, emissionCoefficient, seriesResistance, transitTime,
                     junctionCapacitance, junctionPotential, gradingCoefficient, breakdownVoltage, breakdownCurrent, transientLaw, gmin,
@@ -650,8 +652,14 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         @Override
         public List<String> savedFields() {
             if (transientLaw) {
-                return List.of("EXPONENTIAL_DIODE_TRANSIENT_V1", modelName, saturationCurrent, emissionCoefficient,
-                        seriesResistance, transitTime);
+                if (equals(new ExponentialDiode(modelName, saturationCurrent, emissionCoefficient, seriesResistance, transitTime,
+                        true))) {
+                    return List.of("EXPONENTIAL_DIODE_TRANSIENT_V1", modelName, saturationCurrent, emissionCoefficient,
+                            seriesResistance, transitTime);
+                }
+                return List.of("EXPONENTIAL_DIODE_TRANSIENT_V2", modelName, saturationCurrent, emissionCoefficient, seriesResistance,
+                        transitTime, junctionCapacitance, junctionPotential, gradingCoefficient, breakdownVoltage,
+                        breakdownCurrent, gmin, kneeCurrent, recombinationCurrent, recombinationCoefficient);
             }
             if (!(kneeCurrent + recombinationCurrent + recombinationCoefficient).isEmpty()) {
                 return List.of("EXPONENTIAL_DIODE_V5", modelName, saturationCurrent, emissionCoefficient, seriesResistance,

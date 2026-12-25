@@ -17,6 +17,7 @@ import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -354,6 +355,30 @@ class NativeExponentialDiodeAcTest {
         try (var symbol = getClass().getResourceAsStream("/ltspice-hierarchy/current.asy")) {
             Files.copy(Objects.requireNonNull(symbol), directory.resolve("current.asy"),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    @Test
+    void transientLawMatchesTheStaticLawAndItsChargeSlope() {
+        String card = "D(Is=1e-12 N=1.3 Rs=20m Tt=12n Cjo=50p Vj=.7 M=%s Bv=8 Ibv=1u Ikf=.5 Isr=1n Nr=2.1)";
+        for (String grading : new String[]{".4", "1"}) {
+            var law = assertInstanceOf(AcComponent.ExponentialDiode.class, new SpiceImporter(
+                    ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert("* diode\nV1 a 0 .6\nD1 a 0 dtest\n.model dtest "
+                    + card.formatted(grading) + "\n.tran 10n 1u\n", "diode.cir").getCircuitComponents().get(1).getAcComponent().law());
+            assertTrue(law.transientLaw());
+            assertEquals(law, AcComponent.savedForm(law.savedFields().get(0)).reader().apply(law.savedFields().subList(1, 15)));
+            var diode = law.evaluate(Map.of());
+            for (double voltage = -6; voltage < 1; voltage += .07) {
+                var bias = diode.at(voltage);
+                var point = diode.transientAt(voltage, 0, 0, 0);
+                assertEquals(bias.current(), point.current(), 1e-9 * Math.abs(bias.current()) + 1e-18);
+                assertEquals(bias.conductance(), point.conductance(), 1e-8 * bias.conductance());
+                double delta = 1e-5;
+                var up = diode.transientAt(voltage + delta, 0, 0, 0);
+                var down = diode.transientAt(voltage - delta, 0, 0, 0);
+                double slope = (up.charge() - down.charge()) / (up.junctionVoltage() - down.junctionVoltage());
+                assertEquals(1, slope / bias.chargeSlope(), 1e-4, "at " + voltage);
+            }
         }
     }
 }

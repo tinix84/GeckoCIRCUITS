@@ -44,9 +44,9 @@ final class TransientSemiconductors {
      * A behavioural source. A voltage source owns the branch row {@code row}; a current source has row -1 and flows
      * from x to y through the source, as in SPICE.
      */
-    private record Source(int element, int row, SpiceValue.Behaviour law, BehaviouralProbes probes) {
+    private record Source(int element, int row, SpiceValue.Behaviour law, BehaviouralProbes probes, DelayHistory history) {
         SpiceValue.Behaviour.Point at(double[] potential) {
-            return law.at(probes.values(row -> potential[row]));
+            return law.at(probes.values(row -> potential[row]), history);
         }
 
         /** The stamped linear model {@code J u - offset} at a solution. */
@@ -132,7 +132,8 @@ final class TransientSemiconductors {
             @Override public OptionalInt current(String source) { return currentRow(netlist, source); }
         });
         int row = law.current() ? -1 : netlist.getNodeMax() + netlist.getVoltageSourceNumber(element);
-        return new Source(element, row, compiled, probes);
+        double[] delays = compiled.delays();
+        return new Source(element, row, compiled, probes, delays.length == 0 ? null : new DelayHistory(delays));
     }
 
     /** Finds the public node of a SPICE name, without regard to case, through the terminal labels of the flat circuit. */
@@ -169,6 +170,7 @@ final class TransientSemiconductors {
     }
 
     void solve(MatrixSolver solver, INetList netlist, double width, double time) {
+        for (var source : sources) if (source.history != null) source.history.solveAt(time);
         solver.buildMatrixA(netlist, width, time, false);
         solver.buildVectorB(netlist, width, time, false);
         double[] rhs = solver.getb().clone();
@@ -320,7 +322,7 @@ final class TransientSemiconductors {
         return new Point(point.current(), point.conductance(), 0, point.junctionVoltage(), point.charge(), point.chargeCurrent());
     }
 
-    void commit(MatrixSolver solver, INetList netlist, double width, double[] currents) {
+    void commit(MatrixSolver solver, INetList netlist, double width, double time, double[] currents) {
         for (int i = 0; i < devices.size(); i++) {
             int element = devices.get(i).element;
             int source = netlist.getNodeY(element);
@@ -332,6 +334,10 @@ final class TransientSemiconductors {
         }
         for (var source : sources) {
             if (source.row < 0) currents[source.element] = source.at(solver.getP()).value();
+            if (source.history != null) {
+                source.history.solveAt(time);
+                source.history.commit(time, source.law.delayArguments(source.probes.values(row -> solver.getP()[row]), source.history));
+            }
         }
     }
 

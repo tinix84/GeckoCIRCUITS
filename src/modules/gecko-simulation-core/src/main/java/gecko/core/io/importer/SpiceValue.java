@@ -228,12 +228,37 @@ public final class SpiceValue {
         public Dual dual(Scope scope, Inputs inputs, int depth) { return inputs.probe(index); }
     }
 
+    /** The past of the {@code delay()} calls: a delayed value is {@code held + follow * argument}. */
+    public interface Past {
+        double held(int call);
+        double follow(int call);
+    }
+
+    /** LTspice's {@code delay(x, t)}, the value of x at the time t before now. */
+    private record Delay(Node argument, Node time, int call) implements Node {
+        public Complex evaluate(Scope scope, Complex s, int depth) {
+            throw new IllegalArgumentException("Use delay() only in a behavioural source.");
+        }
+
+        public Dual dual(Scope scope, Inputs inputs, int depth) {
+            checkDepth(depth);
+            double follow = inputs.past == null ? 1 : inputs.past.follow(call);
+            if (follow == 0) return inputs.constant(inputs.past.held(call));
+            Dual now = argument.dual(scope, inputs, depth + 1);
+            return follow == 1 ? now : inputs.chain(inputs.past.held(call) + follow * now.value(), follow, now);
+        }
+    }
+
     /** Probe values of one evaluation, and the outcomes of its comparisons. */
     private static final class Inputs {
         private final double[] values;
+        private final Past past;
         private long branches = 1;
 
-        Inputs(double[] values) { this.values = values; }
+        Inputs(double[] values, Past past) {
+            this.values = values;
+            this.past = past;
+        }
 
         int size() { return values.length; }
 
@@ -346,6 +371,7 @@ public final class SpiceValue {
     private int depth;
     /** Probes in first-use order, or null where probes are not allowed. */
     private Map<Probe, Integer> probes;
+    private final List<Delay> delays = new ArrayList<>();
 
     private SpiceValue(String text) {
         this.text = text.replace('{', '(').replace('}', ')').toLowerCase(Locale.ROOT);
@@ -378,19 +404,39 @@ public final class SpiceValue {
         private final Node node;
         private final Scope scope;
         private final List<Probe> probes;
+        private final List<Delay> delays;
 
-        private Behaviour(Node node, Scope scope, List<Probe> probes) {
+        private Behaviour(Node node, Scope scope, List<Probe> probes, List<Delay> delays) {
             this.node = node;
             this.scope = scope;
             this.probes = probes;
+            this.delays = delays;
         }
 
         public List<Probe> probes() { return probes; }
 
+        /** @return the time of each {@code delay()} call in seconds, in call order */
+        public double[] delays() {
+            return delays.stream().mapToDouble(delay -> {
+                double time = delay.time.evaluate(scope, null, 0).real();
+                if (time < 0) throw new IllegalArgumentException("Use a delay of zero or more seconds.");
+                return time;
+            }).toArray();
+        }
+
+        /** @return the present argument of each {@code delay()} call */
+        public double[] delayArguments(double[] probeValues, Past past) {
+            return delays.stream().mapToDouble(delay ->
+                    delay.argument.dual(scope, new Inputs(probeValues, past), 0).value()).toArray();
+        }
+
+        /** Evaluates the law with each delayed value equal to its argument, as in a steady state. */
+        public Point at(double[] probeValues) { return at(probeValues, null); }
+
         /** @throws IllegalArgumentException when the value or a slope is not finite */
-        public Point at(double[] probeValues) {
+        public Point at(double[] probeValues, Past past) {
             if (probeValues.length != probes.size()) throw new IllegalArgumentException("Supply one value per probe.");
-            var inputs = new Inputs(probeValues);
+            var inputs = new Inputs(probeValues, past);
             Dual result = node.dual(scope, inputs, 0);
             return new Point(result.value(), result.gradient(), inputs.branches);
         }
@@ -401,7 +447,7 @@ public final class SpiceValue {
         var parser = new SpiceValue(text);
         parser.probes = new LinkedHashMap<>();
         Node node = parser.complete();
-        return new Behaviour(node, new Scope(parameters), List.copyOf(parser.probes.keySet()));
+        return new Behaviour(node, new Scope(parameters), List.copyOf(parser.probes.keySet()), List.copyOf(parser.delays));
     }
 
     private static Complex finite(Complex value, String expression) {
@@ -523,6 +569,11 @@ public final class SpiceValue {
             var arguments = new ArrayList<Node>(List.of(logical()));
             while (eat(',')) arguments.add(logical());
             if (!eat(')')) throw new IllegalArgumentException("Close the scalar function.");
+            if (name.equals("delay") && probes != null) {
+                if (arguments.size() != 2) throw new IllegalArgumentException("Use 2 arguments in delay.");
+                delays.add(new Delay(arguments.get(0), arguments.get(1), delays.size()));
+                return delays.getLast();
+            }
             return arguments.size() == 1 && !name.equals("if") ? new Function(name, arguments.getFirst()) : new Call(name, arguments);
         }
         return new Reference(name);

@@ -126,6 +126,19 @@ class TransientExponentialDiodesTest {
         assertEquals(gecko.core.simulation.solver.MatrixSolver.Backend.SPARSE, candidate.solverForTest().getBackend());
     }
 
+    @Test
+    void breakdownClampsAReverseDiode() throws Exception {
+        var model = executionModel(DECK.replace("V1 anode 0 .6", "V1 in 0 -10\nR1 in anode 1k")
+                .replace("Tt=20n", "Bv=5 Ibv=1m Cjo=10p"));
+        var netlist = NetlistBuilder.buildFromCircuitModel(model);
+        var step = new ElectricalTimeStep(netlist, SolverType.SOLVER_BE, SolverFeatures.none(), false,
+                TransientSemiconductors.from(model, netlist));
+        for (int i = 0; i < 50; i++) step.advance(STEP, i * STEP, null);
+        double current = step.solverForTest().getIALT()[netlist.getElementIndexByName("D1")];
+        // The resistor sets 5 mA, and the junction voltage rises by the thermal voltage times ln(current / Ibv).
+        assertEquals(-(10 - 5 - VT * Math.log(-current / 1e-3)) / 1e3, current, 1e-8);
+    }
+
     private static CircuitModel executionModel(String deck) throws Exception {
         var model = selected(deck);
         var saved = new CircuitFileParser().parse(new ByteArrayInputStream(new CircuitFileWriter().write(model)), "diode.ipes");

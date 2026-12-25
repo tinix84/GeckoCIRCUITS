@@ -81,7 +81,8 @@ public record ImportChoices(Set<OptInLaw> laws, Path modelCards, Path diodeLibra
     void requireUse(CircuitModel model) {
         if (model.getAcSettings() != null) return;
         if (has(OptInLaw.BIPOLAR_TRANSISTORS)) throw bipolarWithoutAc();
-        if (has(OptInLaw.EXPONENTIAL_DIODES) && model.getCircuitComponents().stream().noneMatch(
+        // A model library applies to the diodes that a schematic has, if it has any.
+        if (has(OptInLaw.EXPONENTIAL_DIODES) && diodeLibrary == null && model.getCircuitComponents().stream().noneMatch(
                 component -> component.getAcComponent() != null && component.getAcComponent().law()
                         instanceof AcComponent.ExponentialDiode diode && diode.transientLaw())) {
             throw new IllegalArgumentException("Require an AC analysis or a transient exponential diode.");

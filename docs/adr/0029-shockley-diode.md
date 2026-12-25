@@ -36,7 +36,9 @@ For backward Euler, use the difference between the trial charge and the accepted
 
 Compare the adaptive trial and its companion in junction voltage and displacement current. Check the complete matrix solution and evaluate the physical residual before accepting a trial. Use the active matrix representation for the residual.
 
-Gear–Shichman, DC start, UIC, and periodic steady-state search require a separate history contract. Reject those combinations with this transient law.
+Gear–Shichman, DC start, and periodic steady-state search require a separate history contract. Reject those combinations with this transient law. Since #159 a run with UIC starts from zero diode charge.
+
+Since #228 the transient law uses the same current and charge as the AC law: junction capacitance, high injection, recombination, and the Gmin option. It also conducts in reverse breakdown with the emission coefficient 1. A transient schematic can read the user-supplied `.model` file. A saved law with one of these parameters has its own law tag.
 
 ## Consequences
 

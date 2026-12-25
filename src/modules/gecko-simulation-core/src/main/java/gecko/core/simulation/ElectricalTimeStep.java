@@ -214,7 +214,7 @@ final class ElectricalTimeStep {
         // Compute against previous-step histories before committing the new state.
         componentCurrentCalculator.calculateComponentCurrents(
                 matrixSolver, numericalNetlist, computedCurrents, 0.0, dt, time, true);
-        commitNonlinearDevices(matrixSolver, dt);
+        commitNonlinearDevices(matrixSolver, dt, time);
         matrixSolver.shiftHistory();
         double[] currents = matrixSolver.getIALT();
         System.arraycopy(computedCurrents, 0, currents, 0, computedCurrents.length);
@@ -425,7 +425,7 @@ final class ElectricalTimeStep {
     private void commitSubStep(double width, double time) {
         componentCurrentCalculator.calculateComponentCurrents(
                 matrixSolver, numericalNetlist, computedCurrents, 0.0, width, time, true);
-        commitNonlinearDevices(matrixSolver, width);
+        commitNonlinearDevices(matrixSolver, width, time);
         matrixSolver.shiftHistory();
         System.arraycopy(computedCurrents, 0, matrixSolver.getIALT(), 0, computedCurrents.length);
         rememberMatrixInputs(width);
@@ -806,7 +806,7 @@ final class ElectricalTimeStep {
     /** Commits the used trial. Its type decides the current formulas, so a restart commits Backward Euler. */
     private void commitUsed(MatrixSolver used, double width, double time) {
         componentCurrentCalculator.calculateComponentCurrents(used, numericalNetlist, computedCurrents, 0.0, width, time, true);
-        commitNonlinearDevices(used, width);
+        commitNonlinearDevices(used, width, time);
         if (used != matrixSolver) System.arraycopy(used.getP(), 0, matrixSolver.getP(), 0, matrixSolver.getMatrixSize());
         matrixSolver.shiftHistory();
         System.arraycopy(computedCurrents, 0, matrixSolver.getIALT(), 0, computedCurrents.length);
@@ -814,8 +814,8 @@ final class ElectricalTimeStep {
         committedOnce = true;
     }
 
-    private void commitNonlinearDevices(MatrixSolver solver, double width) {
-        if (nonlinearDevices != null) nonlinearDevices.commit(solver, numericalNetlist, width, computedCurrents);
+    private void commitNonlinearDevices(MatrixSolver solver, double width, double time) {
+        if (nonlinearDevices != null) nonlinearDevices.commit(solver, numericalNetlist, width, time, computedCurrents);
     }
 
     private boolean isNonlinearDevice(int element) {

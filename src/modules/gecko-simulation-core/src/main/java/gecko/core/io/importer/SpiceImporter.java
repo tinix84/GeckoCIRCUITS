@@ -193,8 +193,8 @@ public final class SpiceImporter {
         var names = new HashSet<String>();
         var behavioural = new ArrayList<ComponentData>();
         var couplings = new ArrayList<Line>();
-        var sheet = new Sheet(model, nodes, parameters, definitions, origin, child, ac, transientParsed,
-                ac ? gmin(lines, child == null ? "" : child.gmin()) : "");
+        var sheet = new Sheet(model, nodes, parameters, definitions, origin, child, ac,
+                transientParsed || child != null && !ac, gmin(lines, child == null ? "" : child.gmin()));
         for (var line : lines) {
             String text = line.text();
             String directive = keyword(text);
@@ -539,7 +539,7 @@ public final class SpiceImporter {
         element.data().setNumericParameters(AcComponent.openDeviceParameters());
         String modelName = element.spec().strip();
         String definition = sheet.definitions().get(modelName.toLowerCase(Locale.ROOT));
-        if (definition == null && sheet.ac() && choices.has(OptInLaw.EXPONENTIAL_DIODES)) {
+        if (definition == null && (sheet.ac() || sheet.transientParsed()) && choices.has(OptInLaw.EXPONENTIAL_DIODES)) {
             // LTspice netlists the stock default as `.model D D`; other names come from its library.
             definition = modelName.equalsIgnoreCase("d") ? "D" : diodeLibrary.get(modelName.toLowerCase(Locale.ROOT));
         }
@@ -547,7 +547,8 @@ public final class SpiceImporter {
             if (sheet.origin().tested() && !sheet.ac()) {
                 throw new IllegalArgumentException("Use the exponential diode with unselected SPICE import.");
             }
-            law = exponentialDiode(modelName, definition, !sheet.ac()).withGmin(sheet.gmin());
+            var diode = exponentialDiode(modelName, definition).withGmin(sheet.gmin());
+            law = sheet.ac() ? diode : diode.forTransient();
         } else if (sheet.ac()) {
             var expressions = idealDiodeExpressions(definition);
             var diode = new AcComponent.IdealDiode(modelName, expressions.getOrDefault("vfwd", "0"),
@@ -1018,28 +1019,20 @@ public final class SpiceImporter {
     /** Temperature coefficients have no effect at the nominal 27 °C, and the flicker terms only set the noise. Fc has its own check. */
     private static final Set<String> DIODE_PARAMETERS_WITHOUT_EFFECT = Set.of("eg", "xti", "tikf", "trs1", "trs2", "kf", "af", "fc");
 
-    private static AcComponent.ExponentialDiode exponentialDiode(String name, String definition, boolean transientLaw) {
+    private static AcComponent.ExponentialDiode exponentialDiode(String name, String definition) {
         if (definition == null || !modelType(definition).equals("d")) {
             throw new IllegalArgumentException("Require a local exponential diode model.");
         }
         var parameters = CircuitHierarchy.parameters(parameterAssignments(modelArguments(definition)));
-        if (transientLaw) {
-            if (!List.of("is", "n", "rs", "tt").containsAll(parameters.keySet())) {
-                throw new IllegalArgumentException("The exponential diode supports only Is, N, Rs, and Tt.");
-            }
-            return new AcComponent.ExponentialDiode(name, parameters.getOrDefault("is", "1e-14"),
-                    parameters.getOrDefault("n", "1"), parameters.getOrDefault("rs", "0"),
-                    parameters.getOrDefault("tt", "0"), transientLaw);
-        }
         var unsupported = parameters.keySet().stream().filter(key -> !List.of("is", "n", "rs", "tt", "cjo", "vj", "m",
                 "bv", "ibv", "ikf", "isr", "nr", "iave", "vpk", "mfg", "type").contains(key)
                 && !DIODE_PARAMETERS_WITHOUT_EFFECT.contains(key)).sorted().toList();
         if (!unsupported.isEmpty()) {
-            throw new IllegalArgumentException("The exponential AC diode model has unsupported parameters: "
+            throw new IllegalArgumentException("The exponential diode model has unsupported parameters: "
                     + String.join(", ", unsupported) + ".");
         }
         if (parameters.containsKey("fc") && SpiceValue.evaluate(parameters.get("fc"), Map.of()) != 0.5) {
-            throw new IllegalArgumentException("The exponential AC diode model supports only Fc = 0.5.");
+            throw new IllegalArgumentException("The exponential diode model supports only Fc = 0.5.");
         }
         return new AcComponent.ExponentialDiode(name, parameters.getOrDefault("is", "1e-14"),
                 parameters.getOrDefault("n", "1"), parameters.getOrDefault("rs", "0"), parameters.getOrDefault("tt", "0"),
@@ -1109,7 +1102,7 @@ public final class SpiceImporter {
     }
 
     private static double value(String text, Map<String, String> parameters) { return SpiceValue.evaluate(text, parameters); }
-    private static boolean assignments(String text, Map<String, String> values) {
+    static boolean assignments(String text, Map<String, String> values) {
         var matcher = ASSIGNMENT.matcher(text);
         int end = 0;
         boolean valid = true;
