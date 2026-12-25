@@ -51,6 +51,9 @@ public final class SpiceImporter {
     }
 
     record Line(int number, String text) { }
+    /** Options that change the accuracy, the integration method or the output of LTspice, and not the circuit. */
+    private static final Pattern IGNORED_OPTIONS = Pattern.compile("(?i)\\.options(\\s+(logparams"
+            + "|(abstol|vntol|reltol|gmin|method|plotwinsize|numdgt|meascplxfmt)\\s*=\\s*[^\\s=]+))+");
     // ponytail: braces nest at most three deep here; use a scanner like arguments() if a source nests deeper.
     private static final String BRACES = "\\{(?:[^{}]++|\\{(?:[^{}]++|\\{[^{}]*+})*+})*+}";
     private static final Pattern ASSIGNMENT = Pattern.compile("([a-zA-Z_][a-zA-Z_0-9]*)\\s*=\\s*(" + BRACES + "|[^\\s,=]+)");
@@ -184,7 +187,15 @@ public final class SpiceImporter {
             String text = line.text();
             String directive = keyword(text);
             if (List.of(".param", ".model", ".tran", ".ac").contains(directive)) continue;
-            if ((ac || (child == null && transientParsed)) && text.strip().equalsIgnoreCase(".options logparams")) continue;
+            if (ac || child == null && transientParsed) {
+                if (text.strip().equalsIgnoreCase(".options logparams")) continue;
+                if (IGNORED_OPTIONS.matcher(text.strip()).matches()) {
+                    model.addConversionIssue(new ImportIssue(ImportIssue.IGNORED_OPTION, "SPICE", directive,
+                            "The import ignores \"" + text.strip() + "\". GeckoCIRCUITS uses its own solver and output settings.",
+                            model.getFilePath() + ":" + line.number(), false));
+                    continue;
+                }
+            }
             if (text.startsWith(".")) {
                 issue(model, line, "UNSUPPORTED_DIRECTIVE", directive, "The analysis or directive is unsupported.");
                 continue;

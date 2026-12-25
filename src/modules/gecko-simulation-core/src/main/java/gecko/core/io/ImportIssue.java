@@ -31,8 +31,11 @@ public record ImportIssue(String code, String domain, String component, String m
     /** Code of a block parameter that the child sheet does not read. */
     public static final String UNUSED_OVERRIDE = "UNUSED_PARAMETER_OVERRIDE";
 
+    /** Code of an analysis option that sets a tolerance, a method or an output format of the source simulator. */
+    public static final String IGNORED_OPTION = "IGNORED_OPTION";
+
     /** True for a conversion note, which records ignored input and does not stop execution. */
     public boolean note() {
-        return UNUSED_OVERRIDE.equals(code);
+        return UNUSED_OVERRIDE.equals(code) || IGNORED_OPTION.equals(code);
     }
 }
