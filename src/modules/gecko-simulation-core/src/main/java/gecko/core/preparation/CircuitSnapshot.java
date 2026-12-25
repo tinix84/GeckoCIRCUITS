@@ -100,7 +100,9 @@ public final class CircuitSnapshot {
                                 .map(name -> match.group(1).equalsIgnoreCase("i") ? index.executionName(sheet, name)
                                         : nodeLabel(topology, topology.spiceLabelGroup("LK", sheet, name), name))
                                 .collect(Collectors.joining(",")) + ")"));
-                row.setAcComponent(new AcComponent(owned.instance(), owned.spiceOrders(), owned.aliases(), owned.mirrored(),
+                var aliases = owned.aliases().stream()
+                        .map(name -> nodeLabel(topology, topology.spiceLabelGroup("LK", sheet, name), name)).toList();
+                row.setAcComponent(new AcComponent(owned.instance(), owned.spiceOrders(), aliases, owned.mirrored(),
                         new AcComponent.Behavioural(expression, law.current())));
             }
             rows.add(row);

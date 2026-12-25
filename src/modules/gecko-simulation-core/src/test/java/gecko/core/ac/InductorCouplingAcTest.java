@@ -1,5 +1,6 @@
 package gecko.core.ac;
 
+import gecko.core.circuit.circuitcomponents.CircuitTypCore;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.CircuitFileWriter;
 import gecko.core.io.CircuitModel;
@@ -65,7 +66,7 @@ class InductorCouplingAcTest {
     }
 
     @Test
-    void refusesACouplingInATransientAnalysis() {
+    void convertsACouplingToWindingsInATransientAnalysis() {
         var model = new SpiceImporter().convert("""
                 coupled windings
                 V1 a 0 1
@@ -75,7 +76,9 @@ class InductorCouplingAcTest {
                 K1 L1 L2 0.9
                 .tran 1u 1m
                 """, "synthetic.cir");
-        assertTrue(model.getConversionIssues().stream().anyMatch(issue -> issue.message().contains("Use AC analysis")));
+        assertEquals(List.of(), model.getConversionIssues());
+        assertEquals(2, model.getCircuitComponents().stream()
+                .filter(part -> part.getType() == CircuitTypCore.LK_LKOP2.getTypeNumber()).count());
     }
 
     private CircuitModel coupled(String statement, double k, String series) throws Exception {

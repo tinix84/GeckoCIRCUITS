@@ -502,7 +502,7 @@ public final class LtspiceImporter {
             topologyInput.addConnection(connection(vertices, ""));
         }
         var topology = CircuitTopology.resolve(topologyInput);
-        Map<Point, String> nodeKeys = new HashMap<>();
+        Map<Point, String> nodeKeys = new LinkedHashMap<>();
         Map<String, String> nodeLabels = nodeLabels(markers, topology, aliases, nodeKeys);
         Grid grid = Grid.fit(markers.keySet());
         for (Gate gate : gates) {
@@ -553,6 +553,7 @@ public final class LtspiceImporter {
             }
         }
         boolean useFlagGeometry = model.getAcSettings() != null || child || !calls.isEmpty() || placed.stream().anyMatch(PlacedSymbol::detached);
+        if (!ac && useFlagGeometry) flags.addAll(unnamedNets(model, flags, nodeKeys, nodeLabels));
         Layout layout = planLayout(grid, model, symbolByName, wireVertices, nodeKeys, nodeLabels,
                 useFlagGeometry ? flags : null, anchors);
         layout.centers.forEach((component, center) -> {
@@ -573,6 +574,38 @@ public final class LtspiceImporter {
         return new SheetImport(model, layout.grid(), calls, flags, wires, placed, converted.parameters(),
                 converted.scope(), converted.requiredInputs(), converted.gmin());
     }
+
+    /**
+     * Names the nets that a law or a probe reads and that neither a flag nor a native part names. Such a net connects
+     * only behavioural parts and block pins.
+     */
+    private static List<Flag> unnamedNets(CircuitModel model, List<Flag> flags, Map<Point, String> nodeKeys,
+                                          Map<String, String> nodeLabels) {
+        var named = new HashSet<String>();
+        flags.forEach(flag -> named.add(flag.label.toLowerCase(Locale.ROOT)));
+        var read = new HashSet<String>();
+        for (var component : model.getCircuitComponents()) {
+            for (String label : component.getTerminalXLabels()) named.add(label.toLowerCase(Locale.ROOT));
+            for (String label : component.getTerminalYLabels()) named.add(label.toLowerCase(Locale.ROOT));
+            if (component.getAcComponent() != null && component.getAcComponent().law() instanceof AcComponent.Behavioural law) {
+                component.getAcComponent().aliases().forEach(label -> read.add(label.toLowerCase(Locale.ROOT)));
+                PROBE_NODES.matcher(law.expression()).results().flatMap(probe -> Arrays.stream(probe.group(1).split(",")))
+                        .forEach(label -> read.add(label.strip().toLowerCase(Locale.ROOT)));
+            }
+        }
+        for (var probe : model.getControlComponents()) {
+            if (probe.getType() == 1) for (String label : probe.getParameterStrings()) read.add(label.toLowerCase(Locale.ROOT));
+        }
+        named.add("0");
+        var added = new ArrayList<Flag>();
+        nodeKeys.forEach((point, key) -> {
+            String label = nodeLabels.get(key), name = label.toLowerCase(Locale.ROOT);
+            if (read.contains(name) && named.add(name)) added.add(new Flag(point, label));
+        });
+        return added;
+    }
+
+    private static final Pattern PROBE_NODES = Pattern.compile("(?i)(?<![A-Za-z0-9_])v\\s*\\(([^()]*)\\)");
 
     private static Layout planLayout(Grid grid, CircuitModel model, Map<String, PlacedSymbol> symbols,
                                      List<List<Point>> wireVertices, Map<Point, String> nodeKeys, Map<String, String> nodeLabels,

@@ -208,6 +208,8 @@ final class TransientSemiconductors {
             start = problem.evaluate(solver.getP().clone());
         }
         var result = DampedNewton.solve(problem, start, 50);
+        // A limiter in a loop with a high gain is continuous, and full steps jump between its two limits.
+        if (result.status() != DampedNewton.Status.CONVERGED) result = DampedNewton.solve(problem, start, 200, true);
         if (result.status() != DampedNewton.Status.CONVERGED) throw new Nonconvergence(time, width, result.last().error());
         System.arraycopy(result.last().solution(), 0, solver.getP(), 0, rhs.length);
     }

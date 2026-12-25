@@ -52,6 +52,16 @@ public class CircuitNetlist implements INetList {
     private boolean wireReference;
     private int[] numericalNodeOrder = new int[0];
 
+    /** The current sources whose law reads their own voltage, such as the output of a gate. */
+    private java.util.Set<Integer> conductingSources = java.util.Set.of();
+
+    void setConductingSources(java.util.Set<Integer> elements) { conductingSources = java.util.Set.copyOf(elements); }
+
+    @Override
+    public boolean joinsNodes(int element) {
+        return conductingSources.contains(element) || INetList.super.joinsNodes(element);
+    }
+
     /** @return a detached mapping from public node indexes to the desktop numerical order */
     public int[] getNumericalNodeOrder() { return numericalNodeOrder.clone(); }
 
@@ -150,6 +160,7 @@ public class CircuitNetlist implements INetList {
                     coupling.getCouplingCoefficient(), coupling.getInductance1(), coupling.getInductance2());
         }
         copy.mosfetGateNodes = mosfetGateNodes;
+        copy.conductingSources = conductingSources;
         return copy;
     }
 
@@ -781,6 +792,7 @@ public class CircuitNetlist implements INetList {
         simulationTime = 0.0;
         lastNodeVoltages = new double[0];
         lastComponentCurrents = new double[0];
+        conductingSources = java.util.Set.of();
         componentNameToIndex = Collections.emptyMap();
     }
 
