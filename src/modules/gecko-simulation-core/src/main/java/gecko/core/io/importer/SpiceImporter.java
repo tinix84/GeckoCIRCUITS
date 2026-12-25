@@ -380,7 +380,9 @@ public final class SpiceImporter {
             if (!sheet.ac()) bindIfScoped(scalarBindings, 1, args[1].substring(3));
         }
         element.data().setNumericParameters(values);
-        if (sheet.ac() && (element.kind() == 'R' || element.kind() == 'C')) law = new AcComponent.Passive(args[0]);
+        if (sheet.ac() && (element.kind() == 'R' || element.kind() == 'C')) {
+            law = args.length > 1 ? new AcComponent.Passive(args[0], args[1].substring(3)) : new AcComponent.Passive(args[0]);
+        }
         return element.twoTerminal(law, scalarBindings);
     }
 

@@ -85,7 +85,7 @@ public final class AcEditorDialogs {
                     if (SpiceValue.evaluate(text, parameters) <= 0) {
                         throw new IllegalArgumentException("Require a positive component value.");
                     }
-                    return new AcComponent.Passive(text);
+                    return new AcComponent.Passive(text, law.initial());
                 };
             }
             case AcComponent.Voltage law -> {

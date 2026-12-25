@@ -141,6 +141,27 @@ class BehaviouralAcTest {
         assertClose(new Complex(slope / 2, 0), voltage(solve(model), out, 0), 1e-3);
     }
 
+    /** As measured in LTspice 26.1.1, IC= holds a capacitor in the bias through 1 mOhm: V(b) = 3.000004 V (ADR-0041). */
+    @Test
+    void holdsACapacitorAtItsInitialVoltageInTheBias() throws Exception {
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+                .ac dec 1 1 10
+                .param start=3
+                V1 a 0 10
+                R1 a b 1k
+                R2 b 0 1k
+                C1 b 0 1u IC={start}
+                V2 in 0 0 AC 1
+                B1 out 0 V=v(b)*v(in)
+                R3 out 0 1k
+                """, "held.cir");
+        assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
+        // The slope of the output is V(b). Without the hold, V(b) is 5 V.
+        double held = (3 + 1e-3 * 10 / 1e3) / (1 + 1e-3 * 2 / 1e3);
+        assertEquals(3.000004, held, 1e-9);
+        assertClose(new Complex(held, 0), voltage(solve(roundTrip(model)), node(model, "R3", 0), 0), 1e-9);
+    }
+
     /** The start vector is 0 V, thus the first solve must hold 1/v(period). LTspice limits 1/0 and continues. */
     @Test
     void startsALawThatIsNotFiniteAtZero() {

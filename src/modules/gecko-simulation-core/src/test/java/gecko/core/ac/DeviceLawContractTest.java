@@ -30,6 +30,7 @@ class DeviceLawContractTest {
     static List<Row> rows() {
         return List.of(
                 new Row(new AcComponent.Passive("{x}"), "passive element", 2, "PASSIVE|{x}", ALL, "C = 2 F", 0),
+                new Row(new AcComponent.Passive("{x}", "3"), "passive element", 2, "HELD_CAPACITOR_V1|{x}|3", ALL, "C = 2 F|IC = 3 V", 0, 1),
                 new Row(new AcComponent.Inductance("{x}", "10m"), "AC inductor", 2, "INDUCTANCE|{x}|10m", AC_ONLY, "L = 2 H|Rser = 10e-3 Ω (Explicit positive)", 0),
                 new Row(new AcComponent.Inductance("{x}", new AcComponent.ImportedDefault(), AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C),
                         "AC inductor", 2, "INDUCTANCE_ORIGIN_V1|{x}|LTSPICE_26_1_1_NORMAL_27C|ltspice-26.1.1-normal-27c-v1|d2f3ea31ea87e8473bf41c06175a9c288fe4e356c64e7485ceeac3eb6c4956bf|DEFAULT|", AC_ONLY, "L = 2 H|Rser = 1e-3 Ω (Imported default)", 0),

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +39,12 @@ public final class AcExecutionPlan {
 
         Branch withConductance(double value) {
             return withAdmittance(ignored -> new Complex(value, 0));
+        }
+
+        /** @return the source that replaces a capacitor with {@code IC=} in the DC bias, as LTspice does (ADR-0041) */
+        Branch heldAt(double volts) {
+            return new Branch(instance, positive, negative, sensePositive, senseNegative, currentRow,
+                    s -> new Complex(HOLD_RESISTANCE, 0), 0, null, Complex.ZERO, volts);
         }
 
         Branch withAdmittance(SpiceValue.Transfer value) {
@@ -308,6 +315,7 @@ public final class AcExecutionPlan {
         }
         var seen = new HashSet<List<String>>();
         var prepared = new ArrayList<Branch>();
+        var held = new HashMap<Integer, Double>();
         var diodes = new LinkedHashMap<Integer, AcComponent.EvaluatedDiode>();
         var exponentialDiodes = new LinkedHashMap<Integer, ShockleyDiode>();
         var inductors = new HashSet<Integer>();
@@ -373,6 +381,7 @@ public final class AcExecutionPlan {
                     double value = SpiceValue.requirePositivePassive(
                             SpiceValue.evaluate(law.expression(), parameters), owned.instance());
                     if (type == SpicePorts.CAP) {
+                        if (!law.initial().isEmpty()) held.put(prepared.size(), SpiceValue.evaluate(law.initial(), parameters));
                         prepared.add(new Branch(instance, ports[0], ports[1], -1, -1,
                                 nextCurrent++, null, value, null, Complex.ZERO, 0));
                     } else {
@@ -506,6 +515,8 @@ public final class AcExecutionPlan {
         biasDiodes.putAll(exponentialDiodes);
         // One or two ideal diodes alone have a direct solution for each combination of segments.
         boolean enumerate = exponentialDiodes.isEmpty() && diodes.size() <= 2;
+        var capacitors = new HashMap<Integer, Branch>();
+        held.forEach((index, volts) -> capacitors.put(index, prepared.set(index, prepared.get(index).heldAt(volts))));
         Complex[] bias = null;
         if (bipolars.isEmpty()) {
             bipolarStamps = List.of();
@@ -539,6 +550,7 @@ public final class AcExecutionPlan {
             bipolarStamps = bipolars.stream().map(device -> new LinearBipolar(device, device.at(solved))).toList();
             diodeOperatingPoints = commitDiodeBias(prepared, biasDiodes, bias);
         }
+        capacitors.forEach(prepared::set);
         var linearSources = new ArrayList<LinearBehavioural>();
         for (var source : sources) linearSources.add(new LinearBehavioural(source, prepared.get(source.branch), source.at(bias).gradient()));
         behaviouralStamps = List.copyOf(linearSources);
@@ -704,6 +716,7 @@ public final class AcExecutionPlan {
         return start;
     }
 
+    private static final double HOLD_RESISTANCE = 1e-3; // Ohm, as measured in LTspice 26.1.1
     private static final double PATH_SLACK = 1e4; // The path only gives a start to the last solve.
     private static final double SOURCE_LAG = 1e-6; // s, less than the time constants of a converter and its control
     private static final double FIRST_STEP = 1e-5; // s, so that the first step can jump across a pole of a law near 0 V

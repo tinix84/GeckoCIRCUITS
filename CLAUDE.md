@@ -150,3 +150,4 @@ Never run `python -m venv`, `uv venv`, or `virtualenv`.
 | 2026-12-25 | [ADR-0038: Solve coupled inductors with branch currents in AC analysis](docs/adr/0038-inductor-coupling-ac.md) |
 | 2026-12-25 | [ADR-0039: Solve ideal and exponential diodes in one AC bias](docs/adr/0039-one-bias-solve-for-both-diode-laws.md) |
 | 2026-12-25 | [ADR-0040: Settle a difficult AC bias from rest](docs/adr/0040-dc-bias-continuation.md) |
+| 2026-12-25 | [ADR-0041: Hold a capacitor at its initial condition in the AC bias](docs/adr/0041-capacitor-initial-condition-in-ac-bias.md) |

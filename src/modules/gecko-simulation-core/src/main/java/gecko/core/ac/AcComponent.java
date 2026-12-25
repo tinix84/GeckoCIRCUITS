@@ -97,6 +97,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
     /** Every saved tag. {@code EXPONENTIAL_DIODE_V1} is only read. */
     private static final Map<String, SavedForm> SAVED_FORMS = Map.ofEntries(
             Map.entry("PASSIVE", new SavedForm(1, f -> new Passive(f.get(0)))),
+            Map.entry("HELD_CAPACITOR_V1", new SavedForm(2, f -> new Passive(f.get(0), f.get(1)))),
             Map.entry("INDUCTANCE", new SavedForm(2, f -> new Inductance(f.get(0), f.get(1)))),
             Map.entry("INDUCTANCE_ORIGIN_V1", new SavedForm(6, true, Inductance::readWithOrigin)),
             Map.entry("VOLTAGE", new SavedForm(4, f -> new Voltage(f.get(0), f.get(1), f.get(2), f.get(3)))),
@@ -173,27 +174,37 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         @Override public List<String> labels(Map<String, String> scope, SpicePorts type) { return List.of((current ? "I = " : "V = ") + expression); }
     }
 
-    public record Passive(String expression) implements Law {
+    /**
+     * A resistor or a capacitor.
+     *
+     * @param initial the voltage at which LTspice {@code IC=} holds a capacitor in the DC bias (ADR-0041), or empty
+     */
+    public record Passive(String expression, String initial) implements Law {
+        public Passive(String expression) { this(expression, ""); }
+
         @Override public String displayName() { return "passive element"; }
         @Override public Set<RunMode> runModes() { return Set.of(RunMode.values()); }
         @Override public int terminalCount() { return 2; }
-        @Override public List<String> savedFields() { return List.of("PASSIVE", expression); }
+        @Override public List<String> savedFields() { return initial.isEmpty() ? List.of("PASSIVE", expression) : List.of("HELD_CAPACITOR_V1", expression, initial); }
 
         @Override
         public void validate(Map<String, String> parameters) {
             if (SpiceValue.evaluate(expression, parameters) <= 0) throw new IllegalArgumentException("Require a positive component value.");
+            if (!initial.isEmpty()) SpiceValue.evaluate(initial, parameters);
         }
 
-        @Override public List<Integer> nativeSlots() { return List.of(0); }
+        @Override public List<Integer> nativeSlots() { return initial.isEmpty() ? List.of(0) : List.of(0, 1); }
 
         @Override
         public double[] nativeValues(Map<String, String> parameters, String instance) {
-            return new double[]{SpiceValue.requirePositivePassive(SpiceValue.evaluate(expression, parameters), instance)};
+            double value = SpiceValue.requirePositivePassive(SpiceValue.evaluate(expression, parameters), instance);
+            return initial.isEmpty() ? new double[]{value} : new double[]{value, SpiceValue.evaluate(initial, parameters)};
         }
 
         @Override
         public List<String> labels(Map<String, String> parameters, SpicePorts type) {
             String value = engineering(expression, parameters);
+            if (!initial.isEmpty()) return List.of("C = " + value + " F", "IC = " + engineering(initial, parameters) + " V");
             return List.of(type == SpicePorts.RES ? "R = " + value + " Ω" : "C = " + value + " F");
         }
     }
