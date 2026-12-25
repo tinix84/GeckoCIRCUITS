@@ -169,9 +169,12 @@ public final class AcEditorDialogs {
                 var forward = addField(fields, "Forward threshold (V)", law.forwardVoltage());
                 var on = addField(fields, "On resistance (Ω, blank for default)", law.onResistance());
                 var off = addField(fields, "Off resistance (Ω, blank for profile default)", law.offResistance());
+                var reverse = addField(fields, "Reverse breakdown voltage (V, blank for none)", law.reverseVoltage());
+                var breakdown = addField(fields, "Breakdown resistance (Ω, blank for on resistance)", law.reverseResistance());
                 updatedLaw = () -> {
                     var edited = new AcComponent.IdealDiode(law.modelName(), forward.getText().strip(),
-                            on.getText().strip(), off.getText().strip(), law.origin());
+                            on.getText().strip(), off.getText().strip(), reverse.getText().strip(), breakdown.getText().strip(),
+                            law.origin());
                     edited.evaluate(parameters);
                     return edited;
                 };

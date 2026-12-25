@@ -111,6 +111,8 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
             Map.entry("TRANSMISSION_LINE_V1", new SavedForm(2, f -> new TransmissionLine(f.get(0), f.get(1)))),
             Map.entry("IDEAL_DIODE_V1", new SavedForm(5, f -> new IdealDiode(f.get(0), f.get(1), f.get(2), f.get(3),
                     AcInputOrigin.valueOf(f.get(4))))),
+            Map.entry("IDEAL_DIODE_V2", new SavedForm(7, f -> new IdealDiode(f.get(0), f.get(1), f.get(2), f.get(3),
+                    f.get(4), f.get(5), AcInputOrigin.valueOf(f.get(6))))),
             Map.entry("EXPONENTIAL_DIODE_V1", new SavedForm(5, f -> new ExponentialDiode(f.get(0), f.get(1), f.get(2),
                     f.get(3), f.get(4)))),
             Map.entry("EXPONENTIAL_DIODE_V2", new SavedForm(8, f -> new ExponentialDiode(f.get(0), f.get(1), f.get(2),
@@ -440,8 +442,13 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         }
     }
 
+    /** A blank reverse voltage means no reverse breakdown. A blank reverse resistance means the on resistance. */
     public record IdealDiode(String modelName, String forwardVoltage, String onResistance, String offResistance,
-                             AcInputOrigin origin) implements Law {
+                             String reverseVoltage, String reverseResistance, AcInputOrigin origin) implements Law {
+        public IdealDiode(String modelName, String forwardVoltage, String onResistance, String offResistance, AcInputOrigin origin) {
+            this(modelName, forwardVoltage, onResistance, offResistance, "", "", origin);
+        }
+
         public IdealDiode {
             Objects.requireNonNull(origin);
             if (!modelName.matches("[A-Za-z0-9_.$+-]+") || forwardVoltage.isBlank()) {
@@ -462,7 +469,16 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
                     || !(goff > 0) || !Double.isFinite(vfwd * gon)) {
                 throw new IllegalArgumentException("Require finite ideal diode coefficients and 0 < Ron < Roff.");
             }
-            return new EvaluatedDiode(vfwd, ron, roff);
+            if (reverseVoltage.isBlank()) {
+                if (!reverseResistance.isBlank()) throw new IllegalArgumentException("Require Vrev for the reverse resistance Rrev.");
+                return new EvaluatedDiode(vfwd, ron, roff);
+            }
+            double vrev = SpiceValue.evaluate(reverseVoltage, parameters);
+            double rrev = reverseResistance.isBlank() ? ron : SpiceValue.evaluate(reverseResistance, parameters);
+            if (vrev < 0 || rrev <= 0 || roff <= rrev || !Double.isFinite(vrev / rrev)) {
+                throw new IllegalArgumentException("Require a finite nonnegative Vrev and 0 < Rrev < Roff.");
+            }
+            return new EvaluatedDiode(vfwd, ron, roff, vrev, rrev);
         }
 
         @Override public String displayName() { return "ideal diode"; }
@@ -471,7 +487,10 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         @Override
         public List<String> savedFields() {
-            return List.of("IDEAL_DIODE_V1", modelName, forwardVoltage, onResistance, offResistance, origin.name());
+            return reverseVoltage.isBlank()
+                    ? List.of("IDEAL_DIODE_V1", modelName, forwardVoltage, onResistance, offResistance, origin.name())
+                    : List.of("IDEAL_DIODE_V2", modelName, forwardVoltage, onResistance, offResistance, reverseVoltage,
+                            reverseResistance, origin.name());
         }
 
         @Override public void validate(Map<String, String> parameters) { evaluate(parameters); }
@@ -657,7 +676,12 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         @Override public List<String> labels(Map<String, String> scope, SpicePorts type) { return List.of(modelName + (transientLaw ? " (exponential transient)" : " (exponential AC)")); }
     }
 
-    public record EvaluatedDiode(double forwardVoltage, double onResistance, double offResistance) implements BiasDiode {
+    public record EvaluatedDiode(double forwardVoltage, double onResistance, double offResistance,
+                                 double reverseVoltage, double reverseResistance) implements BiasDiode {
+        EvaluatedDiode(double forwardVoltage, double onResistance, double offResistance) {
+            this(forwardVoltage, onResistance, offResistance, Double.POSITIVE_INFINITY, onResistance);
+        }
+
         private record Segment(double current, double conductance) implements BiasDiode.Point {
             @Override public Complex admittance(Complex s) { return new Complex(conductance, 0); }
         }
@@ -666,7 +690,14 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
 
         @Override public boolean forward(double voltage) { return voltage > forwardVoltage; }
 
+        /** @return 1 in forward conduction, 2 in reverse breakdown, and 0 between them */
+        int segment(double voltage) { return forward(voltage) ? 1 : voltage < -reverseVoltage ? 2 : 0; }
+
         @Override public BiasDiode.Point at(double voltage) {
+            if (segment(voltage) == 2) {
+                return new Segment(Math.fma(1 / reverseResistance, voltage + reverseVoltage, -conductance(false) * reverseVoltage),
+                        1 / reverseResistance);
+            }
             boolean on = forward(voltage);
             double slope = conductance(on);
             return new Segment(on ? Math.fma(slope, voltage - forwardVoltage, conductance(false) * forwardVoltage)
@@ -674,7 +705,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         }
 
         @Override public void checkBias(double voltage, String instance) {
-            if (AcExecutionPlan.settled(voltage, forwardVoltage)) {
+            if (AcExecutionPlan.settled(voltage, forwardVoltage) || AcExecutionPlan.settled(voltage, -reverseVoltage)) {
                 throw new IllegalArgumentException("The DC diode bias is at a nonsmooth threshold.");
             }
         }

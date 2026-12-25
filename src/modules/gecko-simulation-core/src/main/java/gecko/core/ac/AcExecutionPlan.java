@@ -563,7 +563,8 @@ public final class AcExecutionPlan {
         var biasDiodes = new TreeMap<Integer, BiasDiode>(diodes);
         biasDiodes.putAll(exponentialDiodes);
         // One or two ideal diodes alone have a direct solution for each combination of segments.
-        boolean enumerate = exponentialDiodes.isEmpty() && diodes.size() <= 2;
+        boolean enumerate = exponentialDiodes.isEmpty() && diodes.size() <= 2
+                && diodes.values().stream().allMatch(diode -> diode.reverseVoltage() == Double.POSITIVE_INFINITY);
         var replaced = new HashMap<Integer, Branch>();
         atDc.forEach(index -> replaced.put(index, prepared.set(index, prepared.get(index).atDc())));
         held.forEach((index, volts) -> replaced.put(index, prepared.set(index, prepared.get(index).heldAt(volts))));
@@ -854,7 +855,7 @@ public final class AcExecutionPlan {
     /** The segment of an ideal diode. An exponential law is smooth and has one segment. */
     private static long segment(List<Branch> branches, Map.Entry<Integer, BiasDiode> diode, Complex[] bias) {
         return diode.getValue() instanceof AcComponent.EvaluatedDiode ideal
-                && ideal.forward(branchVoltage(bias, branches.get(diode.getKey()))) ? 1 : 0;
+                ? ideal.segment(branchVoltage(bias, branches.get(diode.getKey()))) : 0;
     }
 
     private static Complex[] complex(double[] values) {

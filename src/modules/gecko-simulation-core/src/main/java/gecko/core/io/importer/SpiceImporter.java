@@ -549,7 +549,8 @@ public final class SpiceImporter {
             var expressions = idealDiodeExpressions(definition);
             var diode = new AcComponent.IdealDiode(modelName, expressions.get("vfwd"),
                     expressions.getOrDefault("ron", ""), expressions.getOrDefault("roff",
-                            sheet.gmin().isEmpty() ? "" : "1/(" + sheet.gmin() + ")"), sheet.origin());
+                            sheet.gmin().isEmpty() ? "" : "1/(" + sheet.gmin() + ")"),
+                    expressions.getOrDefault("vrev", ""), expressions.getOrDefault("rrev", ""), sheet.origin());
             var evaluated = diode.evaluate(sheet.parameters());
             element.data().getNumericParameters()[1] = evaluated.forwardVoltage();
             element.data().getNumericParameters()[2] = evaluated.onResistance();
@@ -1039,8 +1040,9 @@ public final class SpiceImporter {
             throw new IllegalArgumentException("Require a local ideal diode model.");
         }
         var parameters = CircuitHierarchy.parameters(parameterAssignments(modelArguments(definition)));
-        if (!parameters.containsKey("vfwd") || !List.of("vfwd", "ron", "roff").containsAll(parameters.keySet())) {
-            throw new IllegalArgumentException("Require an ideal diode model with Vfwd and optional Ron and Roff.");
+        if (!parameters.containsKey("vfwd") || !List.of("vfwd", "ron", "roff", "vrev", "rrev").containsAll(parameters.keySet())
+                || parameters.containsKey("rrev") && !parameters.containsKey("vrev")) {
+            throw new IllegalArgumentException("Require an ideal diode model with Vfwd and optional Ron, Roff, Vrev, and Rrev.");
         }
         return parameters;
     }

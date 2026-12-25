@@ -53,6 +53,29 @@ class NativeIdealDiodeAcTest {
         }
     }
 
+    /** LTspice 26.1.1 values of the card D(Vfwd=.6 Vrev=5 Ron=.1 Roff=1k Rrev=2). A blank Rrev is Ron. */
+    @ParameterizedTest
+    @CsvSource({"-7, Rrev=2, -1.005, 0.5", "-6, Rrev=2, -0.505, 0.5", "-4, Rrev=2, -0.004, 0.001", "0.3, Rrev=2, 0.0003, 0.001",
+        "1, Rrev=2, 4.0006, 10", "-6, '', -10.005, 10"})
+    void solvesTheReverseBreakdownSegment(double volts, String reverse, double current, double conductance) throws Exception {
+        for (String extra : List.of("", "B1 z 0 V=V(a)*V(a)\nR1 z 0 1k\n")) {
+            var importer = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES));
+            var model = roundTrip(importer.convert("V1 a 0 " + volts + " AC 1\nD1 a 0 clamp\n" + extra
+                    + ".model clamp D(Vfwd=.6 Vrev=5 Ron=.1 Roff=1k " + reverse + ")\n.ac dec 1 10 100\n.end\n", "reverse.cir"));
+            var plan = new AcExecutionPlan(model);
+            var point = plan.diodeOperatingPoints().getFirst();
+            assertEquals(current, point.currentA(), 1e-12);
+            assertEquals(conductance, point.conductanceS(), 1e-15);
+            near(new Complex(conductance, 0), current(plan.execute(), "D1", 0));
+        }
+    }
+
+    @Test
+    void refusesABiasAtTheReverseThreshold() {
+        var model = importDeck("V1 a 0 -5 AC 1\nD1 a 0 clamp\n.model clamp D(Vfwd=.6 Vrev=5 Ron=.1 Roff=1k)\n");
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> new AcExecutionPlan(model)).getMessage().contains("nonsmooth"));
+    }
+
     @Test
     void adjudicatesTwoOpposingClampsAndUsesDcCurrentAndStaticGain() {
         String deck = """
@@ -87,7 +110,7 @@ class NativeIdealDiodeAcTest {
         var reverse = new AcExecutionPlan(importDeck("V1 n 0 -2 AC 1\nD1 0 n clamp\n" + MODEL));
         assertTrue(reverse.diodeOperatingPoints().getFirst().forward());
         assertTrue(current(reverse.execute(), "D1", 0).real() < 0);
-        for (String options : List.of("Is=1p", "Vfwd=.5 epsilon=1m", "Vfwd=.5 Vrev=10",
+        for (String options : List.of("Is=1p", "Vfwd=.5 epsilon=1m", "Vfwd=.5 Rrev=10", "Vfwd=.5 Vrev=-1",
                 "Vfwd=.5 Vfwd=.7", "Vfwd=.5 Ron=1meg Roff=10", "Vfwd=.5 Ron=1e-999 Roff=1meg")) {
             var model = importDeck("V1 n 0 1 AC 1\nD1 n 0 clamp\n.model clamp D(" + options + ")\n");
             assertTrue(model.getImportIssues().stream().anyMatch(issue -> issue.component().equals("D1")), options);
