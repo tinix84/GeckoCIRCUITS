@@ -5,16 +5,21 @@ import gecko.core.io.CircuitFileWriter;
 import gecko.core.io.CircuitModel;
 import gecko.core.io.importer.ImportChoices;
 import gecko.core.io.importer.ImportChoices.OptInLaw;
+import gecko.core.io.importer.LtspiceImporter;
 import gecko.core.io.importer.SpiceImporter;
 import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
 import java.io.ByteArrayInputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.DoubleUnaryOperator;
 import java.util.function.Function;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -190,6 +195,77 @@ class BehaviouralAcTest {
         assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
         // The slope of the output is V(low) + V(integral).
         assertClose(new Complex(6, 0), voltage(solve(roundTrip(model)), node(model, "R3", 0), 0), 1e-9);
+    }
+
+    /** LTspice reads the pin name GND as a net of the sheet. Here the net is at one third of the input. */
+    @Test
+    void readsASheetPinNamedGndAsALocalNet(@TempDir Path directory) throws Exception {
+        for (String name : List.of("res.asy", "voltage.asy", "bv.asy")) {
+            try (var stock = getClass().getResourceAsStream("/ltspice-hierarchy/" + name)) {
+                Files.write(directory.resolve(name), stock.readAllBytes());
+            }
+        }
+        Files.writeString(directory.resolve("divider.asy"), """
+                Version 4
+                SymbolType BLOCK
+                PIN 0 0 LEFT 8
+                PINATTR PinName IN
+                PINATTR SpiceOrder 1
+                PIN 0 64 LEFT 8
+                PINATTR PinName GND
+                PINATTR SpiceOrder 2
+                """);
+        Files.writeString(directory.resolve("divider.asc"), """
+                Version 4
+                SHEET 1 880 680
+                FLAG 16 16 IN
+                FLAG 16 96 mid
+                FLAG 128 16 mid
+                FLAG 128 96 GND
+                FLAG 240 16 out
+                FLAG 240 96 0
+                FLAG 352 16 out
+                FLAG 352 96 0
+                SYMBOL res 0 0 R0
+                SYMATTR InstName Ra
+                SYMATTR Value 1k
+                SYMBOL res 112 0 R0
+                SYMATTR InstName Rb
+                SYMATTR Value 1k
+                SYMBOL bv 240 0 R0
+                SYMATTR InstName B1
+                SYMATTR Value V=V(mid,GND)
+                SYMBOL res 336 0 R0
+                SYMATTR InstName Rout
+                SYMATTR Value 1k
+                """);
+        var source = Files.writeString(directory.resolve("root.asc"), """
+                Version 4
+                SHEET 1 880 680
+                FLAG 0 16 in
+                FLAG 0 96 0
+                FLAG 128 16 g
+                FLAG 128 96 0
+                FLAG 304 0 in
+                FLAG 304 64 g
+                SYMBOL voltage 0 0 R0
+                SYMATTR InstName V1
+                SYMATTR Value 0 AC 1
+                SYMBOL res 112 0 R0
+                SYMATTR InstName Rg
+                SYMATTR Value 1k
+                SYMBOL divider 304 0 R0
+                SYMATTR InstName X1
+                TEXT 0 200 Left 2 !.ac dec 1 10 100
+                """);
+        var model = new LtspiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES))
+                .convert(source, directory, List.of(directory), AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C);
+        assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
+        var result = solve(model);
+        assertClose(new Complex(1.0 / 3, 0), voltage(result, node(model, "Rg", 0), 0), 1e-9);
+        var out = result.groups().stream().filter(group -> group.members().contains(new AcResult.Member("X1:Rout", 1)))
+                .findFirst().orElseThrow().voltageV().getFirst();
+        assertClose(new Complex(1.0 / 3, 0), out, 1e-9);
     }
 
     /** The start vector is 0 V, thus the first solve must hold 1/v(period). LTspice limits 1/0 and continues. */

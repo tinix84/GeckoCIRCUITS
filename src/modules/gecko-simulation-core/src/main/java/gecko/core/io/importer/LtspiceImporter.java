@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Imports standard LTspice symbols and preserves the source wire geometry. */
 public final class LtspiceImporter {
@@ -117,6 +118,11 @@ public final class LtspiceImporter {
     }
 
     private record Flag(Point point, String label) { }
+
+    /** The net name of a sheet pin with the name GND. The native name GND is ground. */
+    private static final String GROUND_PORT = "_GND";
+    /** The name GND as a node argument, as in V(GND) or V(a,GND). */
+    private static final Pattern GROUND_NODE = Pattern.compile("(?i)(?<=[(,])\\s*gnd\\s*(?=[,)])");
 
     private enum Orientation {
         R0, R90, R180, R270, M0, M90, M180, M270;
@@ -245,7 +251,7 @@ public final class LtspiceImporter {
         String text = decode(source);
         var state = new HierarchyImport(sourceRoots, dependencies, origin);
         SheetImport rootSheet = sourceRoots.isEmpty()
-                ? convertSheet(text, path.toString(), null, null, null, origin)
+                ? convertSheet(text, path.toString(), null, null, null, origin, false)
                 : state.convert(path, text);
         CircuitModel model = rootSheet.model();
         var names = Map.of(SpicePorts.RES, "res.asy", SpicePorts.CAP, "cap.asy",
@@ -347,6 +353,10 @@ public final class LtspiceImporter {
         return new LtspiceImportReceipt(sourceDigest, origin.profileId(), origin.configurationSha256(), devices, wires, flags);
     }
 
+    private static String portLabel(String name) {
+        return name.equalsIgnoreCase("gnd") ? GROUND_PORT : name;
+    }
+
     private static LtspiceImportReceipt.Point receiptPoint(Point point) {
         return new LtspiceImportReceipt.Point(point.x(), point.y());
     }
@@ -385,13 +395,13 @@ public final class LtspiceImporter {
         if (modelCardDigest != null || bipolarLibraryDigest != null) {
             throw new IllegalArgumentException("Require stock symbols for local semiconductor models.");
         }
-        var model = convertSheet(source, sourceName, null, null, null, AcInputOrigin.UNSELECTED_ASC).model();
+        var model = convertSheet(source, sourceName, null, null, null, AcInputOrigin.UNSELECTED_ASC, false).model();
         choices.requireUse(model);
         return model;
     }
 
     private SheetImport convertSheet(String source, String sourceName, Path path, HierarchyImport hierarchy,
-                                     SpiceImporter.ChildContext childContext, AcInputOrigin origin) {
+                                     SpiceImporter.ChildContext childContext, AcInputOrigin origin, boolean groundPort) {
         if (source.isBlank() || source.indexOf('\0') >= 0) {
             throw new IllegalArgumentException("Require a nonempty LTspice schematic.");
         }
@@ -402,6 +412,11 @@ public final class LtspiceImporter {
         var directives = new ArrayList<Line>();
         parse(source, sourceName, symbols, wires, flags, directives, issues, origin);
         boolean child = childContext != null;
+        if (groundPort) {
+            // LTspice reads the name of a pin as a net of the sheet, also if the name is GND.
+            flags.replaceAll(flag -> new Flag(flag.point(), portLabel(flag.label())));
+            symbols.forEach(symbol -> symbol.attributes().replaceAll((key, text) -> GROUND_NODE.matcher(text).replaceAll(GROUND_PORT)));
+        }
         var scalarReads = child ? HierarchyImport.scalarReads(symbols, directives, path.toString())
                 : List.<CircuitHierarchy.RequiredInput>of();
         List<Call> calls = hierarchy == null ? List.of() : hierarchy.resolveCalls(path, symbols, sourceName, issues);
@@ -964,7 +979,7 @@ public final class LtspiceImporter {
         SheetImport convert(Path path, String source) throws IOException {
             Path root = path.toRealPath();
             active.add(root);
-            var sheet = convertSheet(source, path.toString(), root, this, null, origin);
+            var sheet = convertSheet(source, path.toString(), root, this, null, origin, false);
             CircuitModel document = sheet.model();
             var rootScope = document.rootParameterMap();
             for (var call : sheet.calls()) appendCall(document, sheet, call, 0, List.of(), rootScope);
@@ -1070,7 +1085,8 @@ public final class LtspiceImporter {
                         throw new IllegalArgumentException(context + " " + error.getMessage(), error);
                     }
                 });
-                var child = convertSheet(decode(childSource), context, call.schematic(), this, childContext, origin);
+                boolean groundPort = formals.stream().anyMatch(formal -> formal.name().equalsIgnoreCase("gnd"));
+                var child = convertSheet(decode(childSource), context, call.schematic(), this, childContext, origin, groundPort);
                 var definition = new CircuitHierarchy.Definition(definitionId, definitionId, formals,
                         child.parameters(), child.requiredInputs());
                 var occurrence = withoutUnused(definition, written);
@@ -1123,7 +1139,7 @@ public final class LtspiceImporter {
                 }
                 for (int i = 0; i < formals.size(); i++) {
                     var formal = formals.get(i);
-                    var flag = child.flags().stream().filter(item -> item.label().equalsIgnoreCase(formal.name()))
+                    var flag = child.flags().stream().filter(item -> item.label().equalsIgnoreCase(portLabel(formal.name())))
                             .findFirst().orElseThrow(() -> new IllegalArgumentException(
                                     "Missing named FLAG " + formal.name() + " in " + context));
                     if (child.flags().stream().anyMatch(item -> item.point().equals(flag.point())
