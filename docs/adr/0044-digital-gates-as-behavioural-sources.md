@@ -28,9 +28,25 @@ A probe circuit in LTspice 26.1.1 gave these rules [S, High]:
 
 The source is `I = V(q,com) - if(logic, Vhigh, Vlow)`, which is the level behind 1 Ω as a Norton source. It adds no node and no branch current. The import puts the sources in a column to the right of the drawing and connects them with net labels. It gives a label to each gate net that has none.
 
-`delay(x, t)` keeps the committed values of its argument and interpolates between them. A delay that is shorter than the step uses a part of the present value, with the correct derivative. Before the first step, the function returns its argument. `AcExecutionPlan` refuses a law with a delay.
-
+`delay(x, t)` keeps the committed values of its argument and interpolates between them. A delay that is shorter than the step uses a part of the present value, with the correct derivative. Before the first step, the function returns its argument. 
 The import refuses all other gate parameters, for example `Trise`, and all other symbols of the `Digital` folder.
+
+### Other parts of a transient circuit
+
+The same law also carries these parts, because a child sheet cannot contain CONTROL blocks:
+
+| Part | Law |
+|---|---|
+| Waveform source in a child sheet, and a long sine source on the root sheet | `time` with a pulse, sine or piecewise-linear function. A zero edge time is one tenth of the pulse width. A period is not less than the sum of the edges and the width. Both rules are from LTspice 26.1.1 [S, High] |
+| Switch in a child sheet | `I = V(p,n) * if(schmitt(control, on, off), 1/Ron, 1/Roff)`. `schmitt()` keeps its state between solver steps |
+| Lossless transmission line | Two voltage sources. Each source has Z0 in series with the wave that left the other port `Td` before |
+| Ideal diode with `Vrev` | A current source with three linear segments |
+
+`Rser` of an inductor or capacitor becomes one resistor and one internal node. A model card of the root sheet is also valid in each child sheet.
+
+A diode card with an ideal parameter does not use its exponential parameters, as in LTspice. The exponential transient law accepts `Nbv`, `Ibvl` and `Nbvl`. The import ignores `Vp` and records a note, because `Vp` changes only the shape of the reverse recovery.
+
+`AcExecutionPlan` refuses a law with `time`, `delay()` or `schmitt()`.
 
 ## Consequences
 

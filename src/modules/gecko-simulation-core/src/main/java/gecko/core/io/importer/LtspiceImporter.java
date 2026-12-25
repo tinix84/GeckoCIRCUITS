@@ -286,7 +286,9 @@ public final class LtspiceImporter {
             }
             if (name == null) continue;
             String kind = name.substring(0, name.length() - 4);
-            var stockNames = Set.of(SpicePorts.E, SpicePorts.G, SpicePorts.IND).contains(descriptor)
+            // The behavioural law of another symbol, for example a gate, also has the type of a current source.
+            var stockNames = descriptor == SpicePorts.CURRENT ? java.util.stream.Stream.of(kind).filter(placedKinds::contains).toList()
+                    : Set.of(SpicePorts.E, SpicePorts.G, SpicePorts.IND).contains(descriptor)
                     ? java.util.stream.Stream.of(kind, kind + "2").filter(placedKinds::contains).toList() : List.of(kind);
             if (descriptor == SpicePorts.DIODE) {
                 stockNames = java.util.stream.Stream.of("diode", "zener").filter(placedKinds::contains).toList();
@@ -295,7 +297,14 @@ public final class LtspiceImporter {
                 if (checkedStock.add(stockKind)) checkStockSymbol(symbols, stockKind, descriptor, prefix, dependencies);
             }
         }
-        // A transient E or G with a gain has the type of a voltage or current source, so check its own symbol here.
+        // In a transient circuit, these parts can have the type of a source or of another native part. Check their own symbols here.
+        var own = Map.of("sw", SpicePorts.SW, "diode", SpicePorts.DIODE, "zener", SpicePorts.DIODE, "ind", SpicePorts.IND,
+                "ind2", SpicePorts.IND, "tline", SpicePorts.TLINE);
+        for (var entry : own.entrySet()) {
+            if (!origin.tested() && placedKinds.contains(entry.getKey()) && checkedStock.add(entry.getKey())) {
+                checkStockSymbol(symbols, entry.getKey(), entry.getValue(), Character.toString(entry.getValue().designator()), dependencies);
+            }
+        }
         for (var type : List.of(SpicePorts.E, SpicePorts.G)) {
             String prefix = Character.toString(type.designator());
             for (String kind : List.of(prefix.toLowerCase(Locale.ROOT), prefix.toLowerCase(Locale.ROOT) + "2")) {

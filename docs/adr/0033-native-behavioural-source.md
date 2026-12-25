@@ -42,7 +42,7 @@ AC linearises the same law at the AC bias. The bias solve of [ADR-0020](0020-nat
 
 - Feed-forward and in-loop behavioural sources see the circuit of the same step [S, High, from the spike counterfactual].
 - An expression that the archive does not use fails at import or preparation with its name.
-- Out of scope: `table`, `ddt`, `idt`, `time`, DC sweep, and user functions of vendor models. [ADR-0044](0044-digital-gates-as-behavioural-sources.md) adds `delay` and the digital gates.
+- Out of scope: `table`, `ddt`, `idt`, DC sweep, and user functions of vendor models. [ADR-0044](0044-digital-gates-as-behavioural-sources.md) adds `time`, `delay`, `schmitt` and the digital gates.
 
 ## Status
 

@@ -256,6 +256,80 @@ class TransientOccurrenceTest {
         assertNotEquals(expected.getLast()[1], expected.getLast()[2]);
     }
 
+    /**
+     * A child pulse source, line and hysteresis switch, with the switch card on the root sheet, and a coupled pair with
+     * Rser. The expected voltages are from LTspice 26.1.1.
+     */
+    @Test
+    void childSwitchesLinesAndSourcesMatchLtspice() throws Exception {
+        importTransient();
+        Files.writeString(inputs.resolve("sw.asy"), symbol("S", "0 16", "0 96", "-48 80", "-48 32"));
+        Files.writeString(inputs.resolve("ind.asy"), symbol("L", "16 16", "16 96"));
+        Files.writeString(inputs.resolve("tline.asy"), symbol("T", "-48 -16", "-48 16", "48 -16", "48 16"));
+        Files.writeString(inputs.resolve("cell.asy"), "Version 4\nSymbolType BLOCK\nPIN 0 0 LEFT 8\nPINATTR PinName a\n"
+                + "PINATTR SpiceOrder 1\nPIN 0 32 LEFT 8\nPINATTR PinName b\nPINATTR SpiceOrder 2\nPIN 0 64 LEFT 8\n"
+                + "PINATTR PinName d\nPINATTR SpiceOrder 3\n");
+        Files.writeString(inputs.resolve("cell.asc"), "Version 4\nSHEET 1 880 680\n"
+                + place("voltage", "V1", "PULSE(0 1 100n 1n 1n 10u 20u)", 0, 0, "0 16 s", "0 96 0")
+                + place("res", "R1", "25", 200, 0, "16 16 s", "16 96 a")
+                + place("tline", "T1", "Td=50n Z0=50", 400, 0, "-48 -16 a", "-48 16 0", "48 -16 b", "48 16 0")
+                + place("res", "R2", "100", 600, 0, "16 16 b", "16 96 0")
+                + place("voltage", "V2", "PWL(0 0 1u 4 2u 0)", 800, 0, "0 16 c", "0 96 0")
+                + place("voltage", "V3", "1", 1000, 0, "0 16 e", "0 96 0")
+                + place("sw", "S1", "SW1", 1200, 0, "0 16 e", "0 96 d", "-48 80 c", "-48 32 0")
+                + place("res", "R3", "1k", 1400, 0, "16 16 d", "16 96 0"));
+        Files.writeString(inputs.resolve("bench.asc"), "Version 4\nSHEET 1 880 680\n"
+                + place("cell", "X1", null, 0, 0, "0 0 na", "0 32 nb", "0 64 nd")
+                + place("voltage", "V4", "SINE(0 1 1Meg)", 400, 0, "0 16 p", "0 96 0")
+                + place("ind", "L1", "100u Rser=1", 600, 0, "16 16 p", "16 96 0")
+                + place("ind", "L2", "25u Rser=0", 800, 0, "16 16 q", "16 96 0")
+                + place("res", "R4", "50", 1000, 0, "16 16 q", "16 96 0")
+                // The result records only the nodes of root parts.
+                + place("res", "R5", "1G", 1200, 0, "16 16 na", "16 96 0")
+                + place("res", "R6", "1G", 1400, 0, "16 16 nb", "16 96 0")
+                + place("res", "R7", "1G", 1600, 0, "16 16 nd", "16 96 0")
+                + "TEXT 0 400 Left 2 !K1 L1 L2 0.9\n"
+                + "TEXT 0 420 Left 2 !.model SW1 SW(Ron=1 Roff=1Meg Vt=2 Vh=1)\n"
+                + "TEXT 0 440 Left 2 !.tran 0 2u 0 1n uic\n");
+        var model = new LtspiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES))
+                .convert(inputs.resolve("bench.asc"), inputs, List.of(inputs));
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(roundTrip(model)), PreparationRequest.defaults());
+        var execution = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.toString()).execution();
+        var result = new HeadlessSimulationEngine().runSimulation(execution, ExecutionOptions.defaults(), () -> false);
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        var names = List.of(result.getSignalNames());
+        assertTrue(names.containsAll(List.of("V_na", "V_nb", "V_nd", "V_q")), names.toString());
+        double[][] expected = {
+            // time, V(a), V(b), V(d), V(q)
+            {90e-9, 0, 0, 0.000999, 0.087335}, {140e-9, 0.66667, 0, 0.000999, 0.17476},
+            {175e-9, 0.66667, 0.88889, 0.000999, 0.23683}, {240e-9, 0.81481, 0.88889, 0.000999, 0.3336},
+            {290e-9, 0.81481, 0.79012, 0.000999, 0.37847}, {740e-9, 0.8, 0.8, 0.000999, -0.3191},
+            {760e-9, 0.8, 0.8, 0.999, -0.34378}, {1740e-9, 0.8, 0.8, 0.999, -0.31931}, {1760e-9, 0.8, 0.8, 0.000999, -0.34394}};
+        double[] time = result.getTimeArray();
+        for (double[] row : expected) {
+            int index = java.util.stream.IntStream.range(0, time.length).filter(i -> time[i] >= row[0] - 1e-13).findFirst().orElseThrow();
+            var labels = List.of("na", "nb", "nd", "q");
+            for (int i = 0; i < 4; i++) {
+                assertEquals(row[i + 1], result.getSignalData(names.indexOf("V_" + labels.get(i)))[index], 4e-3,
+                        labels.get(i) + " at " + row[0]);
+            }
+        }
+    }
+
+    /** A symbol, and one net label at each pin. */
+    private static String place(String symbol, String name, String value, int x, int y, String... pins) {
+        var text = new StringBuilder("SYMBOL " + symbol + " " + x + " " + y + " R0\nSYMATTR InstName " + name + "\n");
+        if (value != null) text.append("SYMATTR Value ").append(value).append('\n');
+        for (String pin : pins) {
+            String[] fields = pin.split(" ");
+            text.append("FLAG ").append(x + Integer.parseInt(fields[0])).append(' ').append(y + Integer.parseInt(fields[1]))
+                    .append(' ').append(fields[2]).append('\n');
+        }
+        return text.toString();
+    }
+
     private static String symbol(String prefix, String... pins) {
         var text = new StringBuilder("Version 4\nSymbolType CELL\nSYMATTR Prefix " + prefix + "\n");
         for (int i = 0; i < pins.length; i++) {

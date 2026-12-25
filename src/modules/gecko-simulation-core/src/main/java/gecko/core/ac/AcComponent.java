@@ -126,7 +126,10 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
                     .withHighInjection(f.get(11), f.get(12), f.get(13)))),
             Map.entry("EXPONENTIAL_DIODE_TRANSIENT_V1", new SavedForm(5, f -> new ExponentialDiode(f.get(0), f.get(1),
                     f.get(2), f.get(3), f.get(4), true))),
-            Map.entry("EXPONENTIAL_DIODE_TRANSIENT_V2", new SavedForm(17, f -> new ExponentialDiode(f.get(0), f.get(1), f.get(2),
+            Map.entry("EXPONENTIAL_DIODE_TRANSIENT_V2", new SavedForm(14, f -> new ExponentialDiode(f.get(0), f.get(1), f.get(2),
+                    f.get(3), f.get(4), f.get(5), f.get(6), f.get(7), f.get(8), f.get(9)).withGmin(f.get(10))
+                    .withHighInjection(f.get(11), f.get(12), f.get(13)).forTransient())),
+            Map.entry("EXPONENTIAL_DIODE_TRANSIENT_V3", new SavedForm(17, f -> new ExponentialDiode(f.get(0), f.get(1), f.get(2),
                     f.get(3), f.get(4), f.get(5), f.get(6), f.get(7), f.get(8), f.get(9)).withGmin(f.get(10))
                     .withHighInjection(f.get(11), f.get(12), f.get(13)).withBreakdown(f.get(14), f.get(15), f.get(16)).forTransient())),
             Map.entry("BIPOLAR_V1", new SavedForm(4, f -> new Bipolar(f.get(0), isFirst(f.get(1), "PNP", "NPN"), f.get(2),
@@ -671,7 +674,12 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
                     return List.of("EXPONENTIAL_DIODE_TRANSIENT_V1", modelName, saturationCurrent, emissionCoefficient,
                             seriesResistance, transitTime);
                 }
-                return List.of("EXPONENTIAL_DIODE_TRANSIENT_V2", modelName, saturationCurrent, emissionCoefficient, seriesResistance,
+                if ((breakdownCoefficient + lowBreakdownCurrent + lowBreakdownCoefficient).isEmpty()) {
+                    return List.of("EXPONENTIAL_DIODE_TRANSIENT_V2", modelName, saturationCurrent, emissionCoefficient, seriesResistance,
+                            transitTime, junctionCapacitance, junctionPotential, gradingCoefficient, breakdownVoltage,
+                            breakdownCurrent, gmin, kneeCurrent, recombinationCurrent, recombinationCoefficient);
+                }
+                return List.of("EXPONENTIAL_DIODE_TRANSIENT_V3", modelName, saturationCurrent, emissionCoefficient, seriesResistance,
                         transitTime, junctionCapacitance, junctionPotential, gradingCoefficient, breakdownVoltage,
                         breakdownCurrent, gmin, kneeCurrent, recombinationCurrent, recombinationCoefficient,
                         breakdownCoefficient, lowBreakdownCurrent, lowBreakdownCoefficient);

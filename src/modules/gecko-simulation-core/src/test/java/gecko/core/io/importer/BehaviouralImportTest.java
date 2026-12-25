@@ -453,7 +453,7 @@ class BehaviouralImportTest {
         var preparation = new CircuitPreparation();
         var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
         assertFalse(prepared instanceof PreparationResult.Ready);
-        assertTrue(prepared.report().toString().contains("Use delay() only in a transient analysis."), prepared.report().toString());
+        assertTrue(prepared.report().toString().contains("Use time, delay() and schmitt() only in a transient analysis."), prepared.report().toString());
     }
 
     /** A delay of 2.5 steps, and a delay that is shorter than one step. */

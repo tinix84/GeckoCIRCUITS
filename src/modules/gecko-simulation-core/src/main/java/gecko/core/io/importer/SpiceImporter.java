@@ -643,10 +643,7 @@ public final class SpiceImporter {
             if (sheet.origin().tested() && !sheet.ac()) {
                 throw new IllegalArgumentException("Use the exponential diode with unselected SPICE import.");
             }
-            if (sheet.ac() && definition != null && !Collections.disjoint(assignmentsOf(definition).keySet(), Set.of("nbv", "ibvl", "nbvl", "vp"))) {
-                throw new IllegalArgumentException("Use the diode parameters Nbv, Ibvl, Nbvl and Vp only in a transient analysis.");
-            }
-            var diode = exponentialDiode(modelName, definition).withGmin(sheet.gmin());
+            var diode = exponentialDiode(modelName, definition, sheet.ac()).withGmin(sheet.gmin());
             law = sheet.ac() ? diode : diode.forTransient();
             if (!sheet.ac() && assignmentsOf(definition).containsKey("vp")) {
                 sheet.model().addConversionIssue(new ImportIssue(ImportIssue.IGNORED_MODEL_PARAMETER, "SPICE", element.name(),
@@ -1159,14 +1156,15 @@ public final class SpiceImporter {
     private static final Set<String> IDEAL_DIODE_PARAMETERS = Set.of("vfwd", "ron", "roff", "vrev", "rrev");
     private static final Set<String> EXPONENTIAL_DIODE_PARAMETERS = Set.of("is", "n", "rs", "tt", "cjo", "vj", "m",
             "bv", "ibv", "ikf", "isr", "nr", "nbv", "ibvl", "nbvl", "vp", "iave", "vpk", "mfg", "type");
+    private static final Set<String> TRANSIENT_DIODE_PARAMETERS = Set.of("nbv", "ibvl", "nbvl", "vp");
 
-    private static AcComponent.ExponentialDiode exponentialDiode(String name, String definition) {
+    private static AcComponent.ExponentialDiode exponentialDiode(String name, String definition, boolean ac) {
         if (definition == null || !modelType(definition).equals("d")) {
             throw new IllegalArgumentException("Require a local exponential diode model.");
         }
         var parameters = assignmentsOf(definition);
         var unsupported = parameters.keySet().stream().filter(key -> !EXPONENTIAL_DIODE_PARAMETERS.contains(key)
-                && !DIODE_PARAMETERS_WITHOUT_EFFECT.contains(key)).sorted().toList();
+                && !DIODE_PARAMETERS_WITHOUT_EFFECT.contains(key) || ac && TRANSIENT_DIODE_PARAMETERS.contains(key)).sorted().toList();
         if (!unsupported.isEmpty()) {
             throw new IllegalArgumentException("The exponential diode model has unsupported parameters: "
                     + String.join(", ", unsupported) + ".");
