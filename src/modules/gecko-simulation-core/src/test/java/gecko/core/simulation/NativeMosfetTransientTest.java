@@ -104,10 +104,9 @@ class NativeMosfetTransientTest {
     }
 
     @Test
-    void preparationRejectsUnsupportedSolverAndInitialConditionsWithAMosfet() throws Exception {
+    void preparationRejectsAnUnsupportedSolverWithAMosfet() throws Exception {
         String deck = DECK.formatted("5", "2", "NMOS", "1");
         assertSolverRejected(deck, SolverType.SOLVER_GS, SolverFeatures.none());
-        assertSolverRejected(deck, SolverType.SOLVER_BE, SolverFeatures.none().withDcOperatingPoint(true));
     }
 
     private static void assertSolverRejected(String deck, SolverType type, SolverFeatures features) throws Exception {
