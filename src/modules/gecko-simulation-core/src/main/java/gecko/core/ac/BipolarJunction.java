@@ -24,7 +24,7 @@ record BipolarJunction(int polarity, double area, double saturation, double beta
             "xtb", "xti", "eg", "vceo", "icrating", "mfg");
     /** Second names of the same parameters in SPICE. */
     private static final Map<String, String> ALIASES = Map.of("ik", "ikf", "pe", "vje", "me", "mje", "pc", "vjc", "mc", "mjc",
-            "va", "vaf", "vb", "var");
+            "va", "vaf", "vb", "var", "c2", "ise");
 
     static BipolarJunction from(AcComponent.Bipolar law, Map<String, String> scope) {
         var values = new HashMap<String, String>();
@@ -40,6 +40,9 @@ record BipolarJunction(int polarity, double area, double saturation, double beta
             throw new IllegalArgumentException("Use the bipolar parameter Fc only at its default of 0.5.");
         }
         double area = positive(SpiceValue.evaluate(law.area(), scope), "area");
+        // LTspice 26.1.1 reads an Ise of 1 or more as a ratio to Is.
+        double leakage = read(values, scope, "ise", 0);
+        if (leakage >= 1) leakage *= read(values, scope, "is", 1e-16);
         return new BipolarJunction(law.pnp() ? -1 : 1, area,
                 area * positive(read(values, scope, "is", 1e-16), "Is"),
                 positive(read(values, scope, "bf", 100), "Bf"),
@@ -52,7 +55,7 @@ record BipolarJunction(int polarity, double area, double saturation, double beta
                 positive(read(values, scope, "nf", 1), "Nf"), positive(read(values, scope, "nr", 1), "Nr"),
                 inverse(read(values, scope, "var", 0)), inverse(area * read(values, scope, "ikr", 0)),
                 positive(read(values, scope, "nk", .5), "Nk"),
-                area * read(values, scope, "ise", 0), positive(read(values, scope, "ne", 1.5), "Ne"),
+                area * leakage, positive(read(values, scope, "ne", 1.5), "Ne"),
                 area * read(values, scope, "isc", 0), positive(read(values, scope, "nc", 2), "Nc"),
                 positive(read(values, scope, "vje", .75), "Vje"), grading(read(values, scope, "mje", .33), "Mje"),
                 positive(read(values, scope, "vjc", .75), "Vjc"), grading(read(values, scope, "mjc", .33), "Mjc"));

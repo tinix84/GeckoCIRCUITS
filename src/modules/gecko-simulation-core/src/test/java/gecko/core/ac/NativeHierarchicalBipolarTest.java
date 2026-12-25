@@ -185,6 +185,65 @@ class NativeHierarchicalBipolarTest {
         assertEquals(-5 * 100e-12, new AcExecutionPlan(model).diodeOperatingPoints().getFirst().currentA(), 1e-15);
     }
 
+    /** The SpiceModel of a stock symbol is in lib/sub, and its Value2 is the call. */
+    @Test
+    void aStockSymbolCallsItsLibraryWithATransistorSubstrate() throws Exception {
+        stockSymbols();
+        Path symbols = Files.createDirectories(directory.resolve("lib/sym/Parts")).getParent();
+        Path project = Files.createDirectory(directory.resolve("project"));
+        for (String name : java.util.List.of("npn.asy", "voltage.asy")) Files.move(directory.resolve(name), symbols.resolve(name));
+        try (var capacitor = getClass().getResourceAsStream("/ltspice-hierarchy/cap.asy")) {
+            Files.copy(java.util.Objects.requireNonNull(capacitor), symbols.resolve("cap.asy"));
+        }
+        Files.writeString(symbols.resolve("Parts/Switch.asy"), """
+                Version 4
+                SymbolType CELL
+                SYMATTR Value Switch
+                SYMATTR Prefix X
+                SYMATTR SpiceModel Switch.sub
+                SYMATTR Value2 Part scale=2
+                PIN 0 0 NONE 0
+                PINATTR PinName C
+                PINATTR SpiceOrder 1
+                PIN 0 96 NONE 0
+                PINATTR PinName E
+                PINATTR SpiceOrder 2
+                """);
+        Files.createDirectory(directory.resolve("lib/sub"));
+        Files.writeString(directory.resolve("lib/sub/Switch.sub"), """
+                .subckt Part 1 2
+                Vb b 2 {scale*0}
+                Q1 1 b 2 [2] NP
+                .model NP NPN(Bf=1200 Cjs=7p C2=3e-15)
+                .ends Part
+                """);
+        var source = Files.writeString(project.resolve("root.asc"), """
+                Version 4
+                SHEET 1 880 680
+                FLAG 0 16 c
+                FLAG 0 96 0
+                FLAG 256 0 c
+                FLAG 256 96 0
+                SYMBOL voltage 0 0 R0
+                SYMATTR InstName V1
+                SYMATTR Value 5 AC 1
+                SYMBOL Parts\\\\Switch 256 0 R0
+                SYMATTR InstName U1
+                TEXT 0 304 Left 2 !.ac dec 1 1Meg 1Meg
+                """);
+        var library = Files.writeString(directory.resolve("standard.bjt"), ".model other NPN(Bf=100)\n");
+        var choices = new ImportChoices(java.util.Set.of(OptInLaw.BIPOLAR_TRANSISTORS), null, null, library);
+        var model = new LtspiceImporter(choices).convert(source, symbols,
+                java.util.List.of(project), AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C);
+        assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
+        assertTrue(model.getAcProvenance().dependencySha256().keySet().containsAll(
+                java.util.Set.of("stock/sub/Switch.sub", "stock/sym/Parts/Switch.asy")), model.getAcProvenance().toString());
+        var current = new AcExecutionPlan(model).execute().currents().stream()
+                .filter(trace -> trace.instance().equals("V1")).findFirst().orElseThrow().currentA().getFirst();
+        // LTspice 26.1.1 gives 4.39822972e-05 S for this junction.
+        assertEquals(4.39822972e-05, Math.abs(current.imaginary()), 1e-12);
+    }
+
     @Test
     void modelFilesCannotIntroduceSpiceDirectives() throws Exception {
         var cards = Files.writeString(directory.resolve("bad.models"), ".include hidden.lib\n");

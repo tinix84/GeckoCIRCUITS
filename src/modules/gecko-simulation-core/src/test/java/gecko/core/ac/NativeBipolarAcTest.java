@@ -92,6 +92,17 @@ class NativeBipolarAcTest {
         }
     }
 
+    /** LTspice 26.1.1 gives the same base current for these cards. C2 is a second name of Ise. */
+    @ParameterizedTest
+    @CsvSource({"ise, .99, .99", "ise, 1, 1e-10", "ise, 30, 3e-9", "c2, 30, 3e-9", "c2, 2e-4, 2e-4"})
+    void readsALargeLeakageAsARatioToTheSaturationCurrent(String name, String value, String amperes) {
+        var ratio = BipolarJunction.from(new AcComponent.Bipolar("test", false, "1", Map.of("is", "1e-10", name, value)), Map.of());
+        var current = BipolarJunction.from(new AcComponent.Bipolar("test", false, "1", Map.of("is", "1e-10")), Map.of());
+        double leakage = Double.parseDouble(amperes) * Math.expm1(.3 / 1.5 / (1.380649e-23 * 300.15 / 1.602176634e-19));
+        double base = ratio.at(.3, -5).current()[1] - current.at(.3, -5).current()[1];
+        assertEquals(leakage, base, 1e-6 * leakage);
+    }
+
     /** Collector and base values of LTspice 26.1.1 at DC and 1 MHz, with area 2 and ideal bias sources. */
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """

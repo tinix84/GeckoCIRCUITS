@@ -12,6 +12,8 @@ import java.util.regex.Pattern;
  * each pin. The import then has one path for a child sheet and for a library subcircuit.
  */
 record SubcircuitSheet(String name, List<String> formals, String schematic) {
+    /** A constant substrate capacitance. A card with Mjs keeps its parameters, thus the transistor law refuses it. */
+    private static final Pattern SUBSTRATE = Pattern.compile("(?i)\\bCjs\\s*=\\s*([^\\s)]+)(?!.*\\bMjs\\b)(?<!\\bMjs\\b.{0,999})");
     private static final Pattern NODE = Pattern.compile("[A-Za-z0-9_.$:+#-]+");
 
     /** Reads the statements of a library. A comment is not a statement, and a + continues a statement. */
@@ -49,9 +51,10 @@ record SubcircuitSheet(String name, List<String> formals, String schematic) {
 
     static SubcircuitSheet read(String library, String name) {
         List<String> formals = null;
+        var statements = statements(library);
         var sheet = new StringBuilder("Version 4\nSHEET 1 880 680\n");
         int place = 0;
-        for (String statement : statements(library)) {
+        for (String statement : statements) {
             String[] fields = statement.split("\\s+");
             String word = fields[0].toLowerCase(Locale.ROOT);
             if (formals == null) {
@@ -71,12 +74,37 @@ record SubcircuitSheet(String name, List<String> formals, String schematic) {
             if (word.equals(".ends")) return new SubcircuitSheet(name, formals, sheet.toString());
             place += 400;
             if (word.startsWith(".")) {
-                sheet.append("TEXT ").append(place).append(" 0 Left 2 !").append(statement).append('\n');
+                // A transistor writes its substrate capacitance as a capacitor.
+                sheet.append("TEXT ").append(place).append(" 0 Left 2 !")
+                        .append(word.equals(".model") ? SUBSTRATE.matcher(statement).replaceFirst("") : statement).append('\n');
+            } else if (word.startsWith("q")) {
+                transistor(sheet, place, statement, statements);
             } else {
                 element(sheet, place, statement);
             }
         }
         throw new IllegalArgumentException("Require a complete subcircuit " + name + ".");
+    }
+
+    /** Writes a transistor. Its optional substrate node is in brackets, and the default is ground. */
+    private static void transistor(StringBuilder sheet, int place, String statement, List<String> statements) {
+        var fields = new ArrayList<>(List.of(statement.split("\\s+")));
+        String substrate = fields.size() > 4 && fields.get(4).matches("\\[.+]") ? fields.remove(4).replaceAll("[\\[\\]]", "") : "0";
+        if (fields.size() != 5 || !fields.subList(1, 4).stream().allMatch(node -> NODE.matcher(node).matches())
+                || !NODE.matcher(substrate).matches()) {
+            throw new IllegalArgumentException("Unsupported subcircuit element: " + statement);
+        }
+        // ponytail: the first card with this name in the library. Limit it to the subcircuit if a library repeats a name.
+        String card = statements.stream().filter(line -> line.matches("(?i)\\.model\\s+" + Pattern.quote(fields.get(4))
+                + "\\s+(NPN|PNP)\\b.*")).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Require a local NPN or PNP model: " + statement));
+        String symbol = card.split("[\\s(]+")[2].toLowerCase(Locale.ROOT);
+        place(sheet, place, SpicePorts.BJT, symbol, fields.subList(0, 4), fields.get(4));
+        var capacitance = SUBSTRATE.matcher(card);
+        if (!capacitance.find()) return;
+        // Without Mjs the capacitance is constant. LTspice puts its default Gmin across the junction.
+        place(sheet, place + 200, SpicePorts.CAP, "cap", List.of("Cjs_" + fields.getFirst(), fields.get(1), substrate),
+                capacitance.group(1) + " Rpar=1T");
     }
 
     private static void element(StringBuilder sheet, int place, String statement) {
@@ -107,12 +135,17 @@ record SubcircuitSheet(String name, List<String> formals, String schematic) {
             case 'H' -> SpicePorts.VOLTAGE;
             default -> SpicePorts.valueOf(symbol.toUpperCase(Locale.ROOT));
         };
+        place(sheet, place, type, symbol, Arrays.asList(fields).subList(0, nodes + 1), value);
+    }
+
+    /** Writes a symbol, and a flag with the node name on each pin. The first name is the instance name. */
+    private static void place(StringBuilder sheet, int place, SpicePorts type, String symbol, List<String> names, String value) {
         var pins = LtspiceImporter.sourcePins(type, symbol);
-        for (int i = 0; i < nodes; i++) {
-            sheet.append("FLAG ").append(place + pins.get(i).x()).append(' ').append(400 + pins.get(i).y())
-                    .append(' ').append(fields[i + 1]).append('\n');
+        for (int i = 1; i < names.size(); i++) {
+            sheet.append("FLAG ").append(place + pins.get(i - 1).x()).append(' ').append(400 + pins.get(i - 1).y())
+                    .append(' ').append(names.get(i)).append('\n');
         }
-        sheet.append("SYMBOL ").append(symbol).append(' ').append(place).append(" 400 R0\nSYMATTR InstName ").append(fields[0])
+        sheet.append("SYMBOL ").append(symbol).append(' ').append(place).append(" 400 R0\nSYMATTR InstName ").append(names.getFirst())
                 .append("\nSYMATTR Value ").append(value).append('\n');
     }
 }

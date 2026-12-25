@@ -250,7 +250,7 @@ public final class LtspiceImporter {
         if (diodeLibraryDigest != null) dependencies.put("diode-model-library", diodeLibraryDigest);
         if (bipolarLibraryDigest != null) dependencies.put("bipolar-model-library", bipolarLibraryDigest);
         String text = decode(source);
-        var state = new HierarchyImport(sourceRoots, dependencies, origin);
+        var state = new HierarchyImport(sourceRoots, symbols, dependencies, origin);
         SheetImport rootSheet = sourceRoots.isEmpty()
                 ? convertSheet(text, path.toString(), null, null, null, origin, false)
                 : state.convert(path, text);
@@ -964,6 +964,7 @@ public final class LtspiceImporter {
         }
 
         private final List<Path> sourceRoots;
+        private final Path stockSymbols;
         private final Map<String, String> dependencies;
         private final Map<String, String> definitionSources = new LinkedHashMap<>();
         private final AcInputOrigin origin;
@@ -973,7 +974,8 @@ public final class LtspiceImporter {
         private final Set<String> placedKinds = new HashSet<>();
         private long nextIdentifier = 1_000_000;
 
-        HierarchyImport(List<Path> sourceRoots, Map<String, String> dependencies, AcInputOrigin origin) {
+        HierarchyImport(List<Path> sourceRoots, Path stockSymbols, Map<String, String> dependencies, AcInputOrigin origin) {
+            this.stockSymbols = stockSymbols;
             this.origin = origin;
             this.sourceRoots = List.copyOf(sourceRoots);
             this.dependencies = dependencies;
@@ -1010,17 +1012,11 @@ public final class LtspiceImporter {
                 symbols.remove(symbol);
                 try {
                     if (!symbol.attributes().containsKey("instname")
-                            || symbol.attributes().containsKey("spicemodel") || symbol.attributes().containsKey("modelfile")
+                            || symbol.attributes().containsKey("modelfile")
                             || !symbol.attributes().getOrDefault("prefix", "X").matches("(?i)X.*")) {
                         throw new IllegalArgumentException("Require a native ASC block call.");
                     }
                     Path asy = resolveDependency(path, symbol.kind(), ".asy");
-                    String called = symbol.attributes().getOrDefault("value", "").split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
-                    Path library = libraries.get(called);
-                    Path asc = library != null ? library : resolveDependency(path, symbol.kind(), ".asc");
-                    if (library == null && !asy.getParent().equals(asc.getParent())) {
-                        throw new IllegalArgumentException("Require the child ASC and ASY in the same directory.");
-                    }
                     byte[] raw = Files.readAllBytes(asy);
                     recordDependency(asy, symbol.kind() + ".asy", raw);
                     var orientation = Orientation.valueOf(symbol.rotation().toUpperCase(Locale.ROOT));
@@ -1029,6 +1025,16 @@ public final class LtspiceImporter {
                             orientation.place(symbol.origin(), pin.position()))).toList();
                     // An attribute the placement leaves unset netlists from the block symbol.
                     defaults.forEach(symbol.attributes()::putIfAbsent);
+                    // SpiceModel is a library file. LTspice then shows Value, and writes Value2 as the call.
+                    String modelFile = symbol.attributes().remove("spicemodel");
+                    if (modelFile != null) symbol.attributes().put("value", symbol.attributes().getOrDefault("value2", ""));
+                    if (modelFile != null) symbol.attributes().remove("value2");
+                    String called = symbol.attributes().getOrDefault("value", "").split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
+                    Path library = modelFile == null ? libraries.get(called) : stockLibrary(modelFile);
+                    Path asc = library != null ? library : resolveDependency(path, symbol.kind(), ".asc");
+                    if (library == null && !asy.getParent().equals(asc.getParent())) {
+                        throw new IllegalArgumentException("Require the child ASC and ASY in the same directory.");
+                    }
                     if (library == null) {
                         calls.add(new Call(symbol, asc, pins, null));
                         continue;
@@ -1080,6 +1086,16 @@ public final class LtspiceImporter {
             throw new IllegalArgumentException("Require a library file in a source root: " + literal);
         }
 
+        /** Resolves the SpiceModel file of a stock symbol. LTspice keeps it in the folder sub, next to the folder sym. */
+        private Path stockLibrary(String name) throws IOException {
+            Path folder = child(stockSymbols.toRealPath().getParent(), "sub");
+            Path library = folder == null || name.matches(".*[\\\\/:].*") ? null : child(folder, name);
+            if (library == null || !Files.isRegularFile(library)) {
+                throw new IllegalArgumentException("Require the file " + name + " in the LTspice folder lib/sub.");
+            }
+            return library.toRealPath();
+        }
+
         /** Finds an entry of a folder, without regard to case. */
         private static Path child(Path folder, String name) throws IOException {
             if (!Files.isDirectory(folder)) return null;
@@ -1100,7 +1116,9 @@ public final class LtspiceImporter {
             var matches = new java.util.LinkedHashSet<Path>();
             var roots = new ArrayList<>(sourceRoots);
             roots.add(caller.getParent());
-            for (var root : roots) {
+            // The project has priority over the stock symbols.
+            for (var root : java.util.stream.Stream.concat(roots.stream(), java.util.stream.Stream.of(stockSymbols)).toList()) {
+                if (root.equals(stockSymbols) && !matches.isEmpty()) break;
                 Path cursor = root;
                 for (String segment : segments) {
                     cursor = child(cursor, segment);
@@ -1240,6 +1258,10 @@ public final class LtspiceImporter {
                 key = (sourceRoots.size() > 1 ? "source-root-" + (i + 1) + "/" : "") + relative;
                 break;
             }
+            Path stock = stockSymbols.toRealPath().getParent();
+            if (key.equals(resolved.toString()) && resolved.startsWith(stock)) {
+                key = "stock/" + stock.relativize(resolved).toString().replace((char) 92, '/');
+            }
             String existing = dependencyKeys.putIfAbsent(resolved, key);
             if (existing != null) key = existing;
             String hash = ArtifactDigest.sha256(content);
@@ -1283,13 +1305,13 @@ public final class LtspiceImporter {
                 lineNo++;
                 String[] fields = line.strip().split("\\s+", 3);
                 if (fields[0].equalsIgnoreCase("SYMATTR") && fields.length == 3 && List.of("value", "value2",
-                        "spiceline", "spiceline2").contains(fields[1].toLowerCase(Locale.ROOT))) {
+                        "spiceline", "spiceline2", "spicemodel").contains(fields[1].toLowerCase(Locale.ROOT))) {
                     defaults.put(fields[1].toLowerCase(Locale.ROOT), fields[2]);
                     continue;
                 }
                 checkSymbolAttribute(line, path, lineNo, "X", false);
                 if (fields[0].equalsIgnoreCase("SymbolType") && fields.length == 2) {
-                    block = fields[1].equalsIgnoreCase("BLOCK");
+                    block = fields[1].equalsIgnoreCase("BLOCK") || fields[1].equalsIgnoreCase("CELL");
                 } else if (fields[0].equalsIgnoreCase("PIN")) {
                     if (point != null) pins.add(requirePin(point, name, order));
                     point = point(line.strip().split("\\s+"), 1);
