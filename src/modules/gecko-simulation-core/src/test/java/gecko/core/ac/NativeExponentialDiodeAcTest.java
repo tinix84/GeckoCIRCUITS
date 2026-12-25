@@ -70,6 +70,20 @@ class NativeExponentialDiodeAcTest {
     }
 
     @Test
+    void gminOptionSetsTheLeakageOfAReverseBiasedDiode() throws Exception {
+        String deck = DECK.replace("DC 100u AC 1m", "DC -1n AC 1p").replace("D(tt=100n Rs=10m N=100m)", "D(Is=1f)")
+                .replace(".end", ".options reltol=0.01 gmin=100p\n.end");
+        var source = new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(deck, "gmin.cir");
+        assertEquals(List.of("IGNORED_OPTION"), source.getImportIssues().stream().map(issue -> issue.code()).toList());
+        var model = new CircuitFileParser().parse(new ByteArrayInputStream(new CircuitFileWriter().write(source)), "gmin.ipes");
+        // (1 nA - Is) / 100 pS. The default of 1 pS gives -1 kV.
+        assertEquals(-9.99999, new AcExecutionPlan(model).diodeOperatingPoints().getFirst().voltageV(), 1e-6);
+        // An ideal diode without Roff has an off resistance of 1 / Gmin.
+        var ideal = new SpiceImporter().convert(deck.replace("D(Is=1f)", "D(Vfwd=1)"), "ideal.cir");
+        assertEquals(-10, new AcExecutionPlan(ideal).diodeOperatingPoints().getFirst().voltageV(), 1e-6);
+    }
+
+    @Test
     void subPicoampBiasMustConvergeInVoltageAsWellAsCurrent() {
         String deck = DECK.replace("100u AC 1m", "0.5p AC 1p").replace("D(tt=100n Rs=10m N=100m)", "D(Is=10f)");
         var plan = new AcExecutionPlan(new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(deck, "small-bias.cir"));

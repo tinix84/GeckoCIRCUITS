@@ -53,9 +53,10 @@ public final class SpiceImporter {
     }
 
     record Line(int number, String text) { }
-    /** Options that change the accuracy, the integration method or the output of LTspice, and not the circuit. */
+    /** Options that change the accuracy, the integration method or the output of LTspice. {@link #gmin} reads one of them. */
     private static final Pattern IGNORED_OPTIONS = Pattern.compile("(?i)\\.options(\\s+(logparams"
             + "|(abstol|vntol|reltol|gmin|method|plotwinsize|numdgt|meascplxfmt)\\s*=\\s*[^\\s=]+))+");
+    private static final Pattern GMIN_OPTION = Pattern.compile("(?i)\\sgmin\\s*=\\s*([^\\s=]+)");
     // ponytail: braces nest at most three deep here; use a scanner like arguments() if a source nests deeper.
     private static final String BRACES = "\\{(?:[^{}]++|\\{(?:[^{}]++|\\{[^{}]*+})*+})*+}";
     private static final Pattern ASSIGNMENT = Pattern.compile("([a-zA-Z_][a-zA-Z_0-9]*)\\s*=\\s*(" + BRACES + "|[^\\s,=]+)");
@@ -185,7 +186,8 @@ public final class SpiceImporter {
         var names = new HashSet<String>();
         var behavioural = new ArrayList<ComponentData>();
         var couplings = new ArrayList<Line>();
-        var sheet = new Sheet(model, nodes, parameters, definitions, origin, child, ac, transientParsed);
+        var sheet = new Sheet(model, nodes, parameters, definitions, origin, child, ac, transientParsed,
+                ac ? gmin(lines) : "");
         for (var line : lines) {
             String text = line.text();
             String directive = keyword(text);
@@ -194,7 +196,8 @@ public final class SpiceImporter {
                 if (text.strip().equalsIgnoreCase(".options logparams")) continue;
                 if (IGNORED_OPTIONS.matcher(text.strip()).matches()) {
                     model.addConversionIssue(new ImportIssue(ImportIssue.IGNORED_OPTION, "SPICE", directive,
-                            "The import ignores \"" + text.strip() + "\". GeckoCIRCUITS uses its own solver and output settings.",
+                            "The import ignores \"" + text.strip() + "\". GeckoCIRCUITS uses its own solver and output settings."
+                                    + (sheet.gmin().isEmpty() ? "" : " The diodes of this sheet use the Gmin value."),
                             model.getFilePath() + ":" + line.number(), false));
                     continue;
                 }
@@ -332,7 +335,18 @@ public final class SpiceImporter {
     /** What one element conversion reads from its sheet. */
     private record Sheet(CircuitModel model, Map<String, String> nodes, Map<String, String> parameters,
                          Map<String, String> definitions, AcInputOrigin origin, ChildContext child,
-                         boolean ac, boolean transientParsed) { }
+                         boolean ac, boolean transientParsed, String gmin) { }
+
+    // ponytail: the option of one sheet. Pass it to the child sheets if a circuit has diodes there.
+    private static String gmin(List<Line> lines) {
+        String gmin = "";
+        for (var line : lines) {
+            if (!IGNORED_OPTIONS.matcher(line.text().strip()).matches()) continue;
+            var option = GMIN_OPTION.matcher(line.text());
+            while (option.find()) gmin = option.group(1);
+        }
+        return gmin;
+    }
 
     /** One element statement and the component that it fills. */
     private record Element(Line line, String[] fields, SpicePorts descriptor, String positive, String negative,
@@ -488,11 +502,12 @@ public final class SpiceImporter {
             if (sheet.origin().tested() && !sheet.ac()) {
                 throw new IllegalArgumentException("Use the exponential diode with unselected SPICE import.");
             }
-            law = exponentialDiode(modelName, definition, !sheet.ac());
+            law = exponentialDiode(modelName, definition, !sheet.ac()).withGmin(sheet.gmin());
         } else if (sheet.ac()) {
             var expressions = idealDiodeExpressions(definition);
             var diode = new AcComponent.IdealDiode(modelName, expressions.get("vfwd"),
-                    expressions.getOrDefault("ron", ""), expressions.getOrDefault("roff", ""), sheet.origin());
+                    expressions.getOrDefault("ron", ""), expressions.getOrDefault("roff",
+                            sheet.gmin().isEmpty() ? "" : "1/(" + sheet.gmin() + ")"), sheet.origin());
             var evaluated = diode.evaluate(sheet.parameters());
             element.data().getNumericParameters()[1] = evaluated.forwardVoltage();
             element.data().getNumericParameters()[2] = evaluated.onResistance();
