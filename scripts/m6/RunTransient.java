@@ -1,6 +1,7 @@
 import gecko.core.allg.SolverFeatures;
 import gecko.core.allg.SparseSolverSettings;
 import gecko.core.io.CircuitFileParser;
+import gecko.core.io.CircuitTopology;
 import gecko.core.io.HierarchyIndex;
 import gecko.core.io.importer.Main;
 import gecko.core.preparation.CircuitPreparation;
@@ -12,6 +13,11 @@ import gecko.core.simulation.HeadlessSimulationEngine;
 import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -23,12 +29,28 @@ public class RunTransient {
             System.exit(1);
         }
         var model = new CircuitFileParser().parse(Files.newInputStream(Path.of(args[0])), args[0]);
-        // One row per component: the name and its terminal labels, X side first. accept.py maps labels to LTspice nodes.
-        Files.writeString(Path.of(args[2]), model.getCircuitComponents().stream()
-                .filter(data -> HierarchyIndex.parent(data.getSavedBlock()) == 0)
-                .map(data -> Main.json(data.getName()) + ":[" + (data.getAcComponent() != null ? data.getAcComponent().aliases().stream()
-                        : Stream.concat(Stream.of(data.getTerminalXLabels()), Stream.of(data.getTerminalYLabels())))
-                        .map(Main::json).collect(Collectors.joining(",")) + "]")
+        // One row per part of the root sheet: the name and its net labels in SPICE order. accept.py maps labels to LTspice nodes.
+        var rows = new LinkedHashMap<String, List<String>>();
+        for (var data : model.getCircuitComponents()) {
+            if (HierarchyIndex.parent(data.getSavedBlock()) != 0) continue;
+            rows.put(data.getName(), data.getAcComponent() != null ? data.getAcComponent().aliases()
+                    : Stream.concat(Stream.of(data.getTerminalXLabels()), Stream.of(data.getTerminalYLabels())).toList());
+        }
+        var topology = CircuitTopology.resolve(model);
+        var labels = new HashMap<Integer, String>();
+        for (var probe : model.getControlComponents()) {
+            var net = probe.getType() == 1 ? topology.labelGroup("LK", 0, probe.getParameterStrings()[0]) : null;
+            if (net != null) labels.put(net.id(), probe.getParameterStrings()[0]);
+        }
+        for (var pin : topology.boundaryIncidences()) {
+            var block = pin.boundary().sheet();
+            if (block.parent() != 0) continue;
+            var formals = block.definition().formals();
+            rows.computeIfAbsent(block.call().instance(), name -> new ArrayList<>(Collections.nCopies(formals.size(), "")))
+                    .set(formals.indexOf(pin.boundary().formal()), labels.getOrDefault(topology.terminalGroups().get(pin.internal()), ""));
+        }
+        Files.writeString(Path.of(args[2]), rows.entrySet().stream()
+                .map(row -> Main.json(row.getKey()) + ":[" + row.getValue().stream().map(Main::json).collect(Collectors.joining(",")) + "]")
                 .collect(Collectors.joining(",\n", "{", "}\n")));
         model.setTimeStep(Math.min(model.getTimeStep(), Double.parseDouble(args[3])));
         // The engine records the start of each step. Two more steps at each end cover the declared window.
