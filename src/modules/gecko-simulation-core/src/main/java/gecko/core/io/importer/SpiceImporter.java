@@ -1073,11 +1073,13 @@ public final class SpiceImporter {
         return valid && text.substring(end).matches("[\\s,]*");
     }
     private static final Pattern VOLTAGE_PROBE = Pattern.compile("(?i)(?<![A-Za-z0-9_])v\\s*\\(([^()]*)\\)");
+    private static final Pattern CURRENT_CONTROL = Pattern.compile("(?i)(v\\S*)\\s+(\\{[^{}]*}|[^\\s{}=]+)");
     private static final Pattern OWN_VOLTAGE = Pattern.compile("(?i)(?<![A-Za-z0-9_.$])x(?![A-Za-z0-9_.$(])");
 
     /**
      * The law of a B element ({@code V=f} or {@code I=f}), or of a two-terminal E or G element written
      * {@code value=f}, as {@code V=f} or {@code I=f}; null for any other element. A trailing {@code ;} comment is dropped.
+     * An H or F element with the arguments {@code Vsense gain} is the law {@code gain*I(Vsense)}.
      */
     private static String behaviour(String name, String tail) {
         String text = tail.split(";", 2)[0].strip();
@@ -1085,6 +1087,10 @@ public final class SpiceImporter {
         if (prefix == 'B' && text.matches("(?is)^[vi]\\s*=.+")) return text;
         if ((prefix == 'E' || prefix == 'G') && text.matches("(?is)^value\\s*=.+")) {
             return (prefix == 'E' ? "V=" : "I=") + text.substring(text.indexOf('=') + 1).strip();
+        }
+        var sensed = CURRENT_CONTROL.matcher(text);
+        if ((prefix == 'H' || prefix == 'F') && sensed.matches()) {
+            return (prefix == 'H' ? "V=(" : "I=(") + sensed.group(2) + ")*I(" + sensed.group(1) + ")";
         }
         return null;
     }

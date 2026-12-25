@@ -247,6 +247,76 @@ class BehaviouralImportTest {
         assertEquals(1, voltage(result, "cur").real(), 1e-12);
     }
 
+    /** An H or F source is a gain times the current of a voltage source. The values are from LTspice 26.1.1. */
+    @Test
+    void stockHAndFSourcesReadTheCurrentOfAVoltageSource() throws Exception {
+        for (String name : List.of("voltage", "current", "res", "cap")) {
+            try (var resource = getClass().getResourceAsStream("/ltspice-hierarchy/" + name + ".asy")) {
+                Files.copy(java.util.Objects.requireNonNull(resource), directory.resolve(name + ".asy"));
+            }
+        }
+        var input = Files.writeString(directory.resolve("sensed.asc"), """
+                Version 4
+                SHEET 1 880 680
+                FLAG 0 16 in
+                FLAG 0 96 0
+                SYMBOL voltage 0 0 R0
+                SYMATTR InstName V1
+                SYMATTR Value 2 AC 1
+                FLAG 100 16 in
+                FLAG 100 96 a
+                SYMBOL res 84 0 R0
+                SYMATTR InstName R1
+                SYMATTR Value 1k
+                FLAG 200 16 a
+                FLAG 200 96 b
+                SYMBOL voltage 200 0 R0
+                SYMATTR InstName VS
+                SYMATTR Value 0
+                FLAG 300 0 b
+                FLAG 300 64 0
+                SYMBOL cap 284 0 R0
+                SYMATTR InstName C1
+                SYMATTR Value 100n
+                FLAG 400 16 b
+                FLAG 400 96 0
+                SYMBOL res 384 0 R0
+                SYMATTR InstName R4
+                SYMATTR Value 1k
+                FLAG 500 16 h
+                FLAG 500 96 0
+                SYMBOL h 500 0 R0
+                SYMATTR InstName H1
+                SYMATTR Value VS {g}
+                FLAG 600 16 h
+                FLAG 600 96 0
+                SYMBOL res 584 0 R0
+                SYMATTR InstName R2
+                SYMATTR Value 1k
+                FLAG 700 0 f
+                FLAG 700 80 0
+                SYMBOL f 700 0 R0
+                SYMATTR InstName F1
+                SYMATTR Value VS 3
+                FLAG 800 16 f
+                FLAG 800 96 0
+                SYMBOL res 784 0 R0
+                SYMATTR InstName R3
+                SYMATTR Value 100
+                TEXT 0 200 Left 2 !.param g=60
+                TEXT 0 240 Left 2 !.ac dec 1 1k 10k
+                """);
+        assertFalse(new LtspiceImporter().convert(input, directory).getConversionIssues().isEmpty());
+        var model = new LtspiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert(input, directory);
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.report().toString());
+        var result = ready.execution().acPlan().execute();
+        assertEquals(0, voltage(result, "h").subtract(new Complex(0.03269490487061174, 0.00857814862640566)).abs(), 1e-7);
+        assertEquals(0, voltage(result, "f").subtract(new Complex(-0.1634745243530587, -0.042890743132028286)).abs(), 1e-6);
+    }
+
     @Test
     void chargeDefinedCapacitorsUseDqDxAtTheBiasInAc() {
         String netlist = """

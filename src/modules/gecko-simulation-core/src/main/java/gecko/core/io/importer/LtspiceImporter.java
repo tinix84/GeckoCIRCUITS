@@ -781,6 +781,9 @@ public final class LtspiceImporter {
         // The stock bv and bi symbols have the pins of the voltage and current symbols.
         if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && symbol.kind().equalsIgnoreCase("bv")) return SpicePorts.VOLTAGE;
         if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && symbol.kind().equalsIgnoreCase("bi")) return SpicePorts.CURRENT;
+        // The stock h and f symbols have the same pins, and their law is a gain times the current of a voltage source.
+        if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && symbol.kind().equalsIgnoreCase("h")) return SpicePorts.VOLTAGE;
+        if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && symbol.kind().equalsIgnoreCase("f")) return SpicePorts.CURRENT;
         // The stock Misc\\Epoly and Misc\\Gpoly with Value={f} netlist as E or G value={f} (ADR-0033).
         if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && polySource(symbol.kind(), 'e')) return SpicePorts.VOLTAGE;
         if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && polySource(symbol.kind(), 'g')) return SpicePorts.CURRENT;
