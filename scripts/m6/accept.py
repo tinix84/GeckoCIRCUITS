@@ -50,6 +50,9 @@ TRANSIENT_POLICY = 'transient-windowed-v3'
 ATOL_FRACTION = 1e-6
 STEPS_PER_PERIOD = 500  # A clock pulse of 2% of the period and a dead time need this. LTspice reduces its step at each edge instead.
 LARGEST_STEP = 2.5e-6  # Seconds. A mains period of 20 ms gives 40 us, which is too long for the current zero crossing of a PFC (262, 263).
+# User decision on #228: LTspice records these circuits with points more than one switching period apart, so a second
+# LTspice run with a maximum step of Ts / 200 is their reference. The recording as authored stays in the case folder.
+FINE_REFERENCE = {'333', '346'}
 TIME_RTOL = 1e-12  # A first or last sample this close to a declared bound, relative to the stop time, is on it.
 
 
@@ -404,6 +407,22 @@ def edge_tolerance(directive, ts):
     return min(2 * step, ts / 100) if step else ts / 100
 
 
+def fine_directive(directive, ts):
+    """The `.tran` directive with a maximum LTspice step of Ts / 200. Two of these steps are the largest edge tolerance."""
+    start, stop = transient_window(directive)
+    modifiers = [field for field in directive.split()[1:] if spice_number(field) is None]
+    return ' '.join(['.tran 0', repr(stop), repr(start), repr(ts / 200), *modifiers])
+
+
+def fine_netlist(netlist, ts):
+    """The netlist with its one `.tran` directive replaced by `fine_directive`, and that directive."""
+    found = re.findall(r'(?im)^\.tran\b.*$', netlist)
+    if len(found) != 1:
+        raise StageError('ltspice', f'a finer reference needs one .tran directive, not {len(found)}')
+    fine = fine_directive(found[0], ts)
+    return netlist.replace(found[0], fine), fine
+
+
 def gecko_step(ts):
     """Largest Gecko step in seconds for a switching period."""
     return min(ts / STEPS_PER_PERIOD, LARGEST_STEP)
@@ -592,10 +611,18 @@ def run_case(ctx, case):
 
         with LTSPICE_LOCK:
             raw, net, version = run_ltspice(ctx, source, folder / 'ltspice')
+            directive = case['directive']
+            if ctx['analysis'] == 'tran' and case['id'] in FINE_REFERENCE:
+                netlist = net.read_text(encoding='utf-8', errors='replace')
+                netlist, directive = fine_netlist(netlist, switching_period(netlist)[0])
+                fine = source.with_name(f'{source.stem} - fine.net')
+                fine.write_text(netlist, encoding='utf-8')
+                raw, net, version = run_ltspice(ctx, fine, folder / 'ltspice-fine')
+                row['reference_directive'] = directive
         row['tool_versions']['ltspice'] = version
         row['raw_sha256']['ltspice_raw'] = digest(raw)
         if ctx['analysis'] == 'tran':
-            scored, files, failure = run_transient(ctx, folder, model, case['directive'], raw, net, row)
+            scored, files, failure = run_transient(ctx, folder, model, directive, raw, net, row)
             row.update(scored)
             for name, data in files.items():
                 (folder / name).write_bytes(data)
