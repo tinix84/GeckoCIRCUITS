@@ -64,7 +64,7 @@ class _Integrals:
     """Integrals of (error, reference^2, candidate^2, error^2) between two times, for arrays of windows.
 
     Range sums of a binary tree keep a large startup from erasing quiet tail energy.
-    `ignored` marks the grid intervals whose squared error does not count."""
+    In the grid intervals that `ignored` marks, the candidate counts as equal to the reference."""
 
     def __init__(self, grid, values, ignored):
         self.grid, self.values, self.ignored = grid, values, ignored
@@ -80,10 +80,10 @@ class _Integrals:
         t0, t1 = self.grid[index], self.grid[index + 1]
         left, right = ([_interpolate(row[index], row[index + 1], (time - t0) / (t1 - t0)) for row in self.values]
                        for time in (begin, end))
-        width = end - begin
-        return np.stack([_finite_all((left[2] * 0.5 + right[2] * 0.5) * width),
-                         *(_square_integral(left[row], right[row], width) for row in (0, 1)),
-                         np.where(self.ignored[index], 0.0, _square_integral(left[2], right[2], width))])
+        width, ignored = end - begin, self.ignored[index]
+        reference, candidate, error = (_square_integral(a, b, width) for a, b in zip(left, right))
+        return np.stack([np.where(ignored, 0.0, _finite_all((left[2] * 0.5 + right[2] * 0.5) * width)),
+                         reference, np.where(ignored, reference, candidate), np.where(ignored, 0.0, error)])
 
     def between(self, begin, end):
         first = np.minimum(np.searchsorted(self.grid, begin, side='right') - 1, self.size - 1)
@@ -187,8 +187,8 @@ def compare(reference, candidate, *, start, stop, ts, atol, scale=None, policy='
             edge_tolerance=None):
     """Return metric evidence for iterables of (time in seconds, signed value).
 
-    Policy v3 is v2 with an edge tolerance in seconds. Near each edge of the reference, the peak and waveform_rmse
-    checks do not apply, and the candidate must have the same edge within the tolerance."""
+    Policy v3 is v2 with an edge tolerance in seconds. Near each edge of the reference, the error does not
+    count in any check, and the candidate must have the same edge within the tolerance."""
     if not all(math.isfinite(x) for x in (start, stop, ts, atol)) or not start < stop or ts <= 0 or atol < 0:
         raise ValueError('Specify finite start < stop, Ts > 0, and atol >= 0')
     long_window = _finite(10 * ts)

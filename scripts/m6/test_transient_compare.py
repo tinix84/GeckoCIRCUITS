@@ -98,6 +98,10 @@ class TransientComparatorTest(TestCase):
         self.assertLessEqual(near['full']['waveform_rmse']['error'], 1e-6)
         self.assertEqual((near['edges']['found'], near['edges']['missing']), (2, []))
         self.assertAlmostEqual(near['edges']['worst']['error'], .005)
+        for name in ('average', 'rms_value', 'waveform_rmse'):  # Windows that start at the low level near an edge.
+            self.assertLessEqual(near['sliding'][0]['worst'][name]['error'], 1e-6)
+        self.assertTrue(near['passed'])
+        self.assertFalse(self.edges(pulse(4, 7, top=5.1))['full']['average']['passed'])
         late = self.edges(pulse(4.2, 7))
         self.assertFalse(late['edges']['passed'])
         self.assertEqual(len(late['edges']['missing']), 1)
