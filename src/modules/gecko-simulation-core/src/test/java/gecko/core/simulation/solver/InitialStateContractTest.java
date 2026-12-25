@@ -60,6 +60,25 @@ class InitialStateContractTest {
         assertThrows(RuntimeException.class, () -> capacitorLoop(1));
     }
 
+    /** C1 = 1 uF and C2 = 3 uF in series across 8 V. C3 across the source starts at zero, and the source sets its voltage. */
+    @Test
+    void capacitorsInALoopWithASourceShareItsVoltage() {
+        var netlist = new CircuitNetlist();
+        // The 1 V capacitor at node 3 makes the solve necessary. Only a zero current source connects node 4.
+        netlist.initNetlist(new CircuitTypCore[]{CircuitTypCore.LK_U, CircuitTypCore.LK_C, CircuitTypCore.LK_C,
+                    CircuitTypCore.LK_C, CircuitTypCore.LK_C, CircuitTypCore.LK_I},
+                new int[]{1, 1, 2, 1, 3, 4}, new int[]{0, 2, 0, 0, 0, 0}, new int[]{1, -1, -1, -1, -1, -1},
+                new double[][]{{SourceType.QUELLE_DC_NEW, 8}, {1e-6, 0, 0, 0, 0, 0, 1e-6}, {3e-6, 0, 0, 0, 0, 0, 3e-6},
+                    {1e-6, 0, 0, 0, 0, 0, 1e-6}, {1e-6, 1}, {SourceType.QUELLE_DC, 0}}, 4, 1, 6);
+        var matrix = new MatrixSolver(SolverType.SOLVER_BE);
+        matrix.initializeMatrices(4, 1, 6);
+        new InitialConditionSolver(SolverType.SOLVER_BE).setDialogInitialConditions(matrix, netlist);
+        double[] expected = {0, 8, 2, 1, 0};
+        for (int node = 1; node < 5; node++) {
+            assertEquals(expected[node], matrix.getPALT()[node] - matrix.getPALT()[0], 1e-9, "node " + node);
+        }
+    }
+
     private static MatrixSolver capacitorLoop(double last) {
         var netlist = new CircuitNetlist();
         netlist.initNetlist(new CircuitTypCore[]{CircuitTypCore.LK_C, CircuitTypCore.LK_C, CircuitTypCore.LK_C},

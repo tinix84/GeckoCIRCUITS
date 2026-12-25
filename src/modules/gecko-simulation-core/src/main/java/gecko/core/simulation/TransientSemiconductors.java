@@ -35,7 +35,10 @@ final class TransientSemiconductors {
     /** What the netlist stamps for a selected device: an open branch, so the iteration owns the whole law. */
     private static final double[] DEVICE_PLACEHOLDER = AcComponent.openDeviceParameters();
 
-    /** The largest residual, in ampere or volt, of a solution that no further step improves. */
+    /**
+     * The largest residual, in ampere or volt, of a solution that no further step improves. The limit increases with
+     * the largest voltage or source current above 1, because the rounding error does.
+     */
     private static final double ROUNDING_RESIDUAL = 1e-10;
 
     private record Device(int element, int gate, ShockleyDiode diode, MosfetModel mosfet) {
@@ -223,7 +226,9 @@ final class TransientSemiconductors {
         // A limiter in a loop with a high gain is continuous, and full steps jump between its two limits.
         if (result.status() != DampedNewton.Status.CONVERGED) result = DampedNewton.solve(problem, start, 200, true);
         // No smaller step reduces a residual at the rounding limit, as at a node with only the leakage of open diodes.
-        if (result.last().error() <= ROUNDING_RESIDUAL) result = new DampedNewton.Result<>(result.last(), DampedNewton.Status.CONVERGED);
+        double largest = 1;
+        for (double value : result.last().solution()) largest = Math.max(largest, Math.abs(value));
+        if (result.last().error() <= ROUNDING_RESIDUAL * largest) result = new DampedNewton.Result<>(result.last(), DampedNewton.Status.CONVERGED);
         if (result.status() != DampedNewton.Status.CONVERGED) throw new Nonconvergence(time, width, result.last().error(), unsolved[0]);
         System.arraycopy(result.last().solution(), 0, solver.getP(), 0, rhs.length);
     }
