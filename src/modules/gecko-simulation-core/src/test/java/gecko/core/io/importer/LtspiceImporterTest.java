@@ -498,7 +498,8 @@ class LtspiceImporterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {".four 50 10 -1 V(out)", ".meas tran peak max V(out)", ".measure tran peak max V(out)"})
+    @ValueSource(strings = {".four 50 10 -1 V(out)", ".meas tran peak max V(out)", ".measure tran peak max V(out)",
+        ".nodeset V(out)=400"})
     void recordsIgnoredDirectivesAsNotes(String directive) throws Exception {
         var issues = roundTrip(convert(fixture("rc.asc") + "\nTEXT 0 224 Left 2 !" + directive)).getConversionIssues();
         assertEquals(List.of("IGNORED_DIRECTIVE"), issues.stream().map(issue -> issue.code()).toList());

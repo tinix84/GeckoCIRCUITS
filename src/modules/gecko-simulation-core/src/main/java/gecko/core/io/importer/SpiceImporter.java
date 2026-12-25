@@ -196,9 +196,11 @@ public final class SpiceImporter {
                     continue;
                 }
             }
-            if (List.of(".four", ".meas", ".measure").contains(directive)) {
+            if (List.of(".four", ".meas", ".measure", ".nodeset").contains(directive)) {
                 model.addConversionIssue(new ImportIssue(ImportIssue.IGNORED_DIRECTIVE, "SPICE", directive,
-                        "The import ignores \"" + text.strip() + "\". It evaluates results and does not change the circuit.",
+                        "The import ignores \"" + text.strip() + "\". " + (directive.equals(".nodeset")
+                                ? "It is a start hint. Check the operating point if the circuit has more than one."
+                                : "It evaluates results and does not change the circuit."),
                         model.getFilePath() + ":" + line.number(), false));
                 continue;
             }

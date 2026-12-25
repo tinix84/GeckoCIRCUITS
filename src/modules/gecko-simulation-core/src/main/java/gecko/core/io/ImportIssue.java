@@ -34,7 +34,7 @@ public record ImportIssue(String code, String domain, String component, String m
     /** Code of an analysis option that sets a tolerance, a method or an output format of the source simulator. */
     public static final String IGNORED_OPTION = "IGNORED_OPTION";
 
-    /** Code of a directive that only evaluates the results of the source simulator. */
+    /** Code of a directive that evaluates results, or gives a start hint for the operating point. */
     public static final String IGNORED_DIRECTIVE = "IGNORED_DIRECTIVE";
 
     /** True for a conversion note, which records ignored input and does not stop execution. */
