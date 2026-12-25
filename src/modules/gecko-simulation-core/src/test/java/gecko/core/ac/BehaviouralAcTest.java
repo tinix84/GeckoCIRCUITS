@@ -162,6 +162,25 @@ class BehaviouralAcTest {
         assertClose(new Complex(held, 0), voltage(solve(roundTrip(model)), node(model, "R3", 0), 0), 1e-9);
     }
 
+    /** As measured in LTspice 26.1.1, the bias uses H(0) = 3 of the low-pass gain and 0 for the integrator. */
+    @Test
+    void biasesALaplaceSourceWithItsGainAtDc() throws Exception {
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+                .ac dec 1 1 10
+                V1 a 0 2
+                E1 low 0 a 0 Laplace=3/(1+s*1m)
+                R1 low 0 1k
+                E2 integral 0 a 0 Laplace=1/s
+                R2 integral 0 1k
+                V2 in 0 0 AC 1
+                B1 out 0 V=(v(low)+v(integral))*v(in)
+                R3 out 0 1k
+                """, "laplace.cir");
+        assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
+        // The slope of the output is V(low) + V(integral).
+        assertClose(new Complex(6, 0), voltage(solve(roundTrip(model)), node(model, "R3", 0), 0), 1e-9);
+    }
+
     /** The start vector is 0 V, thus the first solve must hold 1/v(period). LTspice limits 1/0 and continues. */
     @Test
     void startsALawThatIsNotFiniteAtZero() {

@@ -47,6 +47,19 @@ public final class AcExecutionPlan {
                     s -> new Complex(HOLD_RESISTANCE, 0), 0, null, Complex.ZERO, volts);
         }
 
+        /** @return the source that replaces a Laplace source in the DC bias. As in LTspice, a gain that is not finite at DC is zero. */
+        Branch atDc() {
+            Complex value;
+            try {
+                value = gain.evaluate(Complex.ZERO);
+            } catch (IllegalArgumentException | ArithmeticException notFinite) {
+                value = Complex.ZERO;
+            }
+            var constant = value;
+            return new Branch(instance, positive, negative, sensePositive, senseNegative, currentRow,
+                    immittance, capacitance, ignored -> constant, excitation, dc);
+        }
+
         Branch withAdmittance(SpiceValue.Transfer value) {
             return new Branch(instance, positive, negative, sensePositive, senseNegative, currentRow,
                     value, capacitance, gain, excitation, dc);
@@ -327,7 +340,7 @@ public final class AcExecutionPlan {
         var coupledIdentifiers = new HashSet<Long>();
         for (var coupling : couplings) coupledIdentifiers.addAll(InductorCoupling.windings(coupling));
         var windings = new LinkedHashMap<Long, Winding>();
-        boolean frequencyDependentGain = false;
+        var laplaceSources = new ArrayList<Integer>();
         int nextCurrent = voltageRows;
         for (var component : model.getCircuitComponents()) {
             var componentIdentity = topology.identity(component);
@@ -474,7 +487,7 @@ public final class AcExecutionPlan {
                     if (type != SpicePorts.E) throw wrongLaw(owned);
                     SpiceValue.Transfer gain;
                     if (law.laplace()) {
-                        frequencyDependentGain = true;
+                        laplaceSources.add(prepared.size());
                         gain = SpiceValue.transfer(law.expression(), parameters);
                         gain.evaluate(new Complex(0, 2 * Math.PI * frequencies[0]));
                     } else {
@@ -508,15 +521,16 @@ public final class AcExecutionPlan {
         var charges = new ArrayList<BehaviouralDevice>();
         for (var pending : pendingCharges) charges.add(pending.resolve(prepared, topology, groupNodes));
         if ((!diodes.isEmpty() || !exponentialDiodes.isEmpty() || !bipolars.isEmpty() || !sources.isEmpty() || !charges.isEmpty())
-                && (!inductors.isEmpty() || frequencyDependentGain)) {
-            throw new IllegalArgumentException("Nonlinear DC bias requires static gains and nonzero inductor series resistance.");
+                && !inductors.isEmpty()) {
+            throw new IllegalArgumentException("Nonlinear DC bias requires nonzero inductor series resistance.");
         }
         var biasDiodes = new TreeMap<Integer, BiasDiode>(diodes);
         biasDiodes.putAll(exponentialDiodes);
         // One or two ideal diodes alone have a direct solution for each combination of segments.
         boolean enumerate = exponentialDiodes.isEmpty() && diodes.size() <= 2;
-        var capacitors = new HashMap<Integer, Branch>();
-        held.forEach((index, volts) -> capacitors.put(index, prepared.set(index, prepared.get(index).heldAt(volts))));
+        var replaced = new HashMap<Integer, Branch>();
+        laplaceSources.forEach(index -> replaced.put(index, prepared.set(index, prepared.get(index).atDc())));
+        held.forEach((index, volts) -> replaced.put(index, prepared.set(index, prepared.get(index).heldAt(volts))));
         Complex[] bias = null;
         if (bipolars.isEmpty()) {
             bipolarStamps = List.of();
@@ -550,7 +564,7 @@ public final class AcExecutionPlan {
             bipolarStamps = bipolars.stream().map(device -> new LinearBipolar(device, device.at(solved))).toList();
             diodeOperatingPoints = commitDiodeBias(prepared, biasDiodes, bias);
         }
-        capacitors.forEach(prepared::set);
+        replaced.forEach(prepared::set);
         var linearSources = new ArrayList<LinearBehavioural>();
         for (var source : sources) linearSources.add(new LinearBehavioural(source, prepared.get(source.branch), source.at(bias).gradient()));
         behaviouralStamps = List.copyOf(linearSources);
