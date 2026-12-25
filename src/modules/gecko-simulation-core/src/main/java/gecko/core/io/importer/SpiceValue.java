@@ -112,6 +112,8 @@ public final class SpiceValue {
                     case "exp" -> Math.exp(x);
                     case "ln", "log" -> Math.log(x);
                     case "log10" -> Math.log10(x);
+                    // LTspice 26.1.1 rounds a tie away from zero.
+                    case "round" -> Math.signum(x) * Math.floor(Math.abs(x) + 0.5);
                     default -> throw unsupported(name);
                 }, 0), name);
             }
@@ -134,6 +136,7 @@ public final class SpiceValue {
             Dual a = argument.dual(scope, inputs, depth + 1);
             double x = a.value();
             double value = evaluate(new Constant(x), name);
+            if (name.equals("round")) return inputs.constant(value);
             double slope = switch (name) {
                 case "sqrt" -> 0.5 / value;
                 case "abs" -> Math.signum(x);

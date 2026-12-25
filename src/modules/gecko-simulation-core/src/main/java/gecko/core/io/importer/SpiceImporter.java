@@ -62,7 +62,10 @@ public final class SpiceImporter {
     private static final Pattern GMIN_OPTION = Pattern.compile("(?i)\\sgmin\\s*=\\s*([^\\s=]+)");
     // ponytail: braces nest at most three deep here; use a scanner like arguments() if a source nests deeper.
     private static final String BRACES = "\\{(?:[^{}]++|\\{(?:[^{}]++|\\{[^{}]*+})*+})*+}";
-    private static final Pattern ASSIGNMENT = Pattern.compile("([a-zA-Z_][a-zA-Z_0-9]*)\\s*=\\s*(" + BRACES + "|[^\\s,=]+)");
+    private static final String PARENTHESES = BRACES.replace("\\{", "\\(").replace("{}", "()").replace("}", "\\)");
+    /** A name and its value. The parentheses of an unbraced value can contain spaces, commas and comparisons. */
+    private static final Pattern ASSIGNMENT = Pattern.compile("([a-zA-Z_][a-zA-Z_0-9]*)\\s*=\\s*(" + BRACES
+            + "|(?:[^\\s,=(){}]|" + PARENTHESES + ")++(?![^\\s,])|[^\\s,=]+)");
 
     public CircuitModel convert(String source, String sourceName) {
         var model = convert(sourceName, source.hashCode(), lines(source), new LinkedHashMap<>(), Map.of(),
