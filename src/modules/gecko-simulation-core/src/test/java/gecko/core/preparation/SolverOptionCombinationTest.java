@@ -126,18 +126,18 @@ class SolverOptionCombinationTest {
             diode      | every startup option                     | solver                                       | solver                                       | zeroCrossing adaptiveStep solver
             sine       | pss                                      | periodicSteadyState.period                   | periodicSteadyState.period                   | periodicSteadyState.period
             sine       | every startup option                     | periodicSteadyState.period                   | periodicSteadyState.period                   | zeroCrossing adaptiveStep
-            uic        | none                                     | ready                                        | transientUic                                 | transientUic
-            uic        | sample period                            | ready                                        | transientUic                                 | transientUic
-            uic        | bad sample period                        | controlSamplePeriod                          | controlSamplePeriod transientUic             | controlSamplePeriod transientUic
-            uic        | zero crossing                            | transientUic                                 | transientUic                                 | zeroCrossing transientUic
+            uic        | none                                     | ready                                        | ready                                        | ready
+            uic        | sample period                            | ready                                        | ready                                        | ready
+            uic        | bad sample period                        | controlSamplePeriod                          | controlSamplePeriod                          | controlSamplePeriod
+            uic        | zero crossing                            | ready                                        | ready                                        | zeroCrossing
             uic        | dc start                                 | transientUic                                 | transientUic                                 | transientUic
             uic        | pss                                      | transientUic                                 | transientUic                                 | transientUic
-            uic        | adaptive                                 | transientUic                                 | transientUic                                 | adaptiveStep transientUic
-            uic        | sparse                                   | ready                                        | transientUic                                 | transientUic
-            uic        | unknown sheet                            | controlSubsystemPeriods.nowhere              | transientUic controlSubsystemPeriods.nowhere | transientUic controlSubsystemPeriods.nowhere
+            uic        | adaptive                                 | ready                                        | ready                                        | adaptiveStep
+            uic        | sparse                                   | ready                                        | ready                                        | ready
+            uic        | unknown sheet                            | controlSubsystemPeriods.nowhere              | controlSubsystemPeriods.nowhere              | controlSubsystemPeriods.nowhere
             uic        | pss, off-step period                     | periodicSteadyState.period transientUic      | periodicSteadyState.period transientUic      | periodicSteadyState.period transientUic
             uic        | pss, off-sample period                   | periodicSteadyState.period transientUic      | periodicSteadyState.period transientUic      | periodicSteadyState.period transientUic
-            uic        | adaptive, largest step above warmup step | transientUic                                 | transientUic                                 | adaptiveStep transientUic
+            uic        | adaptive, largest step above warmup step | ready                                        | ready                                        | adaptiveStep
             uic        | every startup option                     | transientUic                                 | transientUic                                 | zeroCrossing adaptiveStep transientUic
             uic warmup | none                                     | transientUic                                 | transientUic                                 | transientUic
             """)
@@ -156,8 +156,8 @@ class SolverOptionCombinationTest {
             linear | pss, off-step period   | periodicSteadyState.period | Period must be a whole number of steps, at least 2.
             linear | pss, off-sample period | periodicSteadyState.period | Period must be a whole multiple of the CONTROL sample period.
             linear | unknown sheet          | controlSubsystemPeriods.nowhere | No subcircuit sheet has the path 'nowhere'.
-            uic    | none                   | transientUic         | UIC requires fixed backward Euler and cannot be combined with DC or other startup features.
-            diode  | none                   | solver               | Use backward Euler or trapezoidal integration on a flat circuit without DC start, periodic steady state, or UIC for transient semiconductor models.
+            uic    | dc start               | transientUic         | UIC cannot be combined with DC or other startup features.
+            diode  | none                   | solver               | Use backward Euler or trapezoidal integration without DC start or periodic steady state for transient semiconductor models.
             """)
     void eachRuleKeepsItsCodeAndMessage(String circuit, String options, String path, String message) {
         var diagnostics = prepare(circuit, SolverType.SOLVER_GS, options).report().diagnostics().stream()

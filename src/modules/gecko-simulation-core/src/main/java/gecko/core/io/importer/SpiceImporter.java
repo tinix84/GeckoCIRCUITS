@@ -234,6 +234,9 @@ public final class SpiceImporter {
                 String name = fields[0];
                 if (name.contains("/") || !names.add(name.toLowerCase(Locale.ROOT))) throw new IllegalArgumentException("Require a unique component name without slashes.");
                 String behaviour = choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && fields.length == 4 ? behaviour(name, fields[3]) : null;
+                if (behaviour == null && !ac && choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && fields.length == 4) {
+                    behaviour = linearSource(name, fields[3]);
+                }
                 SpicePorts descriptor = behaviour != null && placement == null
                         ? (Character.toUpperCase(behaviour.charAt(0)) == 'I' ? SpicePorts.CURRENT : SpicePorts.VOLTAGE)
                         : placement == null ? SpicePorts.find(Character.toUpperCase(name.charAt(0)))
@@ -325,13 +328,6 @@ public final class SpiceImporter {
         }
         if (uicDirective != null && lines.stream().filter(line -> keyword(line.text()).equals(".tran")).count() != 1) {
             issue(model, uicDirective, "MULTIPLE_ANALYSES", ".tran", "UIC requires one transient analysis.");
-        }
-        if (uicDirective != null && (model.getCircuitComponents().size() != 3
-                || !model.getCircuitComponents().stream().map(ComponentData::getType).sorted().toList()
-                        .equals(List.of(1, 3, 4)) || !model.getControlComponents().isEmpty()
-                || !model.getResources().isEmpty())) {
-            issue(model, uicDirective, "UNSUPPORTED_TRANSIENT_OPTION", ".tran",
-                    "UIC requires one constant voltage source, one resistor, and one capacitor.");
         }
         if (!ac && child == null) addScope(model, nodes);
         int circuitRows = (model.getCircuitComponents().size() + 5) / 6;
@@ -568,6 +564,8 @@ public final class SpiceImporter {
         } else {
             var args = new HashMap<String, String>();
             if (!assignments(modelArguments(definition), args)) throw new IllegalArgumentException("The diode model parameters are invalid.");
+            // The on-resistance that AcComponent.IdealDiode uses for a card without Ron.
+            if (!args.isEmpty()) element.data().getNumericParameters()[2] = 1e-3;
             if (args.containsKey("ron")) element.data().getNumericParameters()[2] = value(args.get("ron"), sheet.parameters());
             if (args.containsKey("roff")) element.data().getNumericParameters()[3] = value(args.get("roff"), sheet.parameters());
             if (args.containsKey("vfwd")) element.data().getNumericParameters()[1] = value(args.get("vfwd"), sheet.parameters());
@@ -1143,6 +1141,18 @@ public final class SpiceImporter {
             return (prefix == 'H' ? "V=(" : "I=(") + sensed.group(2) + ")*I(" + sensed.group(1) + ")";
         }
         return null;
+    }
+
+    /**
+     * The transient law of an E or G element with two sense nodes and a gain, as {@code V=(gain)*V(p,n)} or
+     * {@code I=(gain)*V(p,n)}. Null for any other element, such as one with a Laplace function or a table.
+     */
+    static String linearSource(String name, String tail) {
+        char prefix = Character.toUpperCase(name.charAt(0));
+        if (prefix != 'E' && prefix != 'G') return null;
+        String[] args = arguments(tail.split(";", 2)[0]);
+        if (args.length != 3 || args[2].contains("=") || args[2].matches("(?is)^(?:table|poly|laplace|freq)\\b.*")) return null;
+        return (prefix == 'E' ? "V=(" : "I=(") + args[2] + ")*V(" + args[0] + "," + args[1] + ")";
     }
 
     /** Renames the nodes of each v() probe to their imported labels. A name the netlist does not know stays as written. */

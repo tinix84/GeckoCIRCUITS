@@ -1,18 +1,24 @@
 package gecko.core.preparation;
 
+import gecko.core.ac.AcComponent;
 import gecko.core.io.CircuitModel;
 import gecko.core.io.CircuitTopology;
+import gecko.core.io.HierarchyIndex;
 import gecko.core.io.SimulationBlockClassification;
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** Owns a circuit. Every inspection returns a detached model. */
 public final class CircuitSnapshot {
@@ -35,9 +41,11 @@ public final class CircuitSnapshot {
     CircuitModel executionModel() {
         var execution = toModel();
         var topology = CircuitTopology.resolve(execution);
-        // HierarchyIndex needs the saved occurrence owners and formal terminals in their native lists.
-        // CircuitTopology selects active computational rows from those records when it builds the netlist.
-        if (execution.getHierarchy() != null) return execution;
+        if (execution.getHierarchy() != null) {
+            // The AC plan reads the occurrence scopes itself. A transient run uses only flat rows.
+            if (execution.getAcSettings() == null) flatten(execution, topology);
+            return execution;
+        }
         execution.getConnections().removeIf(connection -> !topology.isActiveConnection(connection));
         var active = new LinkedHashSet<>(topology.activeComponents());
         var structural = new LinkedHashSet<>(topology.structuralComponents());
@@ -58,6 +66,74 @@ public final class CircuitSnapshot {
                         && subcircuitLocations.contains(issue.sourceLocation());
         });
         return execution;
+    }
+
+    private static final Pattern PROBE = Pattern.compile("(?i)(?<![A-Za-z0-9_])([vi])\\s*\\(([^()]*)\\)");
+
+    /**
+     * Replaces the occurrences of a detached execution copy with rows of one flat circuit (ADR-0043). Each row has its
+     * execution name, one label per electrical node, and the parameter scope of its sheet.
+     */
+    private static void flatten(CircuitModel execution, CircuitTopology topology) {
+        topology.validatePhysicalConnections();
+        var index = new HierarchyIndex(execution);
+        var scopes = index.parameterScopes(execution.rootParameterMap());
+        var active = Set.copyOf(topology.activeComponents());
+        var rows = new ArrayList<CircuitModel.ComponentData>();
+        for (var component : execution.getCircuitComponents()) {
+            if (!active.contains(topology.identity(component))) continue;
+            long sheet = HierarchyIndex.parent(component.getSavedBlock());
+            var row = copy(component, index.executionName(component));
+            row.setSourceOrdinal(rows.size());
+            row.setScalarBindings(Map.of());
+            row.setLawScope(scopes.get(sheet));
+            if (sheet != 0) row.setSavedBlock(null);
+            // Labels alone connect the rows, because the sheets use the same grid points.
+            row.getTerminalData().clear();
+            row.setTerminalXLabels(nodeLabels(topology, component, CircuitTopology.Side.INPUT, row));
+            row.setTerminalYLabels(nodeLabels(topology, component, CircuitTopology.Side.OUTPUT, row));
+            var owned = component.getAcComponent();
+            if (owned != null && owned.law() instanceof AcComponent.Behavioural law) {
+                String expression = PROBE.matcher(law.expression()).replaceAll(match -> Matcher.quoteReplacement(
+                        match.group(1) + "(" + Arrays.stream(match.group(2).split(",", -1)).map(String::strip)
+                                .map(name -> match.group(1).equalsIgnoreCase("i") ? index.executionName(sheet, name)
+                                        : nodeLabel(topology, topology.spiceLabelGroup("LK", sheet, name), name))
+                                .collect(Collectors.joining(",")) + ")"));
+                row.setAcComponent(new AcComponent(owned.instance(), owned.spiceOrders(), owned.aliases(), owned.mirrored(),
+                        new AcComponent.Behavioural(expression, law.current())));
+            }
+            rows.add(row);
+        }
+        for (var probe : execution.getControlComponents()) {
+            if (probe.getType() != 1) continue;
+            String[] labels = probe.getParameterStrings();
+            for (int i = 0; i < Math.min(2, labels.length); i++) {
+                labels[i] = nodeLabel(topology, topology.labelGroup("LK", 0, labels[i]), labels[i]);
+            }
+            probe.setParameterStrings(labels);
+        }
+        execution.getCircuitComponents().clear();
+        execution.getCircuitComponents().addAll(rows);
+        execution.getSpecialComponents().clear();
+        execution.getConnections().removeIf(connection -> "LK".equals(connection.getType()));
+        execution.setHierarchy(null);
+    }
+
+    private static String[] nodeLabels(CircuitTopology topology, CircuitModel.ComponentData component,
+            CircuitTopology.Side side, CircuitModel.ComponentData row) {
+        var labels = new ArrayList<String>();
+        for (var group = topology.group(component, side, 0); group != null; group = topology.group(component, side, labels.size())) {
+            row.getTerminalData().add(new CircuitModel.TerminalData(group.domain(), 0, side, labels.size(), 0, 0, false));
+            labels.add(nodeLabel(topology, group, ""));
+        }
+        return labels.toArray(String[]::new);
+    }
+
+    /** Keeps a root label. An internal node gets a number, because two occurrences can use the same local label. */
+    private static String nodeLabel(CircuitTopology topology, CircuitTopology.Group group, String unresolved) {
+        if (group == null) return unresolved;
+        String label = group.canonicalLabel();
+        return !label.isEmpty() && group.equals(topology.labelGroup("LK", 0, label)) ? label : "#" + group.id();
     }
 
     private static void retainActive(String domain, List<CircuitModel.ComponentData> components,
@@ -129,25 +205,31 @@ public final class CircuitSnapshot {
 
     private static void copyComponents(List<CircuitModel.ComponentData> source, List<CircuitModel.ComponentData> target) {
         for (var component : source) {
-            int[] position = component.getPosition();
-            var copy = new CircuitModel.ComponentData(component.getType(), component.getName(), position[0], position[1], component.getOrientation());
-            copy.setAcComponent(component.getAcComponent());
-            component.getParameters().forEach((key, value) -> copy.setParameter(key, copyValue(value)));
-            copy.setTerminalXLabels(component.getTerminalXLabels().clone());
-            copy.setTerminalYLabels(component.getTerminalYLabels().clone());
-            copy.setParameterStrings(component.getParameterStrings().clone());
-            copy.setNumericParameters(component.getNumericParameters().clone());
-            copy.setScalarBindings(component.getScalarBindings());
-            copy.setParsedInput(component.isParsedInput());
-            copy.getImportTokens().putAll(component.getImportTokens());
-            copy.setConfigurationNormalized(component.isConfigurationNormalized());
-            copy.setImportedParameterCount(component.getImportedParameterCount());
-            copy.setSourceLocation(component.getSourceLocation());
-            copy.setSavedBlock(component.getSavedBlock());
+            var copy = copy(component, component.getName());
             copy.setSourceOrdinal(component.getSourceOrdinal() < 0 ? target.size() : component.getSourceOrdinal());
-            copy.getTerminalData().addAll(component.getTerminalData());
             target.add(copy);
         }
+    }
+
+    private static CircuitModel.ComponentData copy(CircuitModel.ComponentData component, String name) {
+        int[] position = component.getPosition();
+        var copy = new CircuitModel.ComponentData(component.getType(), name, position[0], position[1], component.getOrientation());
+        copy.setAcComponent(component.getAcComponent());
+        component.getParameters().forEach((key, value) -> copy.setParameter(key, copyValue(value)));
+        copy.setTerminalXLabels(component.getTerminalXLabels().clone());
+        copy.setTerminalYLabels(component.getTerminalYLabels().clone());
+        copy.setParameterStrings(component.getParameterStrings().clone());
+        copy.setNumericParameters(component.getNumericParameters().clone());
+        copy.setScalarBindings(component.getScalarBindings());
+        copy.setParsedInput(component.isParsedInput());
+        copy.getImportTokens().putAll(component.getImportTokens());
+        copy.setConfigurationNormalized(component.isConfigurationNormalized());
+        copy.setImportedParameterCount(component.getImportedParameterCount());
+        copy.setSourceLocation(component.getSourceLocation());
+        copy.setSavedBlock(component.getSavedBlock());
+        copy.setLawScope(component.getLawScope());
+        copy.getTerminalData().addAll(component.getTerminalData());
+        return copy;
     }
 
     private static Object copyValue(Object value) {

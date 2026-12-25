@@ -92,7 +92,7 @@ final class TransientSemiconductors {
                 if (netlist.getType(index) != CircuitTypCore.LK_D) {
                     throw new IllegalArgumentException("The exponential diode law requires a diode element.");
                 }
-                devices.add(new Device(index, -1, diode.evaluate(model.rootParameterMap()), null));
+                devices.add(new Device(index, -1, diode.evaluate(model.lawScope(component)), null));
                 placeholders[index] = DEVICE_PLACEHOLDER;
             } else if (law instanceof AcComponent.Mosfet mosfet) {
                 int gate = netlist.getMosfetGateNode(index);
@@ -100,10 +100,10 @@ final class TransientSemiconductors {
                     throw new IllegalArgumentException("The Level 1 MOSFET law requires an electrical gate.");
                 }
                 devices.add(new Device(index, netlist.getNumericalNode(gate), null,
-                        mosfet.evaluate(model.rootParameterMap())));
+                        mosfet.evaluate(model.lawScope(component))));
                 placeholders[index] = DEVICE_PLACEHOLDER;
             } else if (law instanceof AcComponent.Behavioural behavioural) {
-                sources.add(source(model, netlist, component.getName(), index, behavioural));
+                sources.add(source(model, netlist, component, index, behavioural));
                 // A 0 V or 0 A DC source: the iteration stamps the whole law.
                 placeholders[index] = new double[21];
                 placeholders[index][0] = SourceType.QUELLE_DC;
@@ -112,14 +112,15 @@ final class TransientSemiconductors {
         return devices.isEmpty() && sources.isEmpty() ? null : new TransientSemiconductors(devices, sources, placeholders);
     }
 
-    private static Source source(CircuitModel model, CircuitNetlist netlist, String name, int element,
-            AcComponent.Behavioural law) {
+    private static Source source(CircuitModel model, CircuitNetlist netlist,
+            CircuitModel.ComponentData component, int element, AcComponent.Behavioural law) {
+        String name = component.getName();
         CircuitTypCore type = netlist.getType(element);
         if (type != (law.current() ? CircuitTypCore.LK_I : CircuitTypCore.LK_U)) {
             throw new IllegalArgumentException("The behavioural law of " + name + " requires a "
                     + (law.current() ? "current" : "voltage") + " source element.");
         }
-        var compiled = law.compile(model.rootParameterMap());
+        var compiled = law.compile(model.lawScope(component));
         var probes = BehaviouralProbes.resolve(name, compiled.probes(), new BehaviouralProbes.Rows() {
             @Override public int ground() { return netlist.getNumericalNode(0); }
 

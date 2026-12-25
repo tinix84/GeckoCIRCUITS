@@ -6,7 +6,9 @@ import gecko.core.io.CircuitFileWriter;
 import gecko.core.io.CircuitModel;
 import gecko.core.io.HierarchyIndex;
 import gecko.core.io.SavedCircuitBlock;
+import gecko.core.io.importer.ImportChoices;
 import gecko.core.io.importer.LtspiceImporter;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import gecko.core.io.importer.SpiceImporter;
 import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.ExecutionOptions;
@@ -47,8 +49,6 @@ class TransientOccurrenceTest {
         var preparation = new CircuitPreparation();
         assertTrue(preparation.configurationFields(preparation.capture(ac)).stream()
                 .anyMatch(field -> field.component().equals("Rseries")));
-        ac.setAcSettings(null);
-        assertUnsupported(ac, Map.of());
         var model = importTransient();
         assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
         var probe = model.getControlComponents().stream().filter(component -> component.getType() == 1)
@@ -127,8 +127,7 @@ class TransientOccurrenceTest {
     }
 
     enum UnsupportedChange {
-        INDUCTOR, NON_CONSTANT_SOURCE, UNCAPTURED_RESOURCE, UIC, DISABLED_COMPONENT, DISABLED_OCCURRENCE,
-        CHILD_PROBE, ROOT_CONTROL_ALGORITHM, ROOT_LEGACY_CONTAINER
+        UNCAPTURED_RESOURCE, DISABLED_COMPONENT, DISABLED_OCCURRENCE, CHILD_PROBE, ROOT_LEGACY_CONTAINER
     }
 
     @ParameterizedTest
@@ -138,35 +137,27 @@ class TransientOccurrenceTest {
         var model = roundTrip(importTransient());
         var hierarchy = new HierarchyIndex(model);
         switch (change) {
-            case INDUCTOR -> {
-                var inductor = new CircuitModel.ComponentData(2, "Lload");
-                inductor.setNumericParameters(new double[]{1e-6, 0, 0, 0, 0});
-                inductor.setTerminalXLabels(new String[]{"outA"});
-                inductor.setTerminalYLabels(new String[]{"0"});
-                model.getCircuitComponents().add(inductor);
-            }
-            case NON_CONSTANT_SOURCE -> {
-                var source = component(model, hierarchy, "Vdrive");
-                var values = source.getNumericParameters().clone();
-                values[0] = 402;
-                source.setNumericParameters(values);
-            }
             case UNCAPTURED_RESOURCE -> model.getResourceFailures().put(7L,
                     new gecko.core.io.CircuitResourceFailure(7, "waveform.txt", List.of(), "Resource bytes unavailable"));
-            case UIC -> model.setTransientUic(true);
             case DISABLED_COMPONENT -> replaceSavedToken(component(model, hierarchy, R1), "enabledShorted", "0");
             case DISABLED_OCCURRENCE -> replaceSavedToken(model.getSpecialComponents().getFirst(), "enabledShorted", "0");
             case CHILD_PROBE -> replaceSavedToken(model.getControlComponents().getFirst(), "parentSheetIdentifier",
                     Long.toString(model.getSpecialComponents().getFirst().getSavedBlock().uniqueObjectIdentifier()));
-            case ROOT_CONTROL_ALGORITHM -> model.getControlComponents().add(new CircuitModel.ComponentData(4, "SIGNAL.test"));
             case ROOT_LEGACY_CONTAINER -> model.getSpecialComponents().add(new CircuitModel.ComponentData(27, "LocalSheet"));
         }
         assertUnsupported(model, Map.of());
     }
 
     @Test
-    void doesNotAdmitAConstantSourceSwitchedToAWaveformByAnOverride() throws Exception {
-        assertUnsupported(roundTrip(importTransient()), Map.of("Vdrive.sourceType", 1.0));
+    void admitsInductorsUicAndAWaveformSourceInAHierarchy() throws Exception {
+        var model = roundTrip(importTransient());
+        var inductor = new CircuitModel.ComponentData(2, "Lload");
+        inductor.setNumericParameters(new double[]{1e-6, 0, 0, 0, 0});
+        inductor.setTerminalXLabels(new String[]{"outA"});
+        inductor.setTerminalYLabels(new String[]{"0"});
+        model.getCircuitComponents().add(inductor);
+        model.setTransientUic(true);
+        ready(model, Map.of("Vdrive.sourceType", 402.0));
     }
 
     private static void assertUnsupported(CircuitModel model, Map<String, Double> overrides) {
@@ -189,7 +180,7 @@ class TransientOccurrenceTest {
     }
 
     @Test
-    void rejectsAnExecutionAliasCollisionAndUnsupportedResources() throws Exception {
+    void rejectsAnExecutionAliasCollision() throws Exception {
         var model = importTransient();
         var conflicting = new CircuitModel.ComponentData(1, R1);
         conflicting.setNumericParameters(new double[]{1000, 0, 0});
@@ -200,12 +191,78 @@ class TransientOccurrenceTest {
         var result = preparation.prepare(preparation.capture(model), new PreparationRequest(solver(), Map.of()));
         assertTrue(result.report().diagnostics().stream().anyMatch(d -> d.code().equals("INVALID_TOPOLOGY")
                 && d.message().contains("Duplicate component name")), result.report().diagnostics().toString());
+    }
 
-        model.getResources().put(7L, new gecko.core.io.CircuitResource(7L, "waveform.txt", "waveform.txt",
-                new byte[]{1}, List.of()));
-        var resource = preparation.prepare(preparation.capture(model), new PreparationRequest(solver(), Map.of()));
-        assertInstanceOf(PreparationResult.Rejected.class, resource);
-        assertTrue(resource.report().diagnostics().stream().anyMatch(d -> d.code().equals("UNSUPPORTED_TRANSIENT_LAW")));
+    /** A behavioural source, a gain source and a model card two sheets deep run like the same circuit on one sheet. */
+    @Test
+    void childDeviceLawsMatchTheFlatCircuit() throws Exception {
+        for (String kind : List.of("e", "diode")) {
+            Files.writeString(inputs.resolve(kind + ".asy"), kind.equals("e")
+                    ? symbol("E", "0 16", "0 96", "-48 32", "-48 80") : symbol("D", "16 0", "16 64"));
+        }
+        importTransient();
+        Files.writeString(inputs.resolve("leaf.asc"), Files.readString(inputs.resolve("leaf.asc")) + """
+                FLAG 320 160 RET
+                SYMBOL bv 320 64 R0
+                SYMATTR InstName B1
+                SYMATTR Value V=V(IN,out)*{series}/2k
+                FLAG 480 80 M
+                FLAG 480 160 RET
+                FLAG 432 96 IN
+                FLAG 432 144 OUT
+                SYMBOL e 480 64 R0
+                SYMATTR InstName E1
+                SYMATTR Value {series/4k}
+                FLAG 560 80 M
+                FLAG 640 80 OUT
+                SYMBOL res 544 96 R270
+                SYMATTR InstName Re
+                SYMATTR Value 1k
+                FLAG 720 80 OUT
+                FLAG 720 144 RET
+                SYMBOL diode 704 80 R0
+                SYMATTR InstName D1
+                SYMATTR Value clamp
+                TEXT 0 260 Left 2 !.model clamp D(Vfwd=1.5 Ron=10 Roff=1Meg)
+                """);
+        var importer = new LtspiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES));
+        var model = importer.convert(inputs.resolve("root.asc"), inputs, List.of(inputs));
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+        var flat = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+                Vdrive in 0 5
+                RA in outA 1k
+                CA outA 0 10n IC=1
+                RSA outA 0 2k
+                RNA outA nA 1k
+                BA nA 0 V=V(in,outA)*1k/2k
+                EA mA 0 in outA 0.25
+                REA mA outA 1k
+                DA outA 0 clamp
+                RB in outB 4k
+                CB outB 0 10n IC=1
+                RSB outB 0 2k
+                RNB outB nB 1k
+                BB nB 0 V=V(in,outB)*4k/2k
+                EB mB 0 in outB 1
+                REB mB outB 1k
+                DB outB 0 clamp
+                .model clamp D(Vfwd=1.5 Ron=10 Roff=1Meg)
+                .tran 1u 8u
+                """, "flat-laws.cir");
+        assertTrue(flat.getConversionIssues().isEmpty(), flat.getConversionIssues().toString());
+        var expected = trace(ready(flat, Map.of()), "RA", "RB", "CA", "CB", null);
+        var actual = trace(ready(roundTrip(model), Map.of()), R1, R2, C1, C2, null);
+        for (int i = 0; i < expected.size(); i++) assertArrayEquals(expected.get(i), actual.get(i), 1e-9);
+        assertNotEquals(expected.getLast()[1], expected.getLast()[2]);
+    }
+
+    private static String symbol(String prefix, String... pins) {
+        var text = new StringBuilder("Version 4\nSymbolType CELL\nSYMATTR Prefix " + prefix + "\n");
+        for (int i = 0; i < pins.length; i++) {
+            text.append("PIN ").append(pins[i]).append(" NONE 0\nPINATTR PinName p").append(i + 1)
+                    .append("\nPINATTR SpiceOrder ").append(i + 1).append('\n');
+        }
+        return text.toString();
     }
 
     private static PreparationResult.Ready ready(CircuitModel model, Map<String, Double> overrides) {

@@ -113,19 +113,14 @@ public final class SolverOptionRules {
         var features = settings.getFeatures();
         boolean semiconductors = model.getCircuitComponents().stream().anyMatch(component ->
                 component.getAcComponent() != null && needsDeviceIteration(component.getAcComponent().law()));
-        if (semiconductors && (model.getHierarchy() != null || model.isTransientUic() || features.dcOperatingPoint()
+        if (semiconductors && (features.dcOperatingPoint()
                 || features.periodicSteadyState() != null || settings.getSolverType() == SolverType.SOLVER_GS)) {
-            issues.add(new SettingIssue("solver", "Use backward Euler or trapezoidal integration on a flat circuit "
-                    + "without DC start, periodic steady state, or UIC for transient semiconductor models."));
+            issues.add(new SettingIssue("solver", "Use backward Euler or trapezoidal integration "
+                    + "without DC start or periodic steady state for transient semiconductor models."));
         }
-        if (model.isTransientUic()) {
-            String problem;
-            try {
-                problem = uicProblem(model, settings);
-            } catch (IllegalArgumentException error) {
-                problem = error.getMessage();
-            }
-            if (problem != null) issues.add(new SettingIssue("transientUic", problem));
+        if (model.isTransientUic() && (features.dcOperatingPoint() || features.periodicSteadyState() != null
+                || settings.getPreCalculationTime() > 0)) {
+            issues.add(new SettingIssue("transientUic", "UIC cannot be combined with DC or other startup features."));
         }
         double step = settings.getStepWidth();
         double samplePeriod = features.controlSamplePeriod();
@@ -321,51 +316,38 @@ public final class SolverOptionRules {
         return List.of();
     }
 
-    private static String uicProblem(CircuitModel model, SolverSettingsCore settings) {
+    /**
+     * Selects the UIC start that solves and records the state at time zero. It applies to a grounded series RC circuit
+     * with fixed backward Euler. Another UIC circuit starts from its configured initial states, like a run without UIC.
+     */
+    static boolean constrainedUicStart(CircuitModel model, SolverSettingsCore settings) {
         var features = settings.getFeatures();
-        if (features.dcOperatingPoint() || features.periodicSteadyState() != null
+        if (!model.isTransientUic() || features.dcOperatingPoint() || features.periodicSteadyState() != null
                 || features.adaptiveStep() != null || features.zeroCrossing()
-                || settings.getPreCalculationTime() > 0 || settings.getSolverType() != SolverType.SOLVER_BE) {
-            return "UIC requires fixed backward Euler and cannot be combined with DC or other startup features.";
-        }
-        if (!model.getThermalComponents().isEmpty() || !model.getSpecialComponents().isEmpty()
+                || settings.getPreCalculationTime() > 0 || settings.getSolverType() != SolverType.SOLVER_BE
+                || !model.getThermalComponents().isEmpty() || !model.getSpecialComponents().isEmpty()
                 || model.getControlComponents().stream().anyMatch(component -> component.getType() != 1 && component.getType() != 5)) {
-            return "UIC supports only a grounded series RC circuit with voltage observation.";
+            return false;
         }
         var netlist = NetlistBuilder.buildFromCircuitModel(model);
+        if (netlist == null || netlist.getElementCount() != 3 || netlist.getNodeMax() != 2) return false;
         int voltage = -1, resistor = -1, capacitor = -1;
-        if (netlist != null && netlist.getElementCount() == 3 && netlist.getNodeMax() == 2) {
-            for (int i = 0; i < netlist.getElementCount(); i++) {
-                switch (netlist.getType(i)) {
-                    case LK_U -> voltage = i;
-                    case LK_R -> resistor = i;
-                    case LK_C -> capacitor = i;
-                    default -> { }
-                }
+        for (int i = 0; i < 3; i++) {
+            switch (netlist.getType(i)) {
+                case LK_U -> voltage = i;
+                case LK_R -> resistor = i;
+                case LK_C -> capacitor = i;
+                default -> { }
             }
         }
-        if (voltage < 0 || resistor < 0 || capacitor < 0) {
-            return "UIC requires one constant voltage source, one resistor, and one capacitor.";
-        }
-        var resistorValues = netlist.getParameter(resistor);
-        var capacitorValues = netlist.getParameter(capacitor);
-        if (resistorValues.length == 0 || capacitorValues.length < 2
-                || !positive(resistorValues[0]) || !positive(capacitorValues[0])
-                || !Double.isFinite(capacitorValues[1])) {
-            return "UIC requires finite capacitor initial voltage and positive finite resistance and capacitance.";
-        }
+        if (voltage < 0 || resistor < 0 || capacitor < 0) return false;
         var source = netlist.getParameter(voltage);
         int input = netlist.getNodeX(voltage);
         int output = netlist.getNodeX(capacitor);
-        if (source.length < 2 || !Double.isFinite(source[1])
-                || source[0] != SourceType.QUELLE_DC
-                && source[0] != SourceType.QUELLE_DC_NEW
-                || input == 0 || output == 0 || input == output
-                || netlist.getNodeY(voltage) != 0 || netlist.getNodeY(capacitor) != 0
-                || netlist.getNodeX(resistor) != input || netlist.getNodeY(resistor) != output) {
-            return "UIC requires the signed source and capacitor terminals of a grounded series RC circuit.";
-        }
-        return null;
+        return (source[0] == SourceType.QUELLE_DC || source[0] == SourceType.QUELLE_DC_NEW)
+                && input != 0 && output != 0 && input != output
+                && netlist.getNodeY(voltage) == 0 && netlist.getNodeY(capacitor) == 0
+                && netlist.getNodeX(resistor) == input && netlist.getNodeY(resistor) == output;
     }
 
     private static int capacityIssue(double step, double duration, String path, List<SettingIssue> issues) {
