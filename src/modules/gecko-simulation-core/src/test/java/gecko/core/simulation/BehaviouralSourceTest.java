@@ -135,6 +135,24 @@ class BehaviouralSourceTest {
         for (float value : out) assertTrue(Float.isFinite(value));
     }
 
+    /** A relaxation oscillator between 0.3 V and 0.7 V. From 2/3 V, neither output satisfies the full Backward Euler step. */
+    @Test
+    void aStepWithoutASolutionIsCutUntilTheComparatorHasOne() {
+        var model = model(2e-6, 100e-6);
+        model.setSolverType(SolverType.SOLVER_BE);
+        model.addCircuitComponent(law(component(4, "B1", dc(0), new String[]{"out"}, "0"), 1, "if(V(c)>V(r),0,1)", false));
+        model.addCircuitComponent(law(component(4, "B2", dc(0), new String[]{"level"}, "0"), 2, "0.3+0.4*V(out)", false));
+        model.addCircuitComponent(resistor("R1", 1e3, "out", "c"));
+        model.addCircuitComponent(component(3, "C1", new double[]{1e-9, 0}, new String[]{"c"}, "0"));
+        model.addCircuitComponent(resistor("R2", 1e3, "level", "r"));
+        model.addCircuitComponent(component(3, "C2", new double[]{10e-12, 0}, new String[]{"r"}, "0"));
+        model.addControlComponent(volt("P.c", "c", "0", "V(c)"));
+        model.addControlComponent(component(5, "scope", new double[0], new String[]{"V(c)"}));
+        var result = run(model);
+        // Two half steps have a solution: the output is 0 from 2/3 V to 1/3 V, and then 1 from 1/3 V to 2/3 V.
+        for (float value : result.getSignalData(0)) assertEquals(2.0 / 3, value, 1e-3);
+    }
+
     @Test
     void circuitWithoutTheLawKeepsTheUnchangedStep() {
         var model = prepare(transformer(STEP, 1e3, false)).execution().newRunModel();

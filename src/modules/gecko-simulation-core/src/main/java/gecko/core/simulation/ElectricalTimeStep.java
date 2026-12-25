@@ -208,13 +208,18 @@ final class ElectricalTimeStep {
         if (!Double.isFinite(dt) || dt <= 0 || !Double.isFinite(time) || time < 0) {
             throw new IllegalArgumentException("Time step must be finite and positive; time must be finite and non-negative");
         }
-        solveStartTopology(matrixSolver, dt, time);
-        doDiodeIteration(numericalNetlist, dt, time);
+        double width = dt;
+        if (nonlinearDevices == null) {
+            solveStartTopology(matrixSolver, dt, time);
+            doDiodeIteration(numericalNetlist, dt, time);
+        } else {
+            width = solveWithCuts(dt, time, dt * SMALLEST_CUT);
+        }
 
         // Compute against previous-step histories before committing the new state.
         componentCurrentCalculator.calculateComponentCurrents(
-                matrixSolver, numericalNetlist, computedCurrents, 0.0, dt, time, true);
-        commitNonlinearDevices(matrixSolver, dt, time);
+                matrixSolver, numericalNetlist, computedCurrents, 0.0, width, time, true);
+        commitNonlinearDevices(matrixSolver, width, time);
         matrixSolver.shiftHistory();
         double[] currents = matrixSolver.getIALT();
         System.arraycopy(computedCurrents, 0, currents, 0, computedCurrents.length);
@@ -225,11 +230,39 @@ final class ElectricalTimeStep {
             for (int node = 0; node < nodeOrder.length; node++) publicPotentials[node] = potentials[nodeOrder[node]] - reference;
         }
         netlist.storeResults(publicPotentials, currents);
-        rememberMatrixInputs(dt);
+        rememberMatrixInputs(width);
+        committedOnce = true;
 
         if (traceListener != null) {
             traceListener.onStep(time, publicPotentials, currents, netlist);
         }
+    }
+
+    /** The smallest part of a grid step that a failed nonlinear solve can select. */
+    private static final double SMALLEST_CUT = 1e-9;
+
+    /**
+     * Solves up to a time. A step where the nonlinear solve finds no solution becomes two half steps, because a
+     * comparator loop or a fast node can have a solution only near its previous state (ADR-0032).
+     *
+     * @return the width of the last part, which the caller commits
+     */
+    private double solveWithCuts(double width, double time, double smallest) {
+        saveTrialState();
+        try {
+            solveFree(width, time);
+            return width;
+        } catch (TransientSemiconductors.Nonconvergence failure) {
+            restoreTrialState();
+            // The second-order Gear formula requires two equal steps.
+            if (width / 2 < smallest || matrixSolver.getSolverType() == SolverType.SOLVER_GS) throw failure;
+        }
+        // The first solution has no history. A smaller width moves it nearer to the initial conditions.
+        if (committedOnce) {
+            double middle = time - width / 2;
+            commitSubStep(solveWithCuts(width / 2, middle, smallest), middle);
+        }
+        return solveWithCuts(width / 2, time, smallest);
     }
 
     /**
