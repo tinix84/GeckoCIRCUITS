@@ -146,3 +146,4 @@ Never run `python -m venv`, `uv venv`, or `virtualenv`.
 | 2026-12-23 | [ADR-0034: Let each device law state its own facts](docs/adr/0034-device-law-states-its-facts.md) |
 | 2026-12-23 | [ADR-0035: Report a bad run setting in the core and refuse it on the desktop](docs/adr/0035-bad-run-settings.md) |
 | 2026-12-23 | [ADR-0036: Check the solver options once, in Circuit preparation](docs/adr/0036-solver-option-rules-one-owner.md) |
+| 2026-12-25 | [ADR-0037: Resolve block parameters with the scope rules of LTspice](docs/adr/0037-ltspice-parameter-scope.md) |

@@ -53,19 +53,25 @@ public record CircuitHierarchy(List<Definition> definitions) {
             if (formals.isEmpty()) throw new IllegalArgumentException("Add a formal port in " + source);
         }
 
-        public Map<String, String> bind(Map<String, String> caller, Occurrence occurrence) {
+        /** The overrides of a call that this definition neither declares nor reads. */
+        public List<ParameterDefinition> unusedOverrides(Occurrence occurrence) {
+            var names = parameters(defaults).keySet();
+            return occurrence.overrides().stream().filter(override -> !names.contains(override.name().toLowerCase(Locale.ROOT))
+                    && requiredInputs.stream().noneMatch(input -> input.name().equalsIgnoreCase(override.name()))).toList();
+        }
+
+        /** Evaluates the child scope. An input that the call does not set takes its value from the root scope (ADR-0037). */
+        public Map<String, String> bind(Map<String, String> root, Map<String, String> caller, Occurrence occurrence) {
             var scope = parameters(defaults);
             var explicit = parameters(occurrence.overrides());
-            var allowed = new java.util.HashSet<>(scope.keySet());
-            requiredInputs.forEach(input -> allowed.add(input.name().toLowerCase(Locale.ROOT)));
-            for (var override : occurrence.overrides()) {
-                String name = override.name().toLowerCase(Locale.ROOT);
-                if (!allowed.contains(name)) {
-                    throw new IllegalArgumentException("Unknown override " + override.name() + " in " + source);
-                }
+            for (var override : unusedOverrides(occurrence)) {
+                throw new IllegalArgumentException("Unknown override " + override.name() + " in " + source);
             }
             for (var input : requiredInputs) {
-                if (!explicit.containsKey(input.name().toLowerCase(Locale.ROOT))) {
+                String name = input.name().toLowerCase(Locale.ROOT);
+                if (!explicit.containsKey(name) && root.containsKey(name)) {
+                    scope.put(name, Double.toString(SpiceValue.evaluate(root.get(name), root)));
+                } else if (!explicit.containsKey(name)) {
                     var use = input.uses().getFirst();
                     throw new IllegalArgumentException("Missing required input " + input.name() + " at "
                             + use.source() + ":" + use.line() + " " + use.member() + " " + use.attribute());

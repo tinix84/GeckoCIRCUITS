@@ -87,7 +87,7 @@ public final class Main {
                     + ",\"domain\":" + json(issue.domain()) + ",\"component\":" + json(issue.component())
                     + ",\"message\":" + json(issue.message()) + ",\"sourceLocation\":" + json(issue.sourceLocation())
                     + ",\"unsupported\":" + issue.unsupported() + ",\"parameterPath\":" + json(issue.parameterPath()) + "}");
-            return model.getImportIssues().isEmpty() ? 0 : 2;
+            return model.getImportIssues().stream().allMatch(gecko.core.io.ImportIssue::note) ? 0 : 2;
         } catch (IOException | IllegalArgumentException | ArithmeticException error) {
             errors.println("{\"code\":\"CONVERSION_FAILED\",\"message\":" + json(error.getMessage()) + "}");
             return 1;

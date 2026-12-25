@@ -270,6 +270,27 @@ class NativeAcHierarchyTest {
                 .map(input -> input.uses().getFirst().member() + " " + input.uses().getFirst().attribute()).toList());
     }
 
+    @Test void recordsAnUnusedOverrideAsANoteThatDoesNotStopTheAnalysis() throws Exception {
+        var model = fixture(Map.of("root.asc", text -> text.replace("caller={first}", "caller={first} ki={first}")));
+        var note = model.getConversionIssues().getFirst();
+        assertEquals(1, model.getConversionIssues().size());
+        assertTrue(note.note());
+        assertTrue(note.message().contains("ki={first}"), note.message());
+        assertTrue(note.sourceLocation().matches(".*root\\.asc:[0-9]+"), note.sourceLocation());
+        var reopened = roundTrip(model);
+        assertEquals(List.of(note), reopened.getConversionIssues());
+        solve(reopened);
+    }
+
+    @Test void readsARootParameterInANestedChildAndNestedBraces() throws Exception {
+        var model = fixture(Map.of(
+                "root.asc", text -> text.replace("first=1k", "first=1k Ts={2*({first}+{{first}/2})}"),
+                "leaf.asc", text -> text.replace("series=3k shunt=2k", "shunt=2k"),
+                "wrapper.asc", text -> text.replace("series={caller}", "series={Ts}")));
+        assertEquals(List.of(3000.0, 3000.0), seriesSlots(model));
+        assertEquals(List.of(3000.0, 3000.0), seriesSlots(roundTrip(model)));
+    }
+
     @Test void bindsAnOverrideReadOnlyByAnUnsupportedChildElement() throws Exception {
         var model = fixture(Map.of(
                 "wrapper.asc", text -> text.replace("series={caller}", "series={caller} delay=1u"),

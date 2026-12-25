@@ -284,10 +284,10 @@ public final class LtspiceImporter {
             }
         }
         String sourceDigest = ArtifactDigest.sha256(source);
-        if (origin.tested() && !model.getImportIssues().isEmpty()) {
-            var issue = model.getImportIssues().getFirst();
+        var blocking = model.getImportIssues().stream().filter(issue -> !issue.note()).findFirst();
+        if (origin.tested() && blocking.isPresent()) {
             throw new IllegalArgumentException("The ASC profile requires a complete import. "
-                    + issue.sourceLocation() + " " + issue.message());
+                    + blocking.get().sourceLocation() + " " + blocking.get().message());
         }
         if (origin.tested() && model.getAcSettings() == null) {
             throw new IllegalArgumentException("The selected ASC profile requires an AC analysis in " + path);
@@ -1028,26 +1028,32 @@ public final class LtspiceImporter {
                 definitionSources.putIfAbsent(definitionId, ArtifactDigest.sha256(childSource));
                 var formals = call.pins().stream().map(pin -> new CircuitHierarchy.Formal(pin.order(), pin.name(),
                         "formal:" + pin.name().toLowerCase(Locale.ROOT))).toList();
-                var occurrence = new CircuitHierarchy.Occurrence(definitionId, call.symbol().name(),
+                var written = new CircuitHierarchy.Occurrence(definitionId, call.symbol().name(),
                         SpiceImporter.parameterAssignments(value(call.symbol())));
                 boolean ac = document.getAcSettings() != null;
                 var childContext = new SpiceImporter.ChildContext(ac, (parameters, requiredInputs) -> {
                     try {
-                        return new CircuitHierarchy.Definition(definitionId, definitionId, formals, parameters, requiredInputs)
-                                .bind(callerParameters, occurrence);
+                        var called = new CircuitHierarchy.Definition(definitionId, definitionId, formals, parameters, requiredInputs);
+                        return called.bind(document.rootParameterMap(), callerParameters, withoutUnused(called, written));
                     } catch (IllegalArgumentException error) {
                         throw new IllegalArgumentException(context + " " + error.getMessage(), error);
                     }
                 });
                 var child = convertSheet(decode(childSource), context, call.schematic(), this, childContext, origin);
+                var definition = new CircuitHierarchy.Definition(definitionId, definitionId, formals,
+                        child.parameters(), child.requiredInputs());
+                var occurrence = withoutUnused(definition, written);
+                for (var unused : definition.unusedOverrides(written)) {
+                    document.addConversionIssue(new ImportIssue(ImportIssue.UNUSED_OVERRIDE, "LTSPICE", written.instance(),
+                            "The child sheet does not read the parameter " + unused.name() + "=" + unused.expression()
+                                    + ". The import ignores it.", parent.model().getFilePath() + ":" + call.symbol().line(), false));
+                }
                 child.model().getConversionIssues().forEach(document::addConversionIssue);
                 child.primitives().forEach(placed -> placedKinds.add(placed.symbol().kind().toLowerCase(Locale.ROOT)));
                 if (!child.model().getControlComponents().isEmpty() || !child.model().getResources().isEmpty()) {
                     document.addConversionIssue(new ImportIssue("UNSUPPORTED_HIERARCHY_CONTROL", "LTSPICE",
                             occurrence.instance(), "Child CONTROL components or resources are unsupported.", context, true));
                 }
-                var definition = new CircuitHierarchy.Definition(definitionId, definitionId, formals,
-                        child.parameters(), child.requiredInputs());
                 var existing = definitions.putIfAbsent(definitionId, definition);
                 if (existing != null && !existing.equals(definition)) {
                     throw new IllegalArgumentException("Conflicting ASC interfaces in " + context);
@@ -1111,6 +1117,13 @@ public final class LtspiceImporter {
             } finally {
                 active.remove(call.schematic());
             }
+        }
+
+        private static CircuitHierarchy.Occurrence withoutUnused(CircuitHierarchy.Definition definition,
+                                                                 CircuitHierarchy.Occurrence written) {
+            var used = new ArrayList<>(written.overrides());
+            used.removeAll(definition.unusedOverrides(written));
+            return new CircuitHierarchy.Occurrence(written.definitionId(), written.instance(), used);
         }
 
         private void recordDependency(Path resolved, String literal, byte[] content) throws IOException {

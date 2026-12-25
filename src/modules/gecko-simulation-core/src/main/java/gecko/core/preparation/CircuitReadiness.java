@@ -63,7 +63,7 @@ final class CircuitReadiness {
         for (var issue : model.getImportIssues()) {
             appendUnique(diagnostics, new Diagnostic(issue.code(), issue.unsupported() ? Diagnostic.Category.CAPABILITY
                     : configurationIssue(issue) ? Diagnostic.Category.CONFIGURATION : Diagnostic.Category.PARSING,
-                    Diagnostic.Severity.ERROR, issue.message(), issue.domain(), issue.component(),
+                    issue.note() ? Diagnostic.Severity.WARNING : Diagnostic.Severity.ERROR, issue.message(), issue.domain(), issue.component(),
                     issue.parameterPath(), issue.sourceLocation()));
         }
     }

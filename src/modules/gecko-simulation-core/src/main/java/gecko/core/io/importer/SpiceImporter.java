@@ -51,7 +51,9 @@ public final class SpiceImporter {
     }
 
     record Line(int number, String text) { }
-    private static final Pattern ASSIGNMENT = Pattern.compile("([a-zA-Z_][a-zA-Z_0-9]*)\\s*=\\s*(\\{[^}]*}|[^\\s,=]+)");
+    // ponytail: braces nest at most three deep here; use a scanner like arguments() if a source nests deeper.
+    private static final String BRACES = "\\{(?:[^{}]++|\\{(?:[^{}]++|\\{[^{}]*+})*+})*+}";
+    private static final Pattern ASSIGNMENT = Pattern.compile("([a-zA-Z_][a-zA-Z_0-9]*)\\s*=\\s*(" + BRACES + "|[^\\s,=]+)");
 
     public CircuitModel convert(String source, String sourceName) {
         var model = convert(sourceName, source.hashCode(), lines(source), new LinkedHashMap<>(), Map.of(),
