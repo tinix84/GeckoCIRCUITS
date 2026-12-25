@@ -42,21 +42,30 @@ public final class DampedNewton {
 
     /** @param limit the largest number of calls of {@link Problem#step} */
     public static <S> Result<S> solve(Problem<S> problem, Trial<S> start, int limit) {
+        return solve(problem, start, limit, false);
+    }
+
+    /**
+     * @param descend whether a smaller step that reduces the error comes before a full step that changes a comparison.
+     *         A limiter in a loop with a high gain is continuous, and full steps jump between its two limits.
+     */
+    public static <S> Result<S> solve(Problem<S> problem, Trial<S> start, int limit, boolean descend) {
         Trial<S> trial = start;
         for (int solves = 1; ; solves++) {
             double[] next = problem.step(trial);
             if (problem.converged(trial, next)) return new Result<>(trial, Status.CONVERGED);
             if (solves >= limit) return new Result<>(trial, Status.LIMIT);
-            Trial<S> accepted = damp(problem, trial, next);
+            Trial<S> accepted = damp(problem, trial, next, descend);
             if (accepted == null) return new Result<>(trial, Status.STALLED);
             trial = accepted;
         }
     }
 
     /** @return the first acceptable trial on the way to {@code next}, or null if there is none */
-    private static <S> Trial<S> damp(Problem<S> problem, Trial<S> trial, double[] next) {
+    private static <S> Trial<S> damp(Problem<S> problem, Trial<S> trial, double[] next, boolean descend) {
         double[] from = trial.solution();
         double fraction = 1;
+        Trial<S> jump = null;
         for (int half = 0; half < HALVINGS; half++, fraction /= 2) {
             double[] candidate = new double[from.length];
             for (int row = 0; row < candidate.length; row++) {
@@ -69,10 +78,12 @@ public final class DampedNewton {
                 continue;  // A smaller step may stay within the finite range of each law.
             }
             // A comparison that changes its result is a jump, not a descent direction: take the full step.
-            if (evaluated.error() < trial.error() || half == 0 && !Arrays.equals(evaluated.outcomes(), trial.outcomes())) {
-                return evaluated;
+            if (evaluated.error() < trial.error()) return evaluated;
+            if (half == 0 && !Arrays.equals(evaluated.outcomes(), trial.outcomes())) {
+                if (!descend) return evaluated;
+                jump = evaluated;
             }
         }
-        return null;
+        return jump;
     }
 }

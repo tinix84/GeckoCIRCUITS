@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.DoubleUnaryOperator;
 import java.util.function.Function;
@@ -332,6 +333,65 @@ class BehaviouralAcTest {
         var error = assertThrows(IllegalArgumentException.class, () -> importer.convert(source, project,
                 List.of(project.resolve("Circuits")), AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C));
         assertTrue(error.getMessage().contains("Require a library file in a source root"), error.getMessage());
+    }
+
+    /** An integrator with a gain of 1e15 drives a limiter, as in archive id 090. LTspice needs Gmin stepping (issue #230). */
+    @Test
+    void settlesALimiterBehindAnIntegrator() {
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+                .ac dec 1 1 10
+                V1 ref 0 2.5 AC 1
+                Vin in 0 10
+                B1 d 0 V=if(V(z)>10,10,if(V(z)<100m,100m,V(z)))
+                E2 z 0 e 0 Laplace=1000/(s+1p)
+                E1 e 0 ref fb 1k
+                B2 out 0 V=V(in)*V(d)/(1+V(d))
+                R1 out fb 10k
+                R2 fb 0 10k
+                """, "integrator.cir");
+        assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
+        // The integrator holds fb at ref, thus the gain from ref to out is 2.
+        assertClose(new Complex(2, 0), voltage(solve(model), node(model, "R1", 0), 0), 1e-4);
+    }
+
+    /**
+     * A limited duty cycle, an op amp and a current limiter in one loop. Only Gmin stepping gets to the state with the
+     * duty cycle at its limit. LTspice 26.1.1 gives the same state: V(d) = 0.99 V.
+     */
+    @Test
+    void stepsAConductanceToGroundWhenTheCircuitDoesNotSettle() {
+        var choices = new ImportChoices(Set.of(OptInLaw.BEHAVIOURAL_SOURCES, OptInLaw.EXPONENTIAL_DIODES), null, null, null);
+        var model = new SpiceImporter(choices).convert("""
+                .ac dec 1 100m 1
+                B1 0 out I=-I(VIC)*V(d)
+                VIC n1 n2 0
+                Vref ref 0 5
+                R2 out 0 200
+                V7 c1 0 100m
+                RS1 m sn 6.6k
+                B7 sn 0 V=-I(VIC)*.05
+                B5 doff 0 V=V(cs)*2/V(ctrl)
+                E7 cs2 0 q 0 1
+                B2 n1 out V=-V(out)*V(d)
+                .model DO D(Is=1e-14 N=100m Rs=10m)
+                RS2 cs m 2.2k
+                RL fb 0 20k
+                G7 0 q 0 m 100u
+                B6 0 err I=if(I(VS)>28u,28u,if(I(VS)<-28u,-28u,I(VS)))
+                B4 d 0 V=if(1-V(doff)>.99,.99,1-V(doff))
+                VS e 0 0
+                RQ2 cs cs2 10
+                L1 rect n2 600u Rser=1m
+                D7 c1 err DO
+                Vin rect 0 10 AC 1
+                G1 0 e ref fb 2000u
+                RU out fb 1.59Meg
+                V1 ctrl err 0
+                C1 out 0 1360u
+                """, "gmin.cir");
+        assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
+        // The gain of the input at a constant duty cycle: 1 / (1 - 0.99).
+        assertClose(new Complex(100, 0), voltage(solve(model), node(model, "R2", 0), 0), 1e-3);
     }
 
     /** The start vector is 0 V, thus the first solve must hold 1/v(period). LTspice limits 1/0 and continues. */

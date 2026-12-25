@@ -585,8 +585,8 @@ public final class AcExecutionPlan {
                     } catch (IllegalArgumentException stepped) {
                         direct.addSuppressed(stepped);
                         try {
-                            bias = settlePseudoTransient(prepared, biasDiodes, sources, nextCurrent, (stepSources, fixed, start, slack) ->
-                                    solveNewtonBias(prepared, biasDiodes, stepSources, fixed, start, slack));
+                            bias = continueBias(prepared, biasDiodes, sources, nextCurrent, (stepSources, fixed, start, slack, descend) ->
+                                    solveNewtonBias(prepared, biasDiodes, stepSources, fixed, start, slack, descend));
                         } catch (IllegalArgumentException unsettled) {
                             direct.addSuppressed(unsettled);
                             throw direct;
@@ -709,6 +709,17 @@ public final class AcExecutionPlan {
             return result;
         }
 
+        /** The rounding here includes the tangents of the laws. It is correct only near a solution. */
+        boolean withinRounding(Complex[] bias) {
+            double[] rounding = rounding(bias);
+            for (int row = 0; row < rhs.length; row++) {
+                Complex error = rhs[row];
+                for (int column = 0; column < bias.length; column++) error = error.subtract(matrix[row][column].multiply(bias[column]));
+                if (error.abs() > rounding[row]) return false;
+            }
+            return true;
+        }
+
         double residualAt(Complex[] bias, BiasEquations fixed) {
             // Rounding of the linear terms bounds the reachable residual: 1 mOhm at 400 V gives 4e5 A terms.
             // Use fixed source magnitudes and linear terms. A large trial tangent must not make a bad trial look better.
@@ -729,11 +740,11 @@ public final class AcExecutionPlan {
     /** Newton bias of diodes and behavioural sources (ADR-0033, ADR-0039). */
     private static Complex[] solveNewtonBias(List<Branch> branches, Map<Integer, BiasDiode> diodes,
             List<BehaviouralDevice> sources, int size) {
-        return solveNewtonBias(branches, diodes, sources, linearBiasEquations(branches, diodes, size), new double[size], 1);
+        return solveNewtonBias(branches, diodes, sources, linearBiasEquations(branches, diodes, size), new double[size], 1, false);
     }
 
     private static Complex[] solveNewtonBias(List<Branch> branches, Map<Integer, BiasDiode> diodes,
-            List<BehaviouralDevice> sources, BiasEquations fixed, double[] start, double slack) {
+            List<BehaviouralDevice> sources, BiasEquations fixed, double[] start, double slack, boolean descend) {
         var problem = new DampedNewton.Problem<BiasEquations>() {
             @Override public DampedNewton.Trial<BiasEquations> evaluate(double[] solution) {
                 Complex[] bias = complex(solution);
@@ -748,11 +759,11 @@ public final class AcExecutionPlan {
             }
 
             @Override public boolean converged(DampedNewton.Trial<BiasEquations> trial, double[] next) {
-                return trial.error() <= 1e-12 * slack
+                return (trial.error() <= 1e-12 * slack || trial.state().withinRounding(complex(trial.solution())))
                         && biasConverged(branches, diodes, sources, complex(trial.solution()), complex(next), slack);
             }
         };
-        var result = DampedNewton.solve(problem, problem.evaluate(finiteStart(branches, diodes, sources, fixed, start)), 51);
+        var result = DampedNewton.solve(problem, problem.evaluate(finiteStart(branches, diodes, sources, fixed, start)), 51, descend);
         return switch (result.status()) {
             case CONVERGED -> complex(result.last().solution());
             case STALLED -> throw new IllegalArgumentException("The " + biasName(sources) + " DC bias cannot reduce its residual.");
@@ -777,15 +788,61 @@ public final class AcExecutionPlan {
         return start;
     }
 
-    /** Solves the nonlinear equations of one step of the path. */
+    /** Solves the nonlinear equations of one step of the path. The solve of the transistor bias has its own damping. */
     private interface StepSolver {
-        Complex[] solve(List<BehaviouralDevice> sources, BiasEquations fixed, double[] start, double slack);
+        Complex[] solve(List<BehaviouralDevice> sources, BiasEquations fixed, double[] start, double slack, boolean descend);
     }
 
     private static final double HOLD_RESISTANCE = 1e-3; // Ohm, as measured in LTspice 26.1.1
     private static final double PATH_SLACK = 1e4; // The path only gives a start to the last solve.
     private static final double SOURCE_LAG = 1e-6; // s, less than the time constants of a converter and its control
     private static final double FIRST_STEP = 1e-5; // s, so that the first step can jump across a pole of a law near 0 V
+
+    private static Complex[] continueBias(List<Branch> branches, Map<Integer, BiasDiode> diodes,
+            List<BehaviouralDevice> sources, int size, StepSolver solver) {
+        try {
+            return settlePseudoTransient(branches, diodes, sources, size, solver);
+        } catch (IllegalArgumentException unsettled) {
+            try {
+                return stepGmin(branches, diodes, sources, size, solver);
+            } catch (IllegalArgumentException stepped) {
+                unsettled.addSuppressed(stepped);
+                throw unsettled;
+            }
+        }
+    }
+
+    /**
+     * Connects a conductance from each node to ground and decreases it to zero, as LTspice Gmin stepping does. The last
+     * solve has no such conductance.
+     */
+    private static Complex[] stepGmin(List<Branch> branches, Map<Integer, BiasDiode> diodes,
+            List<BehaviouralDevice> sources, int size, StepSolver solver) {
+        var fixed = linearBiasEquations(branches, diodes, size);
+        var node = new boolean[size];
+        Arrays.fill(node, true);
+        for (var branch : branches) if (branch.currentRow >= 0) node[branch.currentRow] = false;
+        double[] state = new double[size];
+        double solved = Double.POSITIVE_INFINITY, conductance = 1, ratio = 10;
+        // ponytail: a fixed attempt cap. A path with a fold reports nonconvergence.
+        for (int attempt = 0; attempt < 500; attempt++) {
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException("The AC bias solve was stopped.");
+            var matrix = Arrays.stream(fixed.matrix).map(Complex[]::clone).toArray(Complex[][]::new);
+            for (int row = 0; row < size; row++) if (node[row]) add(matrix, row, row, new Complex(conductance, 0));
+            try {
+                state = Arrays.stream(solver.solve(sources, new BiasEquations(matrix, fixed.rhs), state, PATH_SLACK, false))
+                        .mapToDouble(Complex::real).toArray();
+                solved = conductance;
+                if (solved <= 1e-13) return solver.solve(sources, fixed, state, 1, false);
+                ratio = Math.min(10, ratio * ratio);
+            } catch (IllegalArgumentException failed) {
+                ratio = Math.sqrt(ratio);
+                if (solved == Double.POSITIVE_INFINITY || ratio < 1.0001) throw failed;
+            }
+            conductance = solved / ratio;
+        }
+        throw new IllegalArgumentException("The nonlinear DC bias does not converge with Gmin stepping.");
+    }
 
     /**
      * Follows the inductors and capacitors of the circuit from rest with implicit Euler steps that increase. Each
@@ -803,12 +860,12 @@ public final class AcExecutionPlan {
             if (Thread.currentThread().isInterrupted()) throw new CancellationException("The AC bias solve was stopped.");
             boolean last = step > 1e6;
             try {
-                if (last) return solver.solve(sources, fixed, state, 1);
+                if (last) return solver.solve(sources, fixed, state, 1, true);
                 double s = 1 / step;
                 var lagging = new ArrayList<BehaviouralDevice>();
                 for (var source : sources) lagging.add(source.following(step / (step + SOURCE_LAG), outputs[lagging.size()]));
                 Complex[] solved = solver.solve(lagging,
-                        eulerEquations(branches, diodes, fixed, state, currents, s), state, PATH_SLACK);
+                        eulerEquations(branches, diodes, fixed, state, currents, s), state, PATH_SLACK, true);
                 double[] next = Arrays.stream(solved).mapToDouble(Complex::real).toArray();
                 for (int i = 0; i < currents.length; i++) {
                     var branch = branches.get(i);
@@ -949,7 +1006,7 @@ public final class AcExecutionPlan {
     private static Complex[] settleBipolarBias(List<Branch> branches, Map<Integer, BiasDiode> diodes,
             List<BipolarDevice> bipolars, List<BehaviouralDevice> sources, int size) {
         double[] weights = bipolarWeights(branches, size);
-        return settlePseudoTransient(branches, diodes, sources, size, (stepSources, fixed, start, slack) -> {
+        return continueBias(branches, diodes, sources, size, (stepSources, fixed, start, slack, descend) -> {
             double[] finite = finiteStart(branches, diodes, stepSources, fixed, start);
             // The last solve uses the equations of the circuit again, thus each solve needs its own copy.
             var own = new BiasEquations(Arrays.stream(fixed.matrix).map(Complex[]::clone).toArray(Complex[][]::new), fixed.rhs);
