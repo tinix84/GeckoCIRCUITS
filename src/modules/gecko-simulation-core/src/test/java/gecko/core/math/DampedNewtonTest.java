@@ -113,6 +113,20 @@ class DampedNewtonTest {
     }
 
     @Test
+    void descendsToTheLinearRangeOfALimiterInAHighGainLoop() {
+        // The full steps jump between the limits 0.1 and 10. The solution is in the linear range, 9.9 mV wide.
+        var limiter = new Scalar(x -> Math.clamp(1000 * (5 - x), 0.1, 10) - x, x -> limit(x) == 0 ? -1001 : -1) {
+            @Override long[] outcomes(double x) { return new long[]{limit(x)}; }
+        };
+        assertEquals(DampedNewton.Status.LIMIT, limiter.solve(0, 50).status());
+        var result = DampedNewton.solve(limiter, limiter.evaluate(new double[]{0}), 50, true);
+        assertEquals(DampedNewton.Status.CONVERGED, result.status());
+        assertEquals(5000.0 / 1001, result.last().solution()[0], 1e-12);
+    }
+
+    private static int limit(double x) { return Double.compare(1000 * (5 - x), Math.clamp(1000 * (5 - x), 0.1, 10)); }
+
+    @Test
     void refusesAHalvedStepThatOnlyChangesAComparison() {
         // The full step to 2 is out of range. Half of it changes the comparison, but increases the error from 2 to 19.
         var flip = new Scalar(x -> x < 1 ? x - 2 : x < 2 ? x - 20 : Double.NaN, x -> 1) {

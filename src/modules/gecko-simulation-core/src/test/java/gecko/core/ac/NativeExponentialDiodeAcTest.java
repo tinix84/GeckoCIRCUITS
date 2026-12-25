@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -70,6 +72,50 @@ class NativeExponentialDiodeAcTest {
     }
 
     @Test
+    void gminOptionSetsTheLeakageOfAReverseBiasedDiode() throws Exception {
+        String deck = DECK.replace("DC 100u AC 1m", "DC -1n AC 1p").replace("D(tt=100n Rs=10m N=100m)", "D(Is=1f)")
+                .replace(".end", ".options reltol=0.01 gmin=100p\n.end");
+        var source = new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(deck, "gmin.cir");
+        assertEquals(List.of("IGNORED_OPTION"), source.getImportIssues().stream().map(issue -> issue.code()).toList());
+        var model = new CircuitFileParser().parse(new ByteArrayInputStream(new CircuitFileWriter().write(source)), "gmin.ipes");
+        // (1 nA - Is) / 100 pS. The default of 1 pS gives -1 kV.
+        assertEquals(-9.99999, new AcExecutionPlan(model).diodeOperatingPoints().getFirst().voltageV(), 1e-6);
+        // An ideal diode without Roff has an off resistance of 1 / Gmin.
+        var ideal = new SpiceImporter().convert(deck.replace("D(Is=1f)", "D(Vfwd=1)"), "ideal.cir");
+        assertEquals(-10, new AcExecutionPlan(ideal).diodeOperatingPoints().getFirst().voltageV(), 1e-6);
+    }
+
+    /** LTspice 26.1.1, gmin = 1f, 100 kHz: terminal voltage, current, and the parts of the admittance. */
+    @ParameterizedTest
+    @CsvSource({
+        "Is=1e-9 N=1.5 Ikf=1m, 0.65, 0.004234582185745239, 0.0573179050326382, 0",
+        "Is=1e-14 N=1 Isr=1n Vj=.7 M=.4, -3, -1.946524719187437e-09, 2.103970433899062e-10, 0",
+        "Is=1e-14 N=1 Isr=1n Nr=2 Vj=.7 M=.4, 0.5, 1.2150975635449868e-05, 0.0002647381187343418, 0",
+        "Is=1e-9 N=1.5 Ikf=1m Isr=1u Nr=2.5 Vj=.7 M=.4 Cjo=100p TT=1u Rs=.1 Eg=1.3 Xti=2 Trs1=1m Tikf=2m Kf=1e-10 Af=1.2 Fc=.5, -0.2, -1.0572202882030979e-06, 1.2447480890465101e-06, 5.760460631331583e-05",
+        "Is=1e-9 N=1.5 Ikf=1m Isr=1u Nr=2.5 Vj=.7 M=.4 Cjo=100p TT=1u Rs=.1, 0.65, 0.013277005404233932, 0.15901629211193313, 0.09783046299065513"})
+    void highInjectionAndRecombinationMatchTheLtspiceProbe(String card, double voltage, double current, double real, double imaginary) throws Exception {
+        var source = new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(
+                "V1 a 0 " + voltage + " AC 1\nD1 a 0 MD\n.model MD D(" + card + ")\n.options gmin=1f\n.ac dec 1 100k 1meg\n.end\n", "vendor.cir");
+        assertEquals(List.of("IGNORED_OPTION"), source.getImportIssues().stream().map(issue -> issue.code()).toList());
+        var model = new CircuitFileParser().parse(new ByteArrayInputStream(new CircuitFileWriter().write(source)), "vendor.ipes");
+        var plan = new AcExecutionPlan(model);
+        assertEquals(1, plan.diodeOperatingPoints().getFirst().currentA() / current, 1e-4);
+        var admittance = plan.execute().currents().stream().filter(trace -> trace.instance().equals("D1")).findFirst().orElseThrow().currentA().getFirst();
+        var expected = new Complex(real, imaginary);
+        assertEquals(0, admittance.subtract(expected).abs() / expected.abs(), 1e-4, admittance.toString());
+    }
+
+    @Test
+    void anotherForwardCapacitanceCoefficientOrTemperatureIsRefused() {
+        var importer = new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES));
+        for (String deck : List.of(DECK.replace("N=100m", "N=100m Fc=.9"), DECK.replace(".end", ".temp 50\n.end"),
+                DECK.replace(".end", ".options temp=50\n.end"), DECK.replace(".end", ".options tnom=50\n.end"))) {
+            var issues = importer.convert(deck, "refused.cir").getImportIssues();
+            assertTrue(issues.stream().anyMatch(issue -> !issue.code().equals("IGNORED_OPTION")), deck + issues);
+        }
+    }
+
+    @Test
     void subPicoampBiasMustConvergeInVoltageAsWellAsCurrent() {
         String deck = DECK.replace("100u AC 1m", "0.5p AC 1p").replace("D(tt=100n Rs=10m N=100m)", "D(Is=10f)");
         var plan = new AcExecutionPlan(new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(deck, "small-bias.cir"));
@@ -100,9 +146,9 @@ class NativeExponentialDiodeAcTest {
 
     @Test
     void rejectsModelEffectsOutsideTheSupportedLaw() {
-        var model = new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(DECK.replace("tt=100n", "Eg=1.1"), "diode.cir");
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(DECK.replace("tt=100n", "Nbv=2"), "diode.cir");
         assertTrue(model.getImportIssues().stream().anyMatch(issue -> issue.component().equals("D1")
-                && issue.message().contains("eg")), model.getImportIssues().toString());
+                && issue.message().contains("nbv")), model.getImportIssues().toString());
     }
 
     @Test
@@ -187,10 +233,10 @@ class NativeExponentialDiodeAcTest {
         assertEquals(0.0595571925, point.voltageV(), 1e-8);
 
         Files.writeString(directory.resolve("clamp.asc"), Files.readString(directory.resolve("clamp.asc"))
-                .replace("N=100m)", "N=100m Eg=1.1)"));
+                .replace("N=100m)", "N=100m Nbv=2)"));
         var error = assertThrows(IllegalArgumentException.class, () -> new LtspiceImporter(ImportChoices.of(OptInLaw.EXPONENTIAL_DIODES)).convert(
                 directory.resolve("root.asc"), directory, List.of(directory), AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C));
-        assertTrue(error.getMessage().contains("unsupported parameters: eg"), error.getMessage());
+        assertTrue(error.getMessage().contains("unsupported parameters: nbv"), error.getMessage());
     }
 
     @Test
@@ -220,7 +266,7 @@ class NativeExponentialDiodeAcTest {
         writeSymbols(directory);
         String card = "LIBD D(Is=2n Rs=.5 N=1.8 Cjo=4p M=.4 tt=20n Iave=200m Vpk=75 mfg=Test type=silicon)";
         Path library = directory.resolve("library.dio");
-        Files.writeString(library, "* Test diode library\n.model " + card + "\n.model LIBK D(Is=200u N=1.7 Ikf=2)\n");
+        Files.writeString(library, "* Test diode library\n.model " + card + "\n.model LIBK D(Is=200u N=1.7 Nbv=2)\n");
         String value = "SYMATTR Value LIBD";
         var log = new ByteArrayOutputStream();
 
@@ -243,7 +289,7 @@ class NativeExponentialDiodeAcTest {
 
         log.reset();
         assertEquals(1, importFlatDiode(directory, "SYMATTR Value LIBK", library.toString(), log));
-        assertTrue(log.toString().contains("unsupported parameters: ikf"), log.toString());
+        assertTrue(log.toString().contains("unsupported parameters: nbv"), log.toString());
 
         Files.writeString(library, ".model " + card + "\n.lib other.lib\n");
         log.reset();

@@ -85,7 +85,26 @@ public final class AcEditorDialogs {
                     if (SpiceValue.evaluate(text, parameters) <= 0) {
                         throw new IllegalArgumentException("Require a positive component value.");
                     }
-                    return new AcComponent.Passive(text);
+                    return new AcComponent.Passive(text, law.initial());
+                };
+            }
+            case AcComponent.LossyCapacitor law -> {
+                var farads = addField(fields, "Capacitance (F)", law.expression());
+                var series = addField(fields, "Series resistance (Ω)", law.series());
+                var parallel = addField(fields, "Parallel resistance (Ω)", law.parallel());
+                updatedLaw = () -> {
+                    var edited = new AcComponent.LossyCapacitor(farads.getText().strip(), series.getText().strip(), parallel.getText().strip());
+                    edited.validate(parameters);
+                    return edited;
+                };
+            }
+            case AcComponent.AcResistance law -> {
+                var ohms = addField(fields, "Resistance (Ω)", law.expression());
+                var acOhms = addField(fields, "AC resistance (Ω)", law.acExpression());
+                updatedLaw = () -> {
+                    var edited = new AcComponent.AcResistance(ohms.getText().strip(), acOhms.getText().strip());
+                    edited.validate(parameters);
+                    return edited;
                 };
             }
             case AcComponent.Voltage law -> {
@@ -150,9 +169,12 @@ public final class AcEditorDialogs {
                 var forward = addField(fields, "Forward threshold (V)", law.forwardVoltage());
                 var on = addField(fields, "On resistance (Ω, blank for default)", law.onResistance());
                 var off = addField(fields, "Off resistance (Ω, blank for profile default)", law.offResistance());
+                var reverse = addField(fields, "Reverse breakdown voltage (V, blank for none)", law.reverseVoltage());
+                var breakdown = addField(fields, "Breakdown resistance (Ω, blank for on resistance)", law.reverseResistance());
                 updatedLaw = () -> {
                     var edited = new AcComponent.IdealDiode(law.modelName(), forward.getText().strip(),
-                            on.getText().strip(), off.getText().strip(), law.origin());
+                            on.getText().strip(), off.getText().strip(), reverse.getText().strip(), breakdown.getText().strip(),
+                            law.origin());
                     edited.evaluate(parameters);
                     return edited;
                 };
@@ -188,6 +210,15 @@ public final class AcEditorDialogs {
                     String text = expression.getText().strip();
                     SpiceValue.evaluate(text, parameters);
                     return new AcComponent.Transconductance(text);
+                };
+            }
+            case AcComponent.TransmissionLine law -> {
+                var impedance = addField(fields, "Characteristic impedance Z0 (Ω)", law.impedance());
+                var delay = addField(fields, "Delay Td (s)", law.delay());
+                updatedLaw = () -> {
+                    var edited = new AcComponent.TransmissionLine(impedance.getText().strip(), delay.getText().strip());
+                    edited.validate(parameters);
+                    return edited;
                 };
             }
             case AcComponent.Controlled law -> {

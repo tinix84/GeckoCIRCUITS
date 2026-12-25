@@ -161,7 +161,7 @@ public final class HierarchyIndex {
         var sheet = sheets.get(id);
         var caller = bind(sheet.parent(), scopes);
         try {
-            scope = sheet.definition().bind(caller, sheet.call());
+            scope = sheet.definition().bind(scopes.get(0L), caller, sheet.call());
             scopes.put(id, scope);
             return scope;
         } catch (IllegalArgumentException error) {

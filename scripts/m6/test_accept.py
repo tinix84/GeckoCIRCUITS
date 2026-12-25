@@ -75,6 +75,17 @@ class LeanProtocolComparatorTest(TestCase):
         with self.assertRaisesRegex(Exception, 'frequency grid differs'):
             score(FREQ, REF, [10.0, 100.0, 1000.001], scaled(1))
 
+    def test_a_long_ltspice_grid_can_hold_accumulated_rounding(self):
+        points, wave = range(50001), [1 + 0j] * 50001
+        exact = [10 * 10 ** (k / 10000) for k in points]
+        ltspice = [10.0]
+        for _ in points[1:]:
+            ltspice.append(ltspice[-1] * 10 ** 1e-4)
+        self.assertGreater(max(abs(a / b - 1) for a, b in zip(ltspice, exact)), 1e-12)
+        self.assertIsNone(score(ltspice, {'V(out)': wave}, exact, {'v(out)': wave})[2])
+        with self.assertRaisesRegex(Exception, 'frequency grid differs'):
+            score(ltspice, {'V(out)': wave}, [f * (1 + 1e-10) for f in exact], {'v(out)': wave})
+
 
 class TraceMappingTest(TestCase):
     NET = '\n'.join(['* title', 'R1 N001 0 1k', 'V§Supply in N001 AC 1', 'X§X2 N001 in out opamp',
@@ -90,12 +101,16 @@ class TraceMappingTest(TestCase):
             dict(ground=False, physicalMembers=[self.member('X2', 3, kind='PARENT_PIN')], voltageV=[[3, 4]]),
             dict(ground=False, physicalMembers=[self.member('R1', 2, ['X2'])], voltageV=[[5, 6]]),
             dict(ground=True, physicalMembers=[self.member('R1', 2)], voltageV=[[0, 0]])],
-            currents=[dict(instance='Supply', currentA=[[7, 8]]), dict(instance='X2:R1', currentA=[[9, 0]])],
+            currents=[dict(instance='Supply', currentA=[[7, 8]]), dict(instance='X2:R1', currentA=[[9, 0]]),
+                      dict(instance='T1 port 2', currentA=[[2, 3]]),
+                      dict(instance='Q1 collector', currentA=[[4, 5]])],
             hierarchy=dict(ports=[dict(external=dict(instance='X2', occurrencePath=[]), internal=dict(instance='OUT'),
                                        currentIntoChildA=[[1, 1]])]))
         traces = gecko_traces(result, self.NET)
         self.assertEqual(traces, {'v(n001)': [1 + 2j], 'v(out)': [3 + 4j], 'i(supply)': [7 + 8j],
-                                  'i(x2:r1)': [9 + 0j], 'ix(x2:out)': [1 + 1j]})
+                                  'i(x2:r1)': [9 + 0j], 'ix(x2:out)': [1 + 1j],
+                                  'ib(t1)': [2 + 3j], 'id(t1)': [-2 - 3j],
+                                  'ic(q1)': [4 + 5j], 'is(q1)': [0j]})
         self.assertEqual(trace_key('I(V§Supply)'), 'i(supply)')
 
     def test_a_group_spanning_two_ltspice_nodes_is_a_failure(self):

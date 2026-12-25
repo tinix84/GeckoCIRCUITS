@@ -36,7 +36,7 @@ public final class Main {
         if (args.length != 2 && !ascOptions) {
             errors.println("Usage: gecko.core.io.importer.Main <input.cir|input.asc|input.plecs> <output.ipes>"
                     + " [--symbols <stock-symbol-directory> [--source-root <source-directory>]... [--profile <id>]"
-                    + " [--model-cards <file>] [--diode-library <file>]]"
+                    + " [--model-cards <file>] [--diode-library <file>] [--bipolar-library <file>]]"
                     + Arrays.stream(OptInLaw.values()).map(law -> " [" + law.flag() + "]").collect(Collectors.joining()));
             return 1;
         }
@@ -49,6 +49,7 @@ public final class Main {
                 var sourceRoots = new java.util.ArrayList<Path>();
                 Path modelCards = null;
                 Path diodeLibrary = null;
+                Path bipolarLibrary = null;
                 AcInputOrigin origin = AcInputOrigin.UNSELECTED_ASC;
                 for (int i = 4; i < args.length; i += 2) {
                     switch (args[i]) {
@@ -61,6 +62,10 @@ public final class Main {
                             if (diodeLibrary != null) throw new IllegalArgumentException("Select one diode model library.");
                             diodeLibrary = Path.of(args[i + 1]);
                         }
+                        case "--bipolar-library" -> {
+                            if (bipolarLibrary != null) throw new IllegalArgumentException("Select one bipolar model library.");
+                            bipolarLibrary = Path.of(args[i + 1]);
+                        }
                         case "--profile" -> {
                             if (origin.tested()) throw new IllegalArgumentException("Select one ASC import profile.");
                             origin = AcInputOrigin.selectProfile(args[i + 1]);
@@ -68,7 +73,7 @@ public final class Main {
                         default -> throw new IllegalArgumentException("Unknown import option " + args[i]);
                     }
                 }
-                var importer = new LtspiceImporter(new ImportChoices(laws, modelCards, diodeLibrary));
+                var importer = new LtspiceImporter(new ImportChoices(laws, modelCards, diodeLibrary, bipolarLibrary));
                 model = args.length == 2 ? importer.convert(input)
                         : importer.convert(input, Path.of(args[3]), sourceRoots, origin);
             } else {
@@ -87,7 +92,7 @@ public final class Main {
                     + ",\"domain\":" + json(issue.domain()) + ",\"component\":" + json(issue.component())
                     + ",\"message\":" + json(issue.message()) + ",\"sourceLocation\":" + json(issue.sourceLocation())
                     + ",\"unsupported\":" + issue.unsupported() + ",\"parameterPath\":" + json(issue.parameterPath()) + "}");
-            return model.getImportIssues().isEmpty() ? 0 : 2;
+            return model.getImportIssues().stream().allMatch(gecko.core.io.ImportIssue::note) ? 0 : 2;
         } catch (IOException | IllegalArgumentException | ArithmeticException error) {
             errors.println("{\"code\":\"CONVERSION_FAILED\",\"message\":" + json(error.getMessage()) + "}");
             return 1;

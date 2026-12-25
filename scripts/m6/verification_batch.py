@@ -160,7 +160,7 @@ def _output_on_d(output):
 
 def run_batch(manifest, manifest_sha256, output):
     """Write exclusive case reports plus one hash-bound audit index."""
-    require_free_space(CASE_RESERVE)
+    require_free_space(output, CASE_RESERVE)
     data, manifest_pin = _read_pin(manifest.parent, {'path': str(manifest.resolve()),
                                                   'sha256': manifest_sha256}, keep=True)
     cases = _cases(data)
@@ -170,14 +170,14 @@ def run_batch(manifest, manifest_sha256, output):
     output.mkdir()
     indexed = []
     for case in cases:
-        require_free_space(DIRTY_RESERVE)
+        require_free_space(output, DIRTY_RESERVE)
         report = dict(case=_identity(case), policy=case['policy'],
                       qualification='independent_review_required')
         try:
             _compare(manifest.parent, case, report)
         except (OSError, ValueError, TypeError, KeyError, OverflowError, csv.Error) as error:
             report.update(status='invalid', reason=str(error))
-        require_free_space(DIRTY_RESERVE)
+        require_free_space(output, DIRTY_RESERVE)
         name = 'case-' + case['id'] + '.json'
         digest = _report(output / name, report)
         indexed.append(dict(id=case['id'], status=report['status'], report=name, sha256=digest))
@@ -185,7 +185,7 @@ def run_batch(manifest, manifest_sha256, output):
     audit = dict(schema=SCHEMA, scope='metrics_and_receipt_bindings_only', manifest=manifest_pin,
                  case_count=len(cases), counts=counts, cases=indexed,
                  qualification='independent_review_required')
-    require_free_space(DIRTY_RESERVE)
+    require_free_space(output, DIRTY_RESERVE)
     digest = _report(output / 'batch-audit.json', audit)
     with (output / 'batch-audit.sha256').open('x', encoding='ascii', newline='\n') as stream:
         stream.write(f'{digest}  batch-audit.json\n')

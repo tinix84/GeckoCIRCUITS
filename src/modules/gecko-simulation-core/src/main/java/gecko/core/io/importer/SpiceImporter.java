@@ -4,7 +4,9 @@ import gecko.core.ac.AcComponent;
 import gecko.core.ac.AcInputOrigin;
 import gecko.core.ac.AcDocumentSettings;
 import gecko.core.ac.AcSweep;
+import gecko.core.ac.InductorCoupling;
 import gecko.core.ac.ParameterDefinition;
+import gecko.core.circuit.circuitcomponents.CircuitTypCore;
 import gecko.core.circuit.SourceType;
 import gecko.core.circuit.waveform.PiecewiseLinearWaveform;
 import gecko.core.io.CircuitHierarchy;
@@ -24,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.TreeMap;
 import java.util.function.DoubleUnaryOperator;
@@ -33,6 +36,7 @@ import java.util.regex.Pattern;
 public final class SpiceImporter {
     private final ImportChoices choices;
     private final Map<String, String> diodeLibrary;
+    private final Map<String, String> bipolarLibrary;
 
     /** Imports without an opt-in law. */
     public SpiceImporter() {
@@ -40,18 +44,28 @@ public final class SpiceImporter {
     }
 
     public SpiceImporter(ImportChoices choices) {
-        this(choices, Map.of());
+        this(choices, Map.of(), Map.of());
         choices.requireNetlist();
     }
 
-    /** AC exponential diodes resolve a model name no local card defines from the library, keyed by lower-case name. */
-    SpiceImporter(ImportChoices choices, Map<String, String> diodeLibrary) {
+    /** A diode or a transistor takes a model that no local card defines from its library, keyed by lower-case name. */
+    SpiceImporter(ImportChoices choices, Map<String, String> diodeLibrary, Map<String, String> bipolarLibrary) {
         this.choices = choices;
         this.diodeLibrary = Map.copyOf(diodeLibrary);
+        this.bipolarLibrary = Map.copyOf(bipolarLibrary);
     }
 
     record Line(int number, String text) { }
-    private static final Pattern ASSIGNMENT = Pattern.compile("([a-zA-Z_][a-zA-Z_0-9]*)\\s*=\\s*(\\{[^}]*}|[^\\s,=]+)");
+    /** Options that change the accuracy, the integration method or the output of LTspice. {@link #gmin} reads one of them. */
+    private static final Pattern IGNORED_OPTIONS = Pattern.compile("(?i)\\.options(\\s+(logparams"
+            + "|(abstol|vntol|reltol|gmin|method|plotwinsize|numdgt|meascplxfmt)\\s*=\\s*[^\\s=]+))+");
+    private static final Pattern GMIN_OPTION = Pattern.compile("(?i)\\sgmin\\s*=\\s*([^\\s=]+)");
+    // ponytail: braces nest at most three deep here; use a scanner like arguments() if a source nests deeper.
+    private static final String BRACES = "\\{(?:[^{}]++|\\{(?:[^{}]++|\\{[^{}]*+})*+})*+}";
+    private static final String PARENTHESES = BRACES.replace("\\{", "\\(").replace("{}", "()").replace("}", "\\)");
+    /** A name and its value. The parentheses of an unbraced value can contain spaces, commas and comparisons. */
+    private static final Pattern ASSIGNMENT = Pattern.compile("([a-zA-Z_][a-zA-Z_0-9]*)\\s*=\\s*(" + BRACES
+            + "|(?:[^\\s,=(){}]|" + PARENTHESES + ")++(?![^\\s,])|[^\\s,=]+)");
 
     public CircuitModel convert(String source, String sourceName) {
         var model = convert(sourceName, source.hashCode(), lines(source), new LinkedHashMap<>(), Map.of(),
@@ -61,8 +75,9 @@ public final class SpiceImporter {
     }
 
     record SheetResult(CircuitModel model, List<ParameterDefinition> parameters, Map<String, String> scope,
-                       List<CircuitHierarchy.RequiredInput> requiredInputs) { }
-    record ChildContext(boolean ac,
+                       List<CircuitHierarchy.RequiredInput> requiredInputs, String gmin) { }
+    /** @param gmin the Gmin option of the caller. It applies to a child sheet without its own option. */
+    record ChildContext(boolean ac, String gmin,
                         BiFunction<List<ParameterDefinition>, List<CircuitHierarchy.RequiredInput>,
                                 Map<String, String>> bindParameters) { }
 
@@ -94,8 +109,8 @@ public final class SpiceImporter {
                 }
             }
             if (directive.equals(".model")) {
-                if (origin.tested() && !admitsAcDiodeModel(line.text())) issue(model, line, "UNSUPPORTED_ASC_PROFILE", directive,
-                        "The selected ASC profile supports only the bounded ideal diode model.");
+                if (origin.tested() && !admitsAcModel(line.text())) issue(model, line, "UNSUPPORTED_ASC_PROFILE", directive,
+                        "The selected ASC profile supports only the bounded semiconductor models.");
                 String[] fields = line.text().split("\\s+", 3);
                 if (fields.length == 3) {
                     String name = fields[1].toLowerCase(Locale.ROOT);
@@ -177,12 +192,31 @@ public final class SpiceImporter {
         nodes.putIfAbsent("0", "0");
         var names = new HashSet<String>();
         var behavioural = new ArrayList<ComponentData>();
-        var sheet = new Sheet(model, nodes, parameters, definitions, origin, child, ac, transientParsed);
+        var couplings = new ArrayList<Line>();
+        var sheet = new Sheet(model, nodes, parameters, definitions, origin, child, ac, transientParsed,
+                ac ? gmin(lines, child == null ? "" : child.gmin()) : "");
         for (var line : lines) {
             String text = line.text();
             String directive = keyword(text);
             if (List.of(".param", ".model", ".tran", ".ac").contains(directive)) continue;
-            if ((ac || (child == null && transientParsed)) && text.strip().equalsIgnoreCase(".options logparams")) continue;
+            if (ac || child == null && transientParsed) {
+                if (text.strip().equalsIgnoreCase(".options logparams")) continue;
+                if (IGNORED_OPTIONS.matcher(text.strip()).matches()) {
+                    model.addConversionIssue(new ImportIssue(ImportIssue.IGNORED_OPTION, "SPICE", directive,
+                            "The import ignores \"" + text.strip() + "\". GeckoCIRCUITS uses its own solver and output settings."
+                                    + (sheet.gmin().isEmpty() ? "" : " The diodes of this sheet use the Gmin value."),
+                            model.getFilePath() + ":" + line.number(), false));
+                    continue;
+                }
+            }
+            if (List.of(".four", ".meas", ".measure", ".nodeset").contains(directive)) {
+                model.addConversionIssue(new ImportIssue(ImportIssue.IGNORED_DIRECTIVE, "SPICE", directive,
+                        "The import ignores \"" + text.strip() + "\". " + (directive.equals(".nodeset")
+                                ? "It is a start hint. Check the operating point if the circuit has more than one."
+                                : "It evaluates results and does not change the circuit."),
+                        model.getFilePath() + ":" + line.number(), false));
+                continue;
+            }
             if (text.startsWith(".")) {
                 issue(model, line, "UNSUPPORTED_DIRECTIVE", directive, "The analysis or directive is unsupported.");
                 continue;
@@ -190,6 +224,10 @@ public final class SpiceImporter {
             String[] fields = text.split("\\s+", 4);
             ComponentData placement = placements.get(fields[0]);
             if (placement == null && line.number() == 1 && !firstElement(fields, parameters, definitions)) continue;
+            if (placement == null && Character.toUpperCase(fields[0].charAt(0)) == 'K') {
+                couplings.add(line);
+                continue;
+            }
             int controlCount = model.getControlComponents().size();
             var resourceIds = new HashSet<>(model.getResources().keySet());
             try {
@@ -200,8 +238,9 @@ public final class SpiceImporter {
                         ? (Character.toUpperCase(behaviour.charAt(0)) == 'I' ? SpicePorts.CURRENT : SpicePorts.VOLTAGE)
                         : placement == null ? SpicePorts.find(Character.toUpperCase(name.charAt(0)))
                         : SpicePorts.find("LK", placement.getType());
-                if (descriptor == SpicePorts.G && !ac) {
-                    issue(model, line, "UNSUPPORTED_ELEMENT", name, "Use AC analysis for voltage-controlled current source " + name + ".");
+                if ((descriptor == SpicePorts.G || descriptor == SpicePorts.TLINE) && !ac) {
+                    issue(model, line, "UNSUPPORTED_ELEMENT", name, "Use AC analysis for "
+                            + (descriptor == SpicePorts.G ? "voltage-controlled current source " : "transmission line ") + name + ".");
                     continue;
                 }
                 if (descriptor == null || descriptor == SpicePorts.E && !ac
@@ -211,7 +250,7 @@ public final class SpiceImporter {
                     continue;
                 }
                 char kind = descriptor.designator();
-                if (origin.tested() && "RLCVIEGD".indexOf(kind) < 0) {
+                if (origin.tested() && "RLCVIEGDTQ".indexOf(kind) < 0) {
                     throw new IllegalArgumentException("The selected ASC profile requires a supported linear component.");
                 }
                 String positive = node(nodes, fields[1]), negative = node(nodes, fields[2]);
@@ -226,6 +265,7 @@ public final class SpiceImporter {
                     case 'R', 'L', 'C' -> passive(sheet, element);
                     case 'V', 'I' -> independentSource(sheet, element);
                     case 'E', 'G' -> controlledSource(sheet, element);
+                    case 'T' -> transmissionLine(sheet, element);
                     case 'D' -> diode(sheet, element);
                     case 'M' -> mosfet(sheet, element);
                     case 'Q' -> bipolar(sheet, element);
@@ -259,6 +299,22 @@ public final class SpiceImporter {
                 issue(model, line, "MALFORMED_ELEMENT", fields[0], error.getMessage());
             }
         }
+        // A coupling may name an inductor that a later line introduces.
+        for (var line : couplings) {
+            String name = line.text().split("\\s+", 2)[0];
+            try {
+                if (!ac || child != null) {
+                    issue(model, line, "UNSUPPORTED_ELEMENT", name, "Use AC analysis in the root circuit for inductor coupling " + name + ".");
+                    continue;
+                }
+                if (name.contains("/") || !names.add(name.toLowerCase(Locale.ROOT))) {
+                    throw new IllegalArgumentException("Require a unique component name without slashes.");
+                }
+                model.addCircuitComponent(coupling(sheet, line, name));
+            } catch (IllegalArgumentException error) {
+                issue(model, line, "MALFORMED_ELEMENT", name, error.getMessage());
+            }
+        }
         // Probes may name a node that a later line introduces, so they take the imported node labels last.
         for (var data : behavioural) {
             var owned = data.getAcComponent();
@@ -282,13 +338,23 @@ public final class SpiceImporter {
         for (int index = 0; index < model.getControlComponents().size(); index++) {
             model.getControlComponents().get(index).getPosition()[1] = 5 + circuitRows * 14 + index / 6 * 12;
         }
-        return new SheetResult(model, List.copyOf(orderedParameters), Map.copyOf(parameters), requiredInputs);
+        return new SheetResult(model, List.copyOf(orderedParameters), Map.copyOf(parameters), requiredInputs, sheet.gmin());
     }
 
     /** What one element conversion reads from its sheet. */
     private record Sheet(CircuitModel model, Map<String, String> nodes, Map<String, String> parameters,
                          Map<String, String> definitions, AcInputOrigin origin, ChildContext child,
-                         boolean ac, boolean transientParsed) { }
+                         boolean ac, boolean transientParsed, String gmin) { }
+
+    private static String gmin(List<Line> lines, String inherited) {
+        String gmin = inherited;
+        for (var line : lines) {
+            if (!IGNORED_OPTIONS.matcher(line.text().strip()).matches()) continue;
+            var option = GMIN_OPTION.matcher(line.text());
+            while (option.find()) gmin = option.group(1);
+        }
+        return gmin;
+    }
 
     /** One element statement and the component that it fills. */
     private record Element(Line line, String[] fields, SpicePorts descriptor, String positive, String negative,
@@ -322,6 +388,16 @@ public final class SpiceImporter {
             return element.twoTerminal(new AcComponent.Charge(OWN_VOLTAGE.matcher(args[0].substring(2)).replaceAll(
                     java.util.regex.Matcher.quoteReplacement("V(" + element.fields()[1] + "," + element.fields()[2] + ")"))));
         }
+        if (sheet.ac() && (args.length > 1 || element.kind() == 'C' && value(args[0], sheet.parameters()) < 0)) {
+            law = acAttributes(element.kind(), args);
+        }
+        if (law != null) {
+            law.validate(sheet.parameters());
+            double[] values = new double[element.kind() == 'R' ? 3 : 11];
+            values[0] = value(args[0], sheet.parameters());
+            element.data().setNumericParameters(values);
+            return element.twoTerminal(law);
+        }
         double v = SpiceValue.requirePositivePassive(value(args[0], sheet.parameters()), element.name());
         double[] values = new double[element.kind() == 'R' ? 3 : element.kind() == 'L' ? 5 : 11];
         values[0] = v;
@@ -336,8 +412,67 @@ public final class SpiceImporter {
             if (!sheet.ac()) bindIfScoped(scalarBindings, 1, args[1].substring(3));
         }
         element.data().setNumericParameters(values);
-        if (sheet.ac() && (element.kind() == 'R' || element.kind() == 'C')) law = new AcComponent.Passive(args[0]);
+        if (sheet.ac() && (element.kind() == 'R' || element.kind() == 'C')) {
+            law = args.length > 1 ? new AcComponent.Passive(args[0], args[1].substring(3)) : new AcComponent.Passive(args[0]);
+        }
         return element.twoTerminal(law, scalarBindings);
+    }
+
+    /** The law of a resistor with {@code ac}, or of a capacitor with {@code Rser}, {@code Rpar} or a negative value. Null for other attributes. */
+    private static AcComponent.Law acAttributes(char kind, String[] args) {
+        if (kind == 'R') {
+            if (args.length == 3 && args[1].equalsIgnoreCase("ac")) return new AcComponent.AcResistance(args[0], args[2]);
+            return args.length == 2 && args[1].regionMatches(true, 0, "ac=", 0, 3) && args[1].length() > 3
+                    ? new AcComponent.AcResistance(args[0], args[1].substring(3)) : null;
+        }
+        if (kind != 'C') return null;
+        var values = new HashMap<String, String>();
+        for (int i = 1; i < args.length; i++) {
+            String[] pair = args[i].split("=", 2);
+            String key = pair[0].toLowerCase(Locale.ROOT);
+            if (pair.length < 2 || pair[1].isEmpty() || !Set.of("rser", "rpar").contains(key) || values.put(key, pair[1]) != null) return null;
+        }
+        return new AcComponent.LossyCapacitor(args[0], values.getOrDefault("rser", ""), values.getOrDefault("rpar", ""));
+    }
+
+    /** Converts K to the native coupling block (ADR-0038). */
+    private static ComponentData coupling(Sheet sheet, Line line, String name) {
+        String[] fields = line.text().split("\\s+", 4);
+        String[] args = fields.length < 4 ? new String[0] : arguments(fields[3]);
+        if (args.length != 1) throw new IllegalArgumentException("Require two inductors and one coupling coefficient.");
+        var windings = new ArrayList<ComponentData>();
+        for (String winding : List.of(fields[1], fields[2])) {
+            windings.add(sheet.model().getCircuitComponents().stream()
+                    .filter(component -> component.getType() == SpicePorts.IND.type() && component.getName().equalsIgnoreCase(winding))
+                    .findFirst().orElseThrow(() -> new IllegalArgumentException("Missing coupled inductor " + winding + ", or its import failed.")));
+        }
+        String references = windings.get(0).getImportTokens().get("uniqueObjectIdentifier") + " "
+                + windings.get(1).getImportTokens().get("uniqueObjectIdentifier");
+        if (windings.get(0) == windings.get(1)) throw new IllegalArgumentException("Require two different inductors.");
+        int index = sheet.model().getCircuitComponents().size();
+        var data = new ComponentData(CircuitTypCore.LK_M.getTypeNumber(), name, 8 + index % 6 * 10, 6 + index / 6 * 14, 503);
+        double[] values = new double[7];
+        values[0] = InductorCoupling.requireCoefficient(value(args[0], sheet.parameters()), name);
+        data.setNumericParameters(values);
+        var bindings = new HashMap<Integer, String>();
+        bindIfScoped(bindings, 0, args[0]);
+        if (!bindings.isEmpty()) data.setScalarBindings(bindings);
+        data.setTerminalXLabels(new String[0]);
+        data.setTerminalYLabels(new String[0]);
+        data.setParameterStrings(new String[]{windings.get(0).getName(), windings.get(1).getName()});
+        data.getImportTokens().put("uniqueObjectIdentifier", Long.toString(10000L + index));
+        data.getImportTokens().put(InductorCoupling.REFERENCES, references);
+        data.setSourceLocation(sheet.model().getFilePath() + ":" + line.number());
+        for (var winding : windings) {
+            var owned = winding.getAcComponent();
+            var law = (AcComponent.Inductance) owned.law();
+            // LTspice gives a coupled inductor without Rser no default series resistance.
+            if (law.resistance() instanceof AcComponent.ImportedDefault) {
+                winding.setAcComponent(new AcComponent(owned.instance(), owned.spiceOrders(), owned.aliases(), owned.mirrored(),
+                        new AcComponent.Inductance(law.expression(), new AcComponent.ExplicitResistance("0"), law.origin())));
+            }
+        }
+        return data;
     }
 
     /** Converts V and I. Returns null for a waveform source that a child sheet cannot hold. */
@@ -388,6 +523,20 @@ public final class SpiceImporter {
         return new Conversion(law, aliases, Map.of());
     }
 
+    /** Converts T, the lossless line with Z0 and Td (ADR-0042). */
+    private static Conversion transmissionLine(Sheet sheet, Element element) {
+        String[] tail = element.spec().split("\\s+", 3);
+        var args = new HashMap<String, String>();
+        if (tail.length != 3 || !assignments(tail[2], args) || !args.keySet().equals(Set.of("z0", "td"))) {
+            throw new IllegalArgumentException("Require four nodes, Z0 and Td for a transmission line.");
+        }
+        var aliases = List.of(element.positive(), element.negative(), node(sheet.nodes(), tail[0]), node(sheet.nodes(), tail[1]));
+        assignPorts(element.data(), element.descriptor(), aliases);
+        var law = new AcComponent.TransmissionLine(args.get("z0"), args.get("td"));
+        law.validate(sheet.parameters());
+        return new Conversion(law, aliases, Map.of());
+    }
+
     /** Converts D with the exponential, ideal or native piecewise-linear law. */
     private Conversion diode(Sheet sheet, Element element) {
         AcComponent.Law law = null;
@@ -402,11 +551,13 @@ public final class SpiceImporter {
             if (sheet.origin().tested() && !sheet.ac()) {
                 throw new IllegalArgumentException("Use the exponential diode with unselected SPICE import.");
             }
-            law = exponentialDiode(modelName, definition, !sheet.ac());
+            law = exponentialDiode(modelName, definition, !sheet.ac()).withGmin(sheet.gmin());
         } else if (sheet.ac()) {
             var expressions = idealDiodeExpressions(definition);
-            var diode = new AcComponent.IdealDiode(modelName, expressions.get("vfwd"),
-                    expressions.getOrDefault("ron", ""), expressions.getOrDefault("roff", ""), sheet.origin());
+            var diode = new AcComponent.IdealDiode(modelName, expressions.getOrDefault("vfwd", "0"),
+                    expressions.getOrDefault("ron", ""), expressions.getOrDefault("roff",
+                            sheet.gmin().isEmpty() ? "" : "1/(" + sheet.gmin() + ")"),
+                    expressions.getOrDefault("vrev", ""), expressions.getOrDefault("rrev", ""), sheet.origin());
             var evaluated = diode.evaluate(sheet.parameters());
             element.data().getNumericParameters()[1] = evaluated.forwardVoltage();
             element.data().getNumericParameters()[2] = evaluated.onResistance();
@@ -454,7 +605,7 @@ public final class SpiceImporter {
     }
 
     /** Converts Q with the Gummel-Poon law. */
-    private static Conversion bipolar(Sheet sheet, Element element) {
+    private Conversion bipolar(Sheet sheet, Element element) {
         var args = arguments(element.spec());
         if (args.length < 2 || args.length > 4) {
             throw new IllegalArgumentException("Require an emitter node, local model, and optional area.");
@@ -466,6 +617,11 @@ public final class SpiceImporter {
         }
         String modelName = args[modelIndex];
         String definition = sheet.definitions().get(modelName.toLowerCase(Locale.ROOT));
+        if (definition == null) {
+            // LTspice writes the stock default as `.model NPN NPN`. Other names come from its library.
+            definition = List.of("npn", "pnp").contains(modelName.toLowerCase(Locale.ROOT)) ? modelName
+                    : bipolarLibrary.get(modelName.toLowerCase(Locale.ROOT));
+        }
         if (definition == null || !List.of("npn", "pnp").contains(modelType(definition))) {
             throw new IllegalArgumentException("Require a local NPN or PNP model.");
         }
@@ -852,11 +1008,17 @@ public final class SpiceImporter {
         }
     }
 
-    /** An AC sheet may keep the ideal diode card, or any junction diode card when exponential diodes are selected. */
-    boolean admitsAcDiodeModel(String line) {
+    /** An AC sheet may keep the ideal diode card, and a junction diode or transistor card when its law is selected. */
+    boolean admitsAcModel(String line) {
         String[] fields = line.split("\\s+", 3);
-        return isIdealDiodeModel(line) || choices.has(OptInLaw.EXPONENTIAL_DIODES) && fields.length == 3 && modelType(fields[2]).equals("d");
+        if (fields.length != 3) return false;
+        String type = modelType(fields[2]);
+        return isIdealDiodeModel(line) || choices.has(OptInLaw.EXPONENTIAL_DIODES) && type.equals("d")
+                || choices.has(OptInLaw.BIPOLAR_TRANSISTORS) && List.of("npn", "pnp").contains(type);
     }
+
+    /** Temperature coefficients have no effect at the nominal 27 °C, and the flicker terms only set the noise. Fc has its own check. */
+    private static final Set<String> DIODE_PARAMETERS_WITHOUT_EFFECT = Set.of("eg", "xti", "tikf", "trs1", "trs2", "kf", "af", "fc");
 
     private static AcComponent.ExponentialDiode exponentialDiode(String name, String definition, boolean transientLaw) {
         if (definition == null || !modelType(definition).equals("d")) {
@@ -872,15 +1034,20 @@ public final class SpiceImporter {
                     parameters.getOrDefault("tt", "0"), transientLaw);
         }
         var unsupported = parameters.keySet().stream().filter(key -> !List.of("is", "n", "rs", "tt", "cjo", "vj", "m",
-                "bv", "ibv", "iave", "vpk", "mfg", "type").contains(key)).sorted().toList();
+                "bv", "ibv", "ikf", "isr", "nr", "iave", "vpk", "mfg", "type").contains(key)
+                && !DIODE_PARAMETERS_WITHOUT_EFFECT.contains(key)).sorted().toList();
         if (!unsupported.isEmpty()) {
             throw new IllegalArgumentException("The exponential AC diode model has unsupported parameters: "
                     + String.join(", ", unsupported) + ".");
         }
+        if (parameters.containsKey("fc") && SpiceValue.evaluate(parameters.get("fc"), Map.of()) != 0.5) {
+            throw new IllegalArgumentException("The exponential AC diode model supports only Fc = 0.5.");
+        }
         return new AcComponent.ExponentialDiode(name, parameters.getOrDefault("is", "1e-14"),
                 parameters.getOrDefault("n", "1"), parameters.getOrDefault("rs", "0"), parameters.getOrDefault("tt", "0"),
                 parameters.getOrDefault("cjo", "0"), parameters.getOrDefault("vj", "1"), parameters.getOrDefault("m", "0.5"),
-                parameters.getOrDefault("bv", ""), parameters.getOrDefault("ibv", ""));
+                parameters.getOrDefault("bv", ""), parameters.getOrDefault("ibv", ""))
+                .withHighInjection(parameters.getOrDefault("ikf", ""), parameters.getOrDefault("isr", ""), parameters.getOrDefault("nr", ""));
     }
 
     private static Map<String, String> idealDiodeExpressions(String definition) {
@@ -888,8 +1055,9 @@ public final class SpiceImporter {
             throw new IllegalArgumentException("Require a local ideal diode model.");
         }
         var parameters = CircuitHierarchy.parameters(parameterAssignments(modelArguments(definition)));
-        if (!parameters.containsKey("vfwd") || !List.of("vfwd", "ron", "roff").containsAll(parameters.keySet())) {
-            throw new IllegalArgumentException("Require an ideal diode model with Vfwd and optional Ron and Roff.");
+        if (parameters.isEmpty() || !List.of("vfwd", "ron", "roff", "vrev", "rrev").containsAll(parameters.keySet())
+                || parameters.containsKey("rrev") && !parameters.containsKey("vrev")) {
+            throw new IllegalArgumentException("Require an ideal diode model with only Vfwd, Ron, Roff, Vrev, and Rrev.");
         }
         return parameters;
     }
@@ -955,11 +1123,13 @@ public final class SpiceImporter {
         return valid && text.substring(end).matches("[\\s,]*");
     }
     private static final Pattern VOLTAGE_PROBE = Pattern.compile("(?i)(?<![A-Za-z0-9_])v\\s*\\(([^()]*)\\)");
+    private static final Pattern CURRENT_CONTROL = Pattern.compile("(?i)(v\\S*)\\s+(\\{[^{}]*}|[^\\s{}=]+)");
     private static final Pattern OWN_VOLTAGE = Pattern.compile("(?i)(?<![A-Za-z0-9_.$])x(?![A-Za-z0-9_.$(])");
 
     /**
      * The law of a B element ({@code V=f} or {@code I=f}), or of a two-terminal E or G element written
      * {@code value=f}, as {@code V=f} or {@code I=f}; null for any other element. A trailing {@code ;} comment is dropped.
+     * An H or F element with the arguments {@code Vsense gain} is the law {@code gain*I(Vsense)}.
      */
     private static String behaviour(String name, String tail) {
         String text = tail.split(";", 2)[0].strip();
@@ -967,6 +1137,10 @@ public final class SpiceImporter {
         if (prefix == 'B' && text.matches("(?is)^[vi]\\s*=.+")) return text;
         if ((prefix == 'E' || prefix == 'G') && text.matches("(?is)^value\\s*=.+")) {
             return (prefix == 'E' ? "V=" : "I=") + text.substring(text.indexOf('=') + 1).strip();
+        }
+        var sensed = CURRENT_CONTROL.matcher(text);
+        if ((prefix == 'H' || prefix == 'F') && sensed.matches()) {
+            return (prefix == 'H' ? "V=(" : "I=(") + sensed.group(2) + ")*I(" + sensed.group(1) + ")";
         }
         return null;
     }

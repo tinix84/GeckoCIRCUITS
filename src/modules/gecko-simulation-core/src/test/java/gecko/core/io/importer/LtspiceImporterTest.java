@@ -479,10 +479,32 @@ class LtspiceImporterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"logparams temp=85", "logparams gfarad=1p", "logparams=1", "logparams unknown", "unknown"})
+    @ValueSource(strings = {"logparams temp=85", "logparams gfarad=1p", "logparams=1", "logparams unknown", "unknown", "reltol=0.01 temp=85", "reltol"})
     void transientParameterLoggingDoesNotAdmitMixedAssignedOrUnknownOptions(String options) throws Exception {
         var model = roundTrip(convert(fixture("rc.asc") + "\nTEXT 0 224 Left 2 !.options " + options));
         assertEquals(List.of("UNSUPPORTED_DIRECTIVE"), model.getConversionIssues().stream().map(issue -> issue.code()).toList());
+    }
+
+    @Test void recordsToleranceMethodAndOutputOptionsAsNotes() throws Exception {
+        String options = ".options abstol=1u vntol=1m reltol=0.01 gmin=100p method=gear plotwinsize=0 numdgt=15 meascplxfmt=bode logparams";
+        for (var model : List.of(roundTrip(convert(fixture("rc.asc") + "\nTEXT 0 224 Left 2 !" + options)),
+                new LtspiceImporter().convert(writeProfileFixture("TEXT 0 264 Left 2 !" + options), directory, List.of(),
+                        AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C))) {
+            var note = model.getConversionIssues().getFirst();
+            assertEquals(1, model.getConversionIssues().size());
+            assertTrue(note.note());
+            assertTrue(note.message().contains(options), note.message());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {".four 50 10 -1 V(out)", ".meas tran peak max V(out)", ".measure tran peak max V(out)",
+        ".nodeset V(out)=400"})
+    void recordsIgnoredDirectivesAsNotes(String directive) throws Exception {
+        var issues = roundTrip(convert(fixture("rc.asc") + "\nTEXT 0 224 Left 2 !" + directive)).getConversionIssues();
+        assertEquals(List.of("IGNORED_DIRECTIVE"), issues.stream().map(issue -> issue.code()).toList());
+        assertTrue(issues.getFirst().note());
+        assertTrue(issues.getFirst().message().contains(directive), issues.getFirst().message());
     }
 
     @Test void bareParameterLoggingStillRequiresAnAdmittedAnalysis() throws Exception {
@@ -510,7 +532,7 @@ class LtspiceImporterTest {
     }
 
     @Test void childTransientWithoutRootAnalysisDoesNotEnableParameterLogging() {
-        var child = new SpiceImporter.ChildContext(false, (definitions, required) -> java.util.Map.of());
+        var child = new SpiceImporter.ChildContext(false, "", (definitions, required) -> java.util.Map.of());
         var model = new SpiceImporter().convert("child.asc", 0,
                 List.of(new SpiceImporter.Line(1, ".tran 1u 2m"),
                         new SpiceImporter.Line(2, ".options logparams")),
