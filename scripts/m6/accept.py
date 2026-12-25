@@ -6,6 +6,7 @@ outputs (ac_compare.py for .ac, transient_compare.py for .tran), and append one 
 is recorded and the batch continues.
 Runs from WSL. Every file this command writes, including Windows temp and profile folders, stays
 under --output-dir, which must be on a drive with at least 3 GB free (checked before each case).
+The temporary folders are deleted when the batch ends.
 """
 import argparse
 from collections import Counter, defaultdict
@@ -26,6 +27,7 @@ import time
 import zipfile
 
 from ac_compare import FLOORS, compare_case_inputs
+from storage_guard import require_free_space
 from transient_compare import compare as compare_transient
 
 REPO = Path(__file__).resolve().parents[2]
@@ -35,7 +37,6 @@ INVENTORY = EVIDENCE / 'archive-import-batch-01' / 'combined-classification.json
 LTSPICE_STOCK = EVIDENCE / 'adi-ltspice-26_1_1' / 'stock' / 'lib'
 TIERS = Path(__file__).with_name('tiers.csv')
 PROFILE = 'ltspice-26.1.1-normal-27c-v1'
-MIN_FREE = 3_000_000_000
 FREQUENCY_RTOL = 1e-12  # Same grid tolerance as the hand qualifications of ID106 to ID119.
 TRANSIENT_POLICY = 'transient-windowed-v2'
 # User decision on #228: the absolute tolerance of a transient case is this fraction of its largest
@@ -57,13 +58,6 @@ def digest(path):
 
 def windows(path):
     return subprocess.run(['wslpath', '-w', str(path)], check=True, capture_output=True, text=True).stdout.strip()
-
-
-def require_space(path):
-    free = shutil.disk_usage(path).free
-    if free < MIN_FREE:
-        raise RuntimeError(f'Storage guard: {free} bytes free under {path}, need {MIN_FREE}. Batch stopped.')
-    return free
 
 
 def execute(stage, command, timeout, **options):
@@ -601,7 +595,7 @@ def prepare(args):
     if str(out).casefold().startswith('/mnt/c'):
         raise RuntimeError('Write outputs to D:, never C:')
     out.mkdir(parents=True)
-    require_space(out)
+    require_free_space(out)
     author, harness, tmp = out / 'author', out / 'harness', out / 'tmp'
     with zipfile.ZipFile(args.archive) as archive:
         archive.extractall(author)
@@ -652,7 +646,7 @@ def main(argv=None):
     with (ctx['out'] / 'results.jsonl').open('a', encoding='utf-8') as results:
         for number, case in enumerate(cases, 1):
             try:
-                require_space(ctx['out'])
+                require_free_space(ctx['out'])
             except RuntimeError as error:
                 stopped = str(error)
                 break
@@ -665,6 +659,8 @@ def main(argv=None):
     summary = summarize(rows, stopped)
     (ctx['out'] / 'summary.json').write_text(json.dumps(summary, indent=2))
     (ctx['out'] / 'summary.md').write_text(markdown(summary, rows))
+    for folder in ('tmp', 'windows'):
+        shutil.rmtree(ctx['out'] / folder, ignore_errors=True)
     print(json.dumps({key: summary[key] for key in ('cases', 'accepted', 'failed_by_stage', 'stopped')}))
     return 0 if len(summary['accepted']) == len(cases) else 1
 
