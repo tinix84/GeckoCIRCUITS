@@ -26,6 +26,8 @@ final class TransientSemiconductors {
     static final class Nonconvergence extends IllegalArgumentException {
         private static final long serialVersionUID = 1L;
 
+        Nonconvergence(String message) { super(message); }
+
         Nonconvergence(double time, double step, double residual, RuntimeException unsolved) {
             super("The transient semiconductor solve did not converge at " + time + " s with step " + step + " s and residual " + residual + "."
                     + (unsolved == null ? "" : " A linear solve failed: " + unsolved.getMessage()), unsolved);
@@ -344,6 +346,16 @@ final class TransientSemiconductors {
     }
 
     void commit(MatrixSolver solver, INetList netlist, double width, double time, double[] currents) {
+        commitAtRest(solver, netlist, width, currents);
+        for (var source : sources) {
+            if (source.history == null) continue;
+            source.history.solveAt(time);
+            source.history.commit(time, source.law.kept(source.probes.values(row -> solver.getP()[row]), source.history));
+        }
+    }
+
+    /** Commits charges and currents without the past of a delay. A delay without a past gives its present argument. */
+    void commitAtRest(MatrixSolver solver, INetList netlist, double width, double[] currents) {
         for (int i = 0; i < devices.size(); i++) {
             int element = devices.get(i).element;
             int source = netlist.getNodeY(element);
@@ -355,10 +367,6 @@ final class TransientSemiconductors {
         }
         for (var source : sources) {
             if (source.row < 0) currents[source.element] = source.at(solver.getP()).value();
-            if (source.history != null) {
-                source.history.solveAt(time);
-                source.history.commit(time, source.law.kept(source.probes.values(row -> solver.getP()[row]), source.history));
-            }
         }
     }
 

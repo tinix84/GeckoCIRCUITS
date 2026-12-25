@@ -1,9 +1,11 @@
+import gecko.core.allg.SolverFeatures;
 import gecko.core.io.CircuitFileParser;
 import gecko.core.io.importer.Main;
 import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.ExecutionOptions;
 import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
+import gecko.core.preparation.SolverOverrides;
 import gecko.core.simulation.HeadlessSimulationEngine;
 import java.io.PrintWriter;
 import java.nio.file.Files;
@@ -26,7 +28,12 @@ public class RunTransient {
                         .map(Main::json).collect(Collectors.joining(",")) + "]")
                 .collect(Collectors.joining(",\n", "{", "}\n")));
         var preparation = new CircuitPreparation();
-        var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        // Without UIC, LTspice starts a transient at the DC operating point.
+        boolean atRest = !model.isTransientUic() && model.getCircuitComponents().stream().anyMatch(data -> data.getAcComponent() != null);
+        var request = PreparationRequest.defaults();
+        if (atRest) request = new PreparationRequest(new SolverOverrides(null, null, null,
+                SolverFeatures.none().withDcOperatingPoint(true)), request.parameters());
+        var prepared = preparation.prepare(preparation.capture(model), request);
         if (!(prepared instanceof PreparationResult.Ready ready)) {
             prepared.report().diagnostics().forEach(diagnostic -> System.err.println(diagnostic.message()));
             System.exit(2);

@@ -115,7 +115,7 @@ class SolverOptionCombinationTest {
             diode      | sample period                            | ready                                        | ready                                        | solver
             diode      | bad sample period                        | controlSamplePeriod                          | controlSamplePeriod                          | controlSamplePeriod solver
             diode      | zero crossing                            | ready                                        | ready                                        | zeroCrossing solver
-            diode      | dc start                                 | solver                                       | solver                                       | solver
+            diode      | dc start                                 | ready                                        | ready                                        | solver
             diode      | pss                                      | solver                                       | solver                                       | solver
             diode      | adaptive                                 | ready                                        | ready                                        | adaptiveStep solver
             diode      | sparse                                   | ready                                        | ready                                        | solver
@@ -157,7 +157,7 @@ class SolverOptionCombinationTest {
             linear | pss, off-sample period | periodicSteadyState.period | Period must be a whole multiple of the CONTROL sample period.
             linear | unknown sheet          | controlSubsystemPeriods.nowhere | No subcircuit sheet has the path 'nowhere'.
             uic    | dc start               | transientUic         | UIC cannot be combined with DC or other startup features.
-            diode  | none                   | solver               | Use backward Euler or trapezoidal integration without DC start or periodic steady state for transient semiconductor models.
+            diode  | none                   | solver               | Use backward Euler or trapezoidal integration without periodic steady state for transient semiconductor models.
             """)
     void eachRuleKeepsItsCodeAndMessage(String circuit, String options, String path, String message) {
         var diagnostics = prepare(circuit, SolverType.SOLVER_GS, options).report().diagnostics().stream()

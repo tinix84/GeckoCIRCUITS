@@ -147,7 +147,11 @@ final class ElectricalTimeStep {
         matrixInputs = new double[netlist.getElementCount()][4];
         publicPotentials = new double[matrixSolver.getMatrixSize()];
         InitialConditionSolver initialConditions = new InitialConditionSolver(solverType);
-        if (features.dcOperatingPoint()) initialConditions.setDcOperatingPoint(matrixSolver, numericalNetlist);
+        if (features.dcOperatingPoint() && nonlinearDevices != null) {
+            var rest = new ElectricalTimeStep(netlist, SolverType.SOLVER_BE, SolverFeatures.none(), false, nonlinearDevices);
+            rest.settle();
+            initialConditions.seedHistories(matrixSolver, rest.matrixSolver.getPALT(), rest.matrixSolver.getIALT());
+        } else if (features.dcOperatingPoint()) initialConditions.setDcOperatingPoint(matrixSolver, numericalNetlist);
         else if (uic) initialConditions.setConstrainedInitialConditions(matrixSolver, numericalNetlist);
         else initialConditions.setDialogInitialConditions(matrixSolver, numericalNetlist);
         initializationBackend = initialConditions.getLastSolverBackend();
@@ -236,6 +240,63 @@ final class ElectricalTimeStep {
         if (traceListener != null) {
             traceListener.onStep(time, publicPotentials, currents, netlist);
         }
+    }
+
+    /** The first and the last step width of the path to the DC operating point, in seconds. */
+    private static final double SETTLE_FIRST = 1e-5, SETTLE_LAST = 1e3;
+    private static final int SETTLE_STEPS = 500;
+    /** The conductance, in siemens, that holds an initial voltage, and the resistance that holds an initial current. */
+    private static final double HOLD = 1e6;
+
+    /**
+     * Holds the sources at time zero and follows the circuit from rest, with steps that increase (ADR-0045). At the
+     * last step width, a capacitor carries no current and an inductor has no voltage, so the state is the DC solution.
+     */
+    private void settle() {
+        // Like LTspice, hold a capacitor or an inductor at its initial condition: its value increases with the step.
+        // ponytail: an initial condition of 0 is not stored, so it does not hold. Store it if a circuit needs it.
+        var saved = new java.util.HashMap<double[], double[]>();
+        for (int element = 0; element < netlist.getElementCount(); element++) {
+            var type = netlist.getType(element);
+            double[] parameters = netlist.getParameter(element);
+            if ((type == CircuitTypCore.LK_C || type == CircuitTypCore.LK_L) && parameters[1] != 0) {
+                saved.put(parameters, parameters.clone());
+            }
+        }
+        try {
+            settle(saved.keySet());
+        } finally {
+            saved.forEach((parameters, values) -> System.arraycopy(values, 0, parameters, 0, values.length));
+        }
+    }
+
+    private void settle(java.util.Set<double[]> held) {
+        double width = SETTLE_FIRST;
+        RuntimeException last = null;
+        for (int step = 0; step < SETTLE_STEPS && width > 1e-18; step++) {
+            for (double[] parameters : held) {
+                parameters[0] = HOLD * width;
+                if (parameters.length > 6) parameters[6] = HOLD * width;
+            }
+            saveTrialState();
+            try {
+                solveFree(width, 0);
+            } catch (RuntimeException failure) {
+                restoreTrialState();
+                last = failure;
+                width /= 8;
+                continue;
+            }
+            componentCurrentCalculator.calculateComponentCurrents(
+                    matrixSolver, numericalNetlist, computedCurrents, 0.0, width, 0, true);
+            nonlinearDevices.commitAtRest(matrixSolver, numericalNetlist, width, computedCurrents);
+            matrixSolver.shiftHistory();
+            System.arraycopy(computedCurrents, 0, matrixSolver.getIALT(), 0, computedCurrents.length);
+            if (width >= SETTLE_LAST) return;
+            width *= 4;
+        }
+        throw new IllegalArgumentException("The circuit does not settle to a DC operating point."
+                + (last == null ? "" : " " + last.getMessage()), last);
     }
 
     /** The smallest part of a grid step that a failed nonlinear solve can select. */
@@ -1197,6 +1258,10 @@ final class ElectricalTimeStep {
 
                 if (iterCount > 2) {
                     stoergroesse *= 0.99; // Perturbation damping
+                }
+                // With nonlinear devices, a smaller step is better than many more iterations.
+                if (nonlinearDevices != null && iterCount > 100) {
+                    throw new TransientSemiconductors.Nonconvergence("The ideal diodes did not settle at " + time + " s with step " + dt + " s.");
                 }
                 if (iterCount > 10000) {
                     throw new RuntimeException(

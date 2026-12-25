@@ -113,10 +113,9 @@ public final class SolverOptionRules {
         var features = settings.getFeatures();
         boolean semiconductors = model.getCircuitComponents().stream().anyMatch(component ->
                 component.getAcComponent() != null && needsDeviceIteration(component.getAcComponent().law()));
-        if (semiconductors && (features.dcOperatingPoint()
-                || features.periodicSteadyState() != null || settings.getSolverType() == SolverType.SOLVER_GS)) {
+        if (semiconductors && (features.periodicSteadyState() != null || settings.getSolverType() == SolverType.SOLVER_GS)) {
             issues.add(new SettingIssue("solver", "Use backward Euler or trapezoidal integration "
-                    + "without DC start or periodic steady state for transient semiconductor models."));
+                    + "without periodic steady state for transient semiconductor models."));
         }
         if (model.isTransientUic() && (features.dcOperatingPoint() || features.periodicSteadyState() != null
                 || settings.getPreCalculationTime() > 0)) {

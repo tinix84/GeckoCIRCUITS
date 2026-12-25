@@ -33,7 +33,7 @@ class TransientExponentialDiodesTest {
             """;
 
     @Test
-    void savedModelRunsWithExplicitSelectionAndRejectsIncompatibleStartModes() throws Exception {
+    void savedModelRunsWithExplicitSelectionAndAcceptsADcStart() throws Exception {
         var legacy = new SpiceImporter().convert(DECK, "legacy-diode.cir");
         assertNull(legacy.getCircuitComponents().get(1).getAcComponent());
         var model = selected(DECK);
@@ -47,7 +47,10 @@ class TransientExponentialDiodesTest {
             assertNotNull(session.step());
         }
         var dc = new PreparationRequest(new SolverOverrides(null, null, null, SolverFeatures.none().withDcOperatingPoint(true)), Map.of());
-        assertInstanceOf(PreparationResult.Rejected.class, preparation.prepare(preparation.capture(saved), dc));
+        var atRest = assertInstanceOf(PreparationResult.Ready.class, preparation.prepare(preparation.capture(saved), dc));
+        try (var session = SimulationSession.open(atRest.execution(), ExecutionOptions.defaults())) {
+            assertNotNull(session.step());
+        }
     }
 
     @Test

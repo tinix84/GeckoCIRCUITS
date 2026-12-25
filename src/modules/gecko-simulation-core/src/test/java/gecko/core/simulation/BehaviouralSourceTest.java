@@ -1,5 +1,9 @@
 package gecko.core.simulation;
 
+import org.junit.jupiter.params.provider.CsvSource;
+import java.util.Map;
+import gecko.core.preparation.SolverOverrides;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.ac.AcComponent;
 import gecko.core.ac.ParameterDefinition;
 import gecko.core.allg.SolverType;
@@ -151,6 +155,29 @@ class BehaviouralSourceTest {
         var result = run(model);
         // Two half steps have a solution: the output is 0 from 2/3 V to 1/3 V, and then 1 from 1/3 V to 2/3 V.
         for (float value : result.getSignalData(0)) assertEquals(2.0 / 3, value, 1e-3);
+    }
+
+    /** The regulator has 10 V only at its DC solution. An initial condition holds the capacitor, as in LTspice. */
+    @ParameterizedTest
+    @CsvSource({"0, 10", "4, 4"})
+    void aDcStartSettlesTheCircuitWithTheSourcesAtTimeZero(double initial, double expected) {
+        var model = model(1e-9, 10e-9);
+        model.addCircuitComponent(component(4, "V1", dc(10), new String[]{"in"}, "0"));
+        model.addCircuitComponent(resistor("R1", 1e3, "in", "c"));
+        model.addCircuitComponent(component(3, "C1", new double[]{1e-6, initial}, new String[]{"c"}, "0"));
+        model.addCircuitComponent(law(component(4, "B1", dc(0), new String[]{"out"}, "0"), 1, "2*V(c)", false));
+        model.addCircuitComponent(resistor("R2", 1e3, "out", "0"));
+        model.addControlComponent(volt("P.c", "c", "0", "V(c)"));
+        model.addControlComponent(volt("P.out", "out", "0", "V(out)"));
+        model.addControlComponent(component(5, "scope", new double[0], new String[]{"V(c)", "V(out)"}));
+        var preparation = new CircuitPreparation();
+        var request = new PreparationRequest(new SolverOverrides(null, null, null,
+                SolverFeatures.none().withDcOperatingPoint(true)), Map.of());
+        var ready = assertInstanceOf(PreparationResult.Ready.class, preparation.prepare(preparation.capture(model), request));
+        var result = new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        for (float value : result.getSignalData(0)) assertEquals(expected, value, 1e-3);
+        for (float value : result.getSignalData(1)) assertEquals(2 * expected, value, 2e-3);
     }
 
     @Test

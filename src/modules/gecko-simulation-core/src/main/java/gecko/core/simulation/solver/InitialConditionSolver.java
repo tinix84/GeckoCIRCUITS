@@ -584,7 +584,8 @@ public class InitialConditionSolver {
         }
     }
 
-    private static void seedHistories(MatrixSolver matrix, double[] potentials, double[] currents) {
+    /** Starts every integration history with one state. */
+    public static void seedHistories(MatrixSolver matrix, double[] potentials, double[] currents) {
         for (double[] target : new double[][]{matrix.getP(), matrix.getPALT(),
                 matrix.getPALTALT(), matrix.getPALTALTALT()}) {
             System.arraycopy(potentials, 0, target, 0, potentials.length);
