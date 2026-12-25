@@ -87,7 +87,8 @@ public final class CircuitSnapshot {
             row.setSourceOrdinal(rows.size());
             row.setScalarBindings(Map.of());
             row.setLawScope(scopes.get(sheet));
-            if (sheet != 0) row.setSavedBlock(null);
+            // The saved label tokens of the block would replace the labels of the row.
+            row.setSavedBlock(null);
             // Labels alone connect the rows, because the sheets use the same grid points.
             row.getTerminalData().clear();
             row.setTerminalXLabels(nodeLabels(topology, component, CircuitTopology.Side.INPUT, row));

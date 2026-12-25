@@ -1028,8 +1028,13 @@ public final class SpiceImporter {
         var diode = idealDiode(name, expressions, sheet).evaluate(sheet.parameters());
         String voltage = "V(" + fields[1] + "," + fields[2] + ")";
         double off = 1 / diode.offResistance();
-        return "I=" + voltage + "*" + off + "+max(0," + voltage + "-(" + diode.forwardVoltage() + "))*" + (1 / diode.onResistance() - off)
-                + "-max(0,-(" + voltage + ")-(" + diode.reverseVoltage() + "))*" + (1 / diode.reverseResistance() - off);
+        return "I=" + voltage + "*" + off + segment(voltage + "-(" + diode.forwardVoltage() + ")", 1 / diode.onResistance() - off)
+                + "-" + segment("-(" + voltage + ")-(" + diode.reverseVoltage() + ")", 1 / diode.reverseResistance() - off).substring(1);
+    }
+
+    /** A current that is zero below the start of a conduction segment. */
+    private static String segment(String excess, double conductance) {
+        return "+if(" + excess + ">0,(" + excess + ")*" + conductance + ",0)";
     }
 
     private static AcComponent.IdealDiode idealDiode(String name, Map<String, String> expressions, Sheet sheet) {

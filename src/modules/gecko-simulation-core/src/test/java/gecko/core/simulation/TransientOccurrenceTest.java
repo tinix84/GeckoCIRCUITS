@@ -284,6 +284,9 @@ class TransientOccurrenceTest {
                 + place("ind", "L1", "100u Rser=1", 600, 0, "16 16 p", "16 96 0")
                 + place("ind", "L2", "25u Rser=0", 800, 0, "16 16 q", "16 96 0")
                 + place("res", "R4", "50", 1000, 0, "16 16 q", "16 96 0")
+                // A saved behavioural source on the root sheet has no label tokens.
+                + place("bv", "B1", "V=2*V(nb)", 1800, 0, "0 16 twice", "0 96 0")
+                + place("res", "R8", "1k", 2000, 0, "16 16 twice", "16 96 0")
                 // The result records only the nodes of root parts.
                 + place("res", "R5", "1G", 1200, 0, "16 16 na", "16 96 0")
                 + place("res", "R6", "1G", 1400, 0, "16 16 nb", "16 96 0")
@@ -312,6 +315,7 @@ class TransientOccurrenceTest {
             int index = java.util.stream.IntStream.range(0, time.length).filter(i -> time[i] >= row[0] - 1e-13).findFirst().orElseThrow();
             var labels = List.of("na", "nb", "nd", "q");
             for (int i = 0; i < 4; i++) {
+                if (i == 1) assertEquals(2 * row[2], result.getSignalData(names.indexOf("V_twice"))[index], 8e-3);
                 assertEquals(row[i + 1], result.getSignalData(names.indexOf("V_" + labels.get(i)))[index], 4e-3,
                         labels.get(i) + " at " + row[0]);
             }
