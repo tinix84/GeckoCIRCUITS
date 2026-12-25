@@ -245,7 +245,7 @@ public final class LtspiceImporter {
         var names = Map.of(SpicePorts.RES, "res.asy", SpicePorts.CAP, "cap.asy",
                 SpicePorts.VOLTAGE, "voltage.asy", SpicePorts.E, "e.asy",
                 SpicePorts.IND, "ind.asy", SpicePorts.CURRENT, "current.asy", SpicePorts.G, "g.asy",
-                SpicePorts.DIODE, "diode.asy");
+                SpicePorts.DIODE, "diode.asy", SpicePorts.TLINE, "tline.asy");
         // A controlled source comes from e or e2 (g or g2); check the stock symbols actually placed.
         var placedKinds = new HashSet<>(state.placedKinds);
         rootSheet.primitives().forEach(placed -> placedKinds.add(placed.symbol().kind().toLowerCase(Locale.ROOT)));
@@ -1243,6 +1243,7 @@ public final class LtspiceImporter {
                 || stock && fields[1].equalsIgnoreCase("Value") && fields[2].equalsIgnoreCase(switch (prefix) {
                     case "QN" -> "NPN";
                     case "QP" -> "PNP";
+                    case "T" -> "Td=50n Z0=50";
                     default -> prefix;
                 }))) return;
         throw new IllegalArgumentException(path + ":" + lineNumber + " Unsupported ASY electrical attribute " + line.strip());

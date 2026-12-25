@@ -34,7 +34,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
     public enum RunMode { AC, CORE_TRANSIENT, LEGACY }
 
     /** One device law. It states every fact that its callers need, so a new law does not compile without them (ADR-0034). */
-    public sealed interface Law permits Passive, Inductance, Voltage, Current, Controlled, Transconductance, IdealDiode, ExponentialDiode, Bipolar, Mosfet, Behavioural, Charge {
+    public sealed interface Law permits Passive, Inductance, Voltage, Current, Controlled, Transconductance, TransmissionLine, IdealDiode, ExponentialDiode, Bipolar, Mosfet, Behavioural, Charge {
         /** The name of the law in a message to the user. */
         String displayName();
 
@@ -105,6 +105,7 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
             Map.entry("GAIN", new SavedForm(1, f -> new Controlled(f.get(0), false))),
             Map.entry("LAPLACE", new SavedForm(1, f -> new Controlled(f.get(0), true))),
             Map.entry("VCCS_V1", new SavedForm(1, f -> new Transconductance(f.get(0)))),
+            Map.entry("TRANSMISSION_LINE_V1", new SavedForm(2, f -> new TransmissionLine(f.get(0), f.get(1)))),
             Map.entry("IDEAL_DIODE_V1", new SavedForm(5, f -> new IdealDiode(f.get(0), f.get(1), f.get(2), f.get(3),
                     AcInputOrigin.valueOf(f.get(4))))),
             Map.entry("EXPONENTIAL_DIODE_V1", new SavedForm(5, f -> new ExponentialDiode(f.get(0), f.get(1), f.get(2),
@@ -329,6 +330,42 @@ public record AcComponent(String instance, List<Integer> spiceOrders, List<Strin
         @Override
         public List<String> labels(Map<String, String> parameters, SpicePorts type) {
             return List.of("AC " + engineering(magnitude, parameters) + " A ∠ " + engineering(phaseDegrees, parameters) + "°");
+        }
+    }
+
+    /** A lossless transmission line with the SPICE terminals of port 1 and then of port 2 (ADR-0042). */
+    public record TransmissionLine(String impedance, String delay) implements Law {
+        public TransmissionLine {
+            if (impedance.isBlank() || delay.isBlank()) throw new IllegalArgumentException("Require Z0 and Td for a transmission line.");
+        }
+
+        /** @return the characteristic impedance in ohms */
+        public double ohms(Map<String, String> parameters) { return positive(impedance, parameters, "Z0"); }
+
+        /** @return the delay in seconds */
+        public double seconds(Map<String, String> parameters) { return positive(delay, parameters, "Td"); }
+
+        private static double positive(String expression, Map<String, String> parameters, String name) {
+            double value = SpiceValue.evaluate(expression, parameters);
+            if (!(value > 0)) throw new IllegalArgumentException("Require a positive " + name + " for a transmission line.");
+            return value;
+        }
+
+        @Override public String displayName() { return "transmission line"; }
+        @Override public Set<RunMode> runModes() { return Set.of(RunMode.AC); }
+        @Override public int terminalCount() { return 4; }
+        @Override public List<String> savedFields() { return List.of("TRANSMISSION_LINE_V1", impedance, delay); }
+        @Override public List<Integer> nativeSlots() { return List.of(); }
+
+        @Override
+        public void validate(Map<String, String> parameters) {
+            ohms(parameters);
+            seconds(parameters);
+        }
+
+        @Override
+        public List<String> labels(Map<String, String> parameters, SpicePorts type) {
+            return List.of("Z0 = " + engineering(ohms(parameters)) + " Ω", "Td = " + engineering(seconds(parameters)) + " s");
         }
     }
 

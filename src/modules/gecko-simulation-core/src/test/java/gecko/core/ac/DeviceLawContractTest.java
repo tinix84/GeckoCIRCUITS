@@ -41,6 +41,7 @@ class DeviceLawContractTest {
                 new Row(new AcComponent.Controlled("{x}", false), "voltage-controlled voltage source", 4, "GAIN|{x}", AC_ONLY, "Gain = 2", 0),
                 new Row(new AcComponent.Controlled("{x}/(1+s)", true), "voltage-controlled voltage source", 4, "LAPLACE|{x}/(1+s)", AC_ONLY, ""),
                 new Row(new AcComponent.Transconductance("{x}"), "voltage-controlled current source", 4, "VCCS_V1|{x}", AC_ONLY, "gm = 2 S", 0),
+                new Row(new AcComponent.TransmissionLine("50", "{x}"), "transmission line", 4, "TRANSMISSION_LINE_V1|50|{x}", AC_ONLY, "Z0 = 50 Ω|Td = 2 s"),
                 new Row(new AcComponent.IdealDiode("d", "{x}", "1m", "1Meg", AcInputOrigin.LEGACY), "ideal diode", 2, "IDEAL_DIODE_V1|d|{x}|1m|1Meg|LEGACY", AC_ONLY, "d Vfwd = 2 V", 1, 2, 3),
                 new Row(new AcComponent.ExponentialDiode("d", "{x}", "1", "0.1", "1n"), "exponential diode", 2, "EXPONENTIAL_DIODE_V2|d|{x}|1|0.1|1n|0|1|0.5", AC_ONLY, "d (exponential AC)"),
                 new Row(new AcComponent.ExponentialDiode("d", "{x}", "1", "0.1", "1n", "2p", "0.8", "0.5", "100", "1m"),

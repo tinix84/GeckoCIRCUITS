@@ -198,7 +198,15 @@ def gecko_traces(result, netlist):
         elif nodes and not group['ground'] and nodes != {'0'}:
             traces[f'v({nodes.pop()})'] = wave(group['voltageV'])
     for current in result['currents']:
-        traces.setdefault(trace_key(f'I({current["instance"]})'), wave(current['currentA']))
+        values = wave(current['currentA'])
+        line = re.fullmatch(r'(.+) port ([12])', current['instance'])
+        if line:
+            # LTspice writes the four pin currents of T1 as Ia to Id. Pins c and d return the port currents.
+            into, out = ('a', 'c') if line[2] == '1' else ('b', 'd')
+            traces[trace_key(f'I{into}({line[1]})')] = values
+            traces[trace_key(f'I{out}({line[1]})')] = [-value for value in values]
+        else:
+            traces.setdefault(trace_key(f'I({current["instance"]})'), values)
     for port in (result.get('hierarchy') or {}).get('ports', []):
         if not port['external']['occurrencePath']:
             key = trace_key(f'Ix({port["external"]["instance"]}:{port["internal"]["instance"]})')

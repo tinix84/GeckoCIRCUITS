@@ -26,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.TreeMap;
 import java.util.function.DoubleUnaryOperator;
@@ -231,8 +232,9 @@ public final class SpiceImporter {
                         ? (Character.toUpperCase(behaviour.charAt(0)) == 'I' ? SpicePorts.CURRENT : SpicePorts.VOLTAGE)
                         : placement == null ? SpicePorts.find(Character.toUpperCase(name.charAt(0)))
                         : SpicePorts.find("LK", placement.getType());
-                if (descriptor == SpicePorts.G && !ac) {
-                    issue(model, line, "UNSUPPORTED_ELEMENT", name, "Use AC analysis for voltage-controlled current source " + name + ".");
+                if ((descriptor == SpicePorts.G || descriptor == SpicePorts.TLINE) && !ac) {
+                    issue(model, line, "UNSUPPORTED_ELEMENT", name, "Use AC analysis for "
+                            + (descriptor == SpicePorts.G ? "voltage-controlled current source " : "transmission line ") + name + ".");
                     continue;
                 }
                 if (descriptor == null || descriptor == SpicePorts.E && !ac
@@ -242,7 +244,7 @@ public final class SpiceImporter {
                     continue;
                 }
                 char kind = descriptor.designator();
-                if (origin.tested() && "RLCVIEGD".indexOf(kind) < 0) {
+                if (origin.tested() && "RLCVIEGDT".indexOf(kind) < 0) {
                     throw new IllegalArgumentException("The selected ASC profile requires a supported linear component.");
                 }
                 String positive = node(nodes, fields[1]), negative = node(nodes, fields[2]);
@@ -257,6 +259,7 @@ public final class SpiceImporter {
                     case 'R', 'L', 'C' -> passive(sheet, element);
                     case 'V', 'I' -> independentSource(sheet, element);
                     case 'E', 'G' -> controlledSource(sheet, element);
+                    case 'T' -> transmissionLine(sheet, element);
                     case 'D' -> diode(sheet, element);
                     case 'M' -> mosfet(sheet, element);
                     case 'Q' -> bipolar(sheet, element);
@@ -485,6 +488,20 @@ public final class SpiceImporter {
             law = new AcComponent.Controlled(expression, laplace);
             element.data().setNumericParameters(new double[]{0});
         }
+        return new Conversion(law, aliases, Map.of());
+    }
+
+    /** Converts T, the lossless line with Z0 and Td (ADR-0042). */
+    private static Conversion transmissionLine(Sheet sheet, Element element) {
+        String[] tail = element.spec().split("\\s+", 3);
+        var args = new HashMap<String, String>();
+        if (tail.length != 3 || !assignments(tail[2], args) || !args.keySet().equals(Set.of("z0", "td"))) {
+            throw new IllegalArgumentException("Require four nodes, Z0 and Td for a transmission line.");
+        }
+        var aliases = List.of(element.positive(), element.negative(), node(sheet.nodes(), tail[0]), node(sheet.nodes(), tail[1]));
+        assignPorts(element.data(), element.descriptor(), aliases);
+        var law = new AcComponent.TransmissionLine(args.get("z0"), args.get("td"));
+        law.validate(sheet.parameters());
         return new Conversion(law, aliases, Map.of());
     }
 

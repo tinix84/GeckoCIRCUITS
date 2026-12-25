@@ -295,13 +295,13 @@ class NativeAcHierarchyTest {
         var model = fixture(Map.of(
                 "wrapper.asc", text -> text.replace("series={caller}", "series={caller} delay=1u"),
                 "leaf.asc", text -> text + """
-                        SYMBOL tline 432 64 R0
+                        SYMBOL ltline 432 64 R0
                         SYMATTR InstName T1
                         SYMATTR Value Td={Delay} Z0=50
                         """));
         assertEquals(List.of(1000.0, 4000.0), seriesSlots(model));
         assertTrue(model.getConversionIssues().stream().anyMatch(issue -> issue.component().equals("T1")
-                && issue.message().contains("tline")), model.getConversionIssues().toString());
+                && issue.message().contains("ltline")), model.getConversionIssues().toString());
     }
 
     @Test void checksRequiredOverridesWhenReadingNativeAcData() throws Exception {

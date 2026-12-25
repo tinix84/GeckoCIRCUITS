@@ -90,12 +90,14 @@ class TraceMappingTest(TestCase):
             dict(ground=False, physicalMembers=[self.member('X2', 3, kind='PARENT_PIN')], voltageV=[[3, 4]]),
             dict(ground=False, physicalMembers=[self.member('R1', 2, ['X2'])], voltageV=[[5, 6]]),
             dict(ground=True, physicalMembers=[self.member('R1', 2)], voltageV=[[0, 0]])],
-            currents=[dict(instance='Supply', currentA=[[7, 8]]), dict(instance='X2:R1', currentA=[[9, 0]])],
+            currents=[dict(instance='Supply', currentA=[[7, 8]]), dict(instance='X2:R1', currentA=[[9, 0]]),
+                      dict(instance='T1 port 2', currentA=[[2, 3]])],
             hierarchy=dict(ports=[dict(external=dict(instance='X2', occurrencePath=[]), internal=dict(instance='OUT'),
                                        currentIntoChildA=[[1, 1]])]))
         traces = gecko_traces(result, self.NET)
         self.assertEqual(traces, {'v(n001)': [1 + 2j], 'v(out)': [3 + 4j], 'i(supply)': [7 + 8j],
-                                  'i(x2:r1)': [9 + 0j], 'ix(x2:out)': [1 + 1j]})
+                                  'i(x2:r1)': [9 + 0j], 'ix(x2:out)': [1 + 1j],
+                                  'ib(t1)': [2 + 3j], 'id(t1)': [-2 - 3j]})
         self.assertEqual(trace_key('I(V§Supply)'), 'i(supply)')
 
     def test_a_group_spanning_two_ltspice_nodes_is_a_failure(self):

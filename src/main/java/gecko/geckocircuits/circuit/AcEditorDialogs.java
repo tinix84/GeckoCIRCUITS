@@ -190,6 +190,15 @@ public final class AcEditorDialogs {
                     return new AcComponent.Transconductance(text);
                 };
             }
+            case AcComponent.TransmissionLine law -> {
+                var impedance = addField(fields, "Characteristic impedance Z0 (Ω)", law.impedance());
+                var delay = addField(fields, "Delay Td (s)", law.delay());
+                updatedLaw = () -> {
+                    var edited = new AcComponent.TransmissionLine(impedance.getText().strip(), delay.getText().strip());
+                    edited.validate(parameters);
+                    return edited;
+                };
+            }
             case AcComponent.Controlled law -> {
                 var expression = addField(fields, "Voltage gain", law.expression());
                 var laplace = new JCheckBox("Use Laplace variable s", law.laplace());

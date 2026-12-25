@@ -31,10 +31,16 @@ public final class AcExecutionPlan {
     /** The immittance is the admittance of a branch without a current row and the series impedance of a branch with one. */
     private record Branch(String instance, int positive, int negative, int sensePositive, int senseNegative,
                           int currentRow, SpiceValue.Transfer immittance, double capacitance,
-                          SpiceValue.Transfer gain, Complex excitation, double dc) {
+                          SpiceValue.Transfer gain, Complex excitation, double dc, CurrentSense sense) {
+        Branch(String instance, int positive, int negative, int sensePositive, int senseNegative, int currentRow,
+               SpiceValue.Transfer immittance, double capacitance, SpiceValue.Transfer gain, Complex excitation, double dc) {
+            this(instance, positive, negative, sensePositive, senseNegative, currentRow,
+                    immittance, capacitance, gain, excitation, dc, null);
+        }
+
         Branch withExcitation(double value) {
             return new Branch(instance, positive, negative, sensePositive, senseNegative, currentRow,
-                    immittance, capacitance, gain, new Complex(value, 0), dc);
+                    immittance, capacitance, gain, new Complex(value, 0), dc, sense);
         }
 
         Branch withConductance(double value) {
@@ -47,24 +53,31 @@ public final class AcExecutionPlan {
                     s -> new Complex(HOLD_RESISTANCE, 0), 0, null, Complex.ZERO, volts);
         }
 
-        /** @return the source that replaces a Laplace source in the DC bias. As in LTspice, a gain that is not finite at DC is zero. */
+        /** @return the source that replaces a frequency-dependent source in the DC bias. As in LTspice, a gain that is not finite at DC is zero. */
         Branch atDc() {
+            return new Branch(instance, positive, negative, sensePositive, senseNegative, currentRow, immittance, capacitance,
+                    constantAtDc(gain), excitation, dc, sense == null ? null : new CurrentSense(sense.row, constantAtDc(sense.impedance)));
+        }
+
+        private static SpiceValue.Transfer constantAtDc(SpiceValue.Transfer transfer) {
             Complex value;
             try {
-                value = gain.evaluate(Complex.ZERO);
+                value = transfer.evaluate(Complex.ZERO);
             } catch (IllegalArgumentException | ArithmeticException notFinite) {
                 value = Complex.ZERO;
             }
             var constant = value;
-            return new Branch(instance, positive, negative, sensePositive, senseNegative, currentRow,
-                    immittance, capacitance, ignored -> constant, excitation, dc);
+            return ignored -> constant;
         }
 
         Branch withAdmittance(SpiceValue.Transfer value) {
             return new Branch(instance, positive, negative, sensePositive, senseNegative, currentRow,
-                    value, capacitance, gain, excitation, dc);
+                    value, capacitance, gain, excitation, dc, sense);
         }
     }
+
+    /** A voltage in the row of a branch, in proportion to the current of a different row. */
+    private record CurrentSense(int row, SpiceValue.Transfer impedance) { }
 
     /** An inductor that a coupling names, with its solved branch current. */
     private record Winding(int currentRow, double henries) { }
@@ -340,7 +353,7 @@ public final class AcExecutionPlan {
         var coupledIdentifiers = new HashSet<Long>();
         for (var coupling : couplings) coupledIdentifiers.addAll(InductorCoupling.windings(coupling));
         var windings = new LinkedHashMap<Long, Winding>();
-        var laplaceSources = new ArrayList<Integer>();
+        var atDc = new ArrayList<Integer>();
         int nextCurrent = voltageRows;
         for (var component : model.getCircuitComponents()) {
             var componentIdentity = topology.identity(component);
@@ -355,7 +368,7 @@ public final class AcExecutionPlan {
             SpicePorts type = SpicePorts.find("LK", component.getType());
             if (type != SpicePorts.RES && type != SpicePorts.CAP && type != SpicePorts.IND
                     && type != SpicePorts.VOLTAGE && type != SpicePorts.CURRENT && type != SpicePorts.E && type != SpicePorts.G
-                    && type != SpicePorts.DIODE && type != SpicePorts.BJT) {
+                    && type != SpicePorts.TLINE && type != SpicePorts.DIODE && type != SpicePorts.BJT) {
                 throw new IllegalArgumentException("Unsupported AC component: " + component.getName());
             }
             if (owned == null) owned = legacy(component, type);
@@ -441,6 +454,21 @@ public final class AcExecutionPlan {
                     prepared.add(new Branch(instance, ports[0], ports[1], ports[2], ports[3],
                             -1, null, 0, ignored -> transconductance, Complex.ZERO, 0));
                 }
+                case AcComponent.TransmissionLine law -> {
+                    if (type != SpicePorts.TLINE) throw wrongLaw(owned);
+                    double ohms = law.ohms(parameters), delay = law.seconds(parameters);
+                    // V1 = Z0 I1 + exp(-s Td) (V2 + Z0 I2), and the same with the ports exchanged (ADR-0042).
+                    for (int port = 0; port < 2; port++) {
+                        int near = 2 * port, far = 2 - near, row = nextCurrent + port, farRow = nextCurrent + 1 - port;
+                        atDc.add(prepared.size());
+                        prepared.add(new Branch(instance + " port " + (port + 1), ports[near], ports[near + 1], ports[far], ports[far + 1],
+                                row, s -> new Complex(ohms, 0), 0, s -> s.scale(-delay).exponential(), Complex.ZERO, 0,
+                                new CurrentSense(farRow, s -> s.scale(-delay).exponential().scale(ohms))));
+                        traceBindings.addBranch(terminalIds[near], terminalIds[near + 1]);
+                    }
+                    nextCurrent += 2;
+                    continue;
+                }
                 case AcComponent.IdealDiode law -> {
                     if (type != SpicePorts.DIODE) throw wrongLaw(owned);
                     if (law.offResistance().isBlank() && (model.getAcProvenance() == null
@@ -487,7 +515,7 @@ public final class AcExecutionPlan {
                     if (type != SpicePorts.E) throw wrongLaw(owned);
                     SpiceValue.Transfer gain;
                     if (law.laplace()) {
-                        laplaceSources.add(prepared.size());
+                        atDc.add(prepared.size());
                         gain = SpiceValue.transfer(law.expression(), parameters);
                         gain.evaluate(new Complex(0, 2 * Math.PI * frequencies[0]));
                     } else {
@@ -529,7 +557,7 @@ public final class AcExecutionPlan {
         // One or two ideal diodes alone have a direct solution for each combination of segments.
         boolean enumerate = exponentialDiodes.isEmpty() && diodes.size() <= 2;
         var replaced = new HashMap<Integer, Branch>();
-        laplaceSources.forEach(index -> replaced.put(index, prepared.set(index, prepared.get(index).atDc())));
+        atDc.forEach(index -> replaced.put(index, prepared.set(index, prepared.get(index).atDc())));
         held.forEach((index, volts) -> replaced.put(index, prepared.set(index, prepared.get(index).heldAt(volts))));
         Complex[] bias = null;
         if (bipolars.isEmpty()) {
@@ -1176,6 +1204,7 @@ public final class AcExecutionPlan {
                 add(a, i, branch.sensePositive, h.scale(-1));
                 add(a, i, branch.senseNegative, h);
             }
+            if (branch.sense != null) add(a, i, branch.sense.row, branch.sense.impedance.evaluate(s).scale(-1));
             b[i] = branch.excitation;
         }
     }
