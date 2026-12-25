@@ -497,6 +497,12 @@ class LtspiceImporterTest {
         }
     }
 
+    @Test void recordsAFourierDirectiveAsANote() throws Exception {
+        var issues = roundTrip(convert(fixture("rc.asc") + "\nTEXT 0 224 Left 2 !.four 50 10 -1 V(out)")).getConversionIssues();
+        assertEquals(List.of("IGNORED_DIRECTIVE"), issues.stream().map(issue -> issue.code()).toList());
+        assertTrue(issues.getFirst().note());
+    }
+
     @Test void bareParameterLoggingStillRequiresAnAdmittedAnalysis() throws Exception {
         String source = fixture("rc.asc");
         String option = "\nTEXT 0 224 Left 2 !.options logparams";

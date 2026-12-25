@@ -196,6 +196,12 @@ public final class SpiceImporter {
                     continue;
                 }
             }
+            if (directive.equals(".four")) {
+                model.addConversionIssue(new ImportIssue(ImportIssue.IGNORED_DIRECTIVE, "SPICE", directive,
+                        "The import ignores \"" + text.strip() + "\". It evaluates results and does not change the circuit.",
+                        model.getFilePath() + ":" + line.number(), false));
+                continue;
+            }
             if (text.startsWith(".")) {
                 issue(model, line, "UNSUPPORTED_DIRECTIVE", directive, "The analysis or directive is unsupported.");
                 continue;
