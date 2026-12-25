@@ -8,6 +8,8 @@ python3 -B scripts/m6/accept.py --analysis ac --ids 106,113 --output-dir /mnt/d/
 python3 -B scripts/m6/accept.py --analysis ac --ids all --output-dir /mnt/d/claude-m6/my-new-run
 ```
 
+`--ids` also takes a tier: `--analysis ac --ids A` or `--analysis tran --ids B`.
+
 Each case runs four stages, each with its own timeout (`--timeout`, default 300 s):
 `import` (importer `Main` with the 26.1.1 profile, then reopen in core),
 `ltspice` (`LTspice.exe -b` on the unchanged schematic),
@@ -32,6 +34,19 @@ A first or last sample that differs from a window bound by rounding only (1e-12 
 
 The output folder holds `results.jsonl` (one row per case, written as the batch runs), `summary.json` and `summary.md` (failures grouped by stage and normalised message, largest group first) and `cases/<id>/` with every intermediate file.
 The command writes nothing outside the output folder. Windows temp, `%APPDATA%` and `%LOCALAPPDATA%` for LTspice point into it, and the batch stops when its drive has under 3 GB free.
+
+## Tier inventory
+
+`tiers.csv` gives the tier (A, B or C) of each of the 379 declared analyses, with the device that decides it. The tier rule is in #48.
+`classify.py` writes the file. It expands each schematic of the pinned archive and runs no simulation.
+
+```bash
+python3 -B scripts/m6/classify.py --check   # compare with tiers.csv, write nothing
+python3 -B scripts/m6/classify.py           # write tiers.csv again after a change of the tier rule
+```
+
+The command prints each model that it cannot resolve. The encrypted vendor models of ids 015, 016, 017, 061 and 244 stay unresolved and count as vendor semiconductor subcircuits. Id 354 uses a diode model that the schematic does not define.
+The tier does not depend on what GeckoCIRCUITS supports. A batch run shows what `main` supports.
 
 # M6 archive scoreboard
 

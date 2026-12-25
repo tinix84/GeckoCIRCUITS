@@ -30,6 +30,10 @@ from transient_compare import compare as compare_transient
 
 REPO = Path(__file__).resolve().parents[2]
 EVIDENCE = Path('/mnt/d/codex-evidence/gecko-m6-20261124')
+ARCHIVE = Path.home() / 'claude_wsl/gecko-verification/m6-evidence-20261124/LTspice_SMPS.zip'
+INVENTORY = EVIDENCE / 'archive-import-batch-01' / 'combined-classification.json'
+LTSPICE_STOCK = EVIDENCE / 'adi-ltspice-26_1_1' / 'stock' / 'lib'
+TIERS = Path(__file__).with_name('tiers.csv')
 PROFILE = 'ltspice-26.1.1-normal-27c-v1'
 MIN_FREE = 3_000_000_000
 FREQUENCY_RTOL = 1e-12  # Same grid tolerance as the hand qualifications of ID106 to ID119.
@@ -579,7 +583,11 @@ def markdown(summary, rows):
 
 def select(inventory, analysis, ids):
     prefix = '.' + analysis
-    wanted = None if ids == 'all' else {int(value) for value in ids.split(',')}
+    if ids in ('A', 'B', 'C'):
+        with TIERS.open(newline='', encoding='utf-8') as stream:
+            wanted = {int(row['id']) for row in csv.DictReader(stream) if row['tier'] == ids and row['type'] == prefix}
+    else:
+        wanted = None if ids == 'all' else {int(value) for value in ids.split(',')}
     cases = []
     for item in inventory:
         directives = [d for d in item['original_analyses'] if d.split()[0].casefold() == prefix]
@@ -626,17 +634,15 @@ def prepare(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--analysis', choices=['ac', 'tran'], required=True)
-    parser.add_argument('--ids', required=True, help='"all" or comma-separated archive ids, e.g. 106,113')
+    parser.add_argument('--ids', required=True, help='"all", a tier of tiers.csv (A, B, C), or comma-separated archive ids, e.g. 106,113')
     parser.add_argument('--output-dir', type=Path, required=True, help='new folder on D:')
     parser.add_argument('--timeout', type=int, default=300, help='seconds per stage')
-    parser.add_argument('--inventory', type=Path,
-                        default=EVIDENCE / 'archive-import-batch-01' / 'combined-classification.json')
-    parser.add_argument('--archive', type=Path,
-                        default=Path.home() / 'claude_wsl/gecko-verification/m6-evidence-20261124/LTspice_SMPS.zip')
+    parser.add_argument('--inventory', type=Path, default=INVENTORY)
+    parser.add_argument('--archive', type=Path, default=ARCHIVE)
     parser.add_argument('--jar', type=Path,
                         default=REPO / 'src/modules/gecko-simulation-core/target/gecko-simulation-core-1.0-SNAPSHOT.jar')
     parser.add_argument('--ltspice', type=Path, default=EVIDENCE / 'adi-ltspice-26_1_1' / 'portable' / 'LTspice.exe')
-    parser.add_argument('--ltspice-stock', type=Path, default=EVIDENCE / 'adi-ltspice-26_1_1' / 'stock' / 'lib')
+    parser.add_argument('--ltspice-stock', type=Path, default=LTSPICE_STOCK)
     args = parser.parse_args(argv)
     cases = select(json.loads(args.inventory.read_text(encoding='utf-8')), args.analysis, args.ids)
     if not cases:
