@@ -527,10 +527,10 @@ class NativeAcTest {
 
     @Test
     void aLongSweepKeepsTheFrequencyOrderOfItsParallelSolves() {
-        var sweep = solve(spice(".ac dec 1000 10 100\nVdrive src 0 AC 1\nRtest src out 1\nLtest out 0 1m"));
+        var sweep = solve(spice(".ac dec 1000 10 100\nVdrive src 0 AC 1\nRtest src out 1\nLtest out 0 1m Rser=1"));
         assertEquals(1001, sweep.frequencyHz().size());
         for (int i = 0; i < 1001; i++) {
-            var impedance = new Complex(1, 2 * Math.PI * sweep.frequencyHz().get(i) * 1e-3);
+            var impedance = new Complex(2, 2 * Math.PI * sweep.frequencyHz().get(i) * 1e-3);
             close(Complex.ONE.divide(impedance), current(sweep, "Rtest", i));
         }
     }
