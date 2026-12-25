@@ -1,4 +1,5 @@
 import gzip
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import threading
@@ -113,7 +114,9 @@ class TraceMappingTest(TestCase):
                       dict(instance='Q1 collector', currentA=[[4, 5]])],
             hierarchy=dict(ports=[dict(external=dict(instance='X2', occurrencePath=[]), internal=dict(instance='OUT'),
                                        currentIntoChildA=[[1, 1]])]))
-        traces = gecko_traces(result, self.NET)
+        with TemporaryDirectory() as name:
+            (Path(name) / 'gecko-ac.json').write_text(json.dumps(result))
+            traces = gecko_traces(accept.read_gecko(Path(name) / 'gecko-ac.json'), self.NET)
         self.assertEqual(traces, {'v(n001)': [1 + 2j], 'v(out)': [3 + 4j], 'i(supply)': [7 + 8j],
                                   'i(x2:r1)': [9 + 0j], 'ix(x2:out)': [1 + 1j],
                                   'ib(t1)': [2 + 3j], 'id(t1)': [-2 - 3j],
