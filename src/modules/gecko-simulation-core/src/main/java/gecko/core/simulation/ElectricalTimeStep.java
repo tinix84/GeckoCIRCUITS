@@ -243,7 +243,7 @@ final class ElectricalTimeStep {
 
     /**
      * Solves up to a time. A step where the nonlinear solve finds no solution becomes two half steps, because a
-     * comparator loop or a fast node can have a solution only near its previous state (ADR-0032).
+     * comparator loop or a fast node can have a solution only near its previous state (ADR-0033).
      *
      * @return the width of the last part, which the caller commits
      */

@@ -27,7 +27,7 @@ public final class DampedNewton {
         Trial<S> evaluate(double[] solution);
 
         /**
-         * @return the undamped Newton solution from the trial. {@link #evaluate} must not change this array. The next
+         * @return the undamped Newton solution from the trial, or null if the linear system has no finite solution. {@link #evaluate} must not change this array. The next
          *         call of this method can use it again.
          */
         double[] step(Trial<S> trial);
@@ -53,6 +53,7 @@ public final class DampedNewton {
         Trial<S> trial = start;
         for (int solves = 1; ; solves++) {
             double[] next = problem.step(trial);
+            if (next == null) return new Result<>(trial, Status.STALLED);
             if (problem.converged(trial, next)) return new Result<>(trial, Status.CONVERGED);
             if (solves >= limit) return new Result<>(trial, Status.LIMIT);
             Trial<S> accepted = damp(problem, trial, next, descend);
@@ -70,6 +71,7 @@ public final class DampedNewton {
         Trial<S> trial = start;
         for (int solves = 1; ; solves++) {
             double[] next = problem.step(trial);
+            if (next == null) return new Result<>(trial, Status.STALLED);
             if (problem.converged(trial, next)) return new Result<>(trial, Status.CONVERGED);
             if (solves >= limit) return new Result<>(trial, Status.LIMIT);
             Trial<S> accepted = null;

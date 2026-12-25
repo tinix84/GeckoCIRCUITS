@@ -147,6 +147,9 @@ public class InitialConditionSolver {
         int[] x = new int[count], y = new int[count], sources = new int[count];
         double[][] parameters = new double[count][];
         int sourceCount = 0;
+        int[] parents = new int[netlist.getNodeMax() + 1];
+        Arrays.setAll(parents, node -> node);
+        double[] offsets = new double[parents.length];
         for (int i = 0; i < count; i++) {
             CircuitTypCore original = netlist.getType(i);
             types[i] = original;
@@ -164,6 +167,11 @@ public class InitialConditionSolver {
                 parameters[i] = new double[13];
                 parameters[i][0] = SourceType.QUELLE_DC_NEW;
                 parameters[i][1] = initial;
+                if (types[i] == CircuitTypCore.LK_U && closesCapacitorLoop(parents, offsets, x[i], y[i], initial)) {
+                    // The other capacitors of the loop already set this voltage. One more source makes the matrix singular.
+                    types[i] = CircuitTypCore.LK_I;
+                    parameters[i][1] = 0;
+                }
             }
             boolean voltageSource = types[i] == CircuitTypCore.LK_U || types[i] == CircuitTypCore.TH_TEMP
                     || types[i] == CircuitTypCore.REL_MMF || types[i] == CircuitTypCore.LK_LKOP2;
@@ -427,6 +435,25 @@ public class InitialConditionSolver {
 
     private static boolean isDiodeFamily(CircuitTypCore type) {
         return type == CircuitTypCore.LK_D || type == CircuitTypCore.LK_THYR || type == CircuitTypCore.LK_IGBT;
+    }
+
+    /**
+     * Adds a capacitor to the trees of capacitors that are already sources.
+     *
+     * @param parents the tree parent of each node
+     * @param offsets the voltage of each node above its tree parent
+     * @return whether the capacitor closes a loop whose initial voltages agree. A loop with different voltages stays
+     *         in the network, so the solve refuses it.
+     */
+    private static boolean closesCapacitorLoop(int[] parents, double[] offsets, int x, int y, double voltage) {
+        double plus = 0, minus = 0;
+        int plusRoot = x, minusRoot = y;
+        for (; parents[plusRoot] != plusRoot; plusRoot = parents[plusRoot]) plus += offsets[plusRoot];
+        for (; parents[minusRoot] != minusRoot; minusRoot = parents[minusRoot]) minus += offsets[minusRoot];
+        if (plusRoot == minusRoot) return Math.abs(plus - minus - voltage) <= 1e-9 * Math.max(1, Math.abs(voltage));
+        parents[plusRoot] = minusRoot;
+        offsets[plusRoot] = voltage + minus - plus;
+        return false;
     }
 
     private static boolean hasInductorCutset(INetList netlist) {

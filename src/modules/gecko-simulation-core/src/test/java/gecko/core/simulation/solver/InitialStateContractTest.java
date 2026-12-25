@@ -52,6 +52,25 @@ class InitialStateContractTest {
         assertEquals(-2, matrix.getIALT()[2], 1e-12);
     }
 
+    @Test
+    void startsALoopOfCapacitorsWithInitialVoltagesThatAgree() {
+        var matrix = capacitorLoop(1.5);
+        assertEquals(2, matrix.getPALT()[1] - matrix.getPALT()[0], 1e-12);
+        assertEquals(1.5, matrix.getPALT()[2] - matrix.getPALT()[0], 1e-12);
+        assertThrows(RuntimeException.class, () -> capacitorLoop(1));
+    }
+
+    private static MatrixSolver capacitorLoop(double last) {
+        var netlist = new CircuitNetlist();
+        netlist.initNetlist(new CircuitTypCore[]{CircuitTypCore.LK_C, CircuitTypCore.LK_C, CircuitTypCore.LK_C},
+                new int[]{1, 1, 2}, new int[]{0, 2, 0}, new int[]{-1, -1, -1},
+                new double[][]{{1e-6, 2}, {1e-6, 0.5}, {1e-6, last}}, 2, 0, 3);
+        var matrix = new MatrixSolver(SolverType.SOLVER_BE);
+        matrix.initializeMatrices(2, 0, 3);
+        new InitialConditionSolver(SolverType.SOLVER_BE).setDialogInitialConditions(matrix, netlist);
+        return matrix;
+    }
+
     static CircuitNetlist saved(CircuitTypCore type, int x, int y, double[] values) {
         var netlist = new CircuitNetlist();
         netlist.initNetlist(new CircuitTypCore[]{type}, new int[]{x}, new int[]{y},

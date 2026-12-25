@@ -145,6 +145,16 @@ class DampedNewtonTest {
         assertEquals(List.of(10.0, 100.0, 0.0), errors);
     }
 
+    @Test
+    void stallsWhenTheLinearSystemHasNoSolution() {
+        var singular = new Scalar(x -> x - 1, x -> 1) {
+            @Override public double[] step(DampedNewton.Trial<Void> trial) { return null; }
+        };
+        assertEquals(DampedNewton.Status.STALLED, singular.solve(0, 50).status());
+        var start = singular.evaluate(new double[1]);
+        assertEquals(DampedNewton.Status.STALLED, DampedNewton.solveUndamped(singular, start, 50).status());
+    }
+
     private static int limit(double x) { return Double.compare(1000 * (5 - x), Math.clamp(1000 * (5 - x), 0.1, 10)); }
 
     @Test

@@ -26,8 +26,9 @@ final class TransientSemiconductors {
     static final class Nonconvergence extends IllegalArgumentException {
         private static final long serialVersionUID = 1L;
 
-        Nonconvergence(double time, double step, double residual) {
-            super("The transient semiconductor solve did not converge at " + time + " s with step " + step + " s and residual " + residual + ".");
+        Nonconvergence(double time, double step, double residual, RuntimeException unsolved) {
+            super("The transient semiconductor solve did not converge at " + time + " s with step " + step + " s and residual " + residual + "."
+                    + (unsolved == null ? "" : " A linear solve failed: " + unsolved.getMessage()), unsolved);
         }
     }
 
@@ -183,6 +184,7 @@ final class TransientSemiconductors {
             stamped.conductances[i] = 1 / netlist.getParameter(devices.get(i).element)[0];
         }
         for (int i = 0; i < sources.size(); i++) stamped.sourceSlopes[i] = new double[sources.get(i).probes.plus().length];
+        var unsolved = new RuntimeException[1];
         var problem = new DampedNewton.Problem<Laws>() {
             @Override public DampedNewton.Trial<Laws> evaluate(double[] potential) {
                 return TransientSemiconductors.this.evaluate(solver, netlist, width, rhs, stamped, potential);
@@ -193,7 +195,13 @@ final class TransientSemiconductors {
                 for (int i = 0; i < devices.size(); i++) stampDevice(solver, netlist, i, trial, stamped);
                 for (int i = 0; i < sources.size(); i++) stampSource(solver, netlist, i, trial, stamped);
                 solver.setMatrixChanged();
-                solver.solve();
+                try {
+                    solver.solve();
+                } catch (RuntimeException singular) {
+                    // The slopes at one trial can make the matrix singular. A smaller time step can avoid this trial.
+                    unsolved[0] = singular;
+                    return null;
+                }
                 return solver.getP();
             }
 
@@ -216,7 +224,7 @@ final class TransientSemiconductors {
         if (result.status() != DampedNewton.Status.CONVERGED) result = DampedNewton.solve(problem, start, 200, true);
         // No smaller step reduces a residual at the rounding limit, as at a node with only the leakage of open diodes.
         if (result.last().error() <= ROUNDING_RESIDUAL) result = new DampedNewton.Result<>(result.last(), DampedNewton.Status.CONVERGED);
-        if (result.status() != DampedNewton.Status.CONVERGED) throw new Nonconvergence(time, width, result.last().error());
+        if (result.status() != DampedNewton.Status.CONVERGED) throw new Nonconvergence(time, width, result.last().error(), unsolved[0]);
         System.arraycopy(result.last().solution(), 0, solver.getP(), 0, rhs.length);
     }
 
