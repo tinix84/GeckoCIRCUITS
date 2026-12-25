@@ -12,6 +12,7 @@ python3 -B scripts/m6/accept.py --analysis ac --ids all --output-dir /mnt/d/clau
 ```
 
 `--ids` also takes a tier: `--analysis ac --ids A` or `--analysis tran --ids B`.
+`--jobs` sets how many cases run at a time (default 3). Each case can use a JVM of 2 GB. LTspice runs one schematic at a time.
 
 Each case runs four stages, each with its own timeout (`--timeout`, default 300 s):
 `import` (importer `Main` with the 26.1.1 profile, then reopen in core),
@@ -35,7 +36,8 @@ The comparison inputs come from the schematic only, with no per-case value:
 GeckoCIRCUITS records node voltages only in a transient run. The row lists the LTspice branch currents in `currents_not_recorded` and does not compare them.
 A first or last sample that differs from a window bound by rounding only (1e-12 of the stop time) counts as on the bound.
 
-The output folder holds `results.jsonl` (one row per case, written as the batch runs), `summary.json` and `summary.md` (failures grouped by stage and normalised message, largest group first) and `cases/<id>/` with every intermediate file.
+The output folder holds `results.jsonl` (one row per case, written as the batch runs), `summary.json` and `summary.md` (failures grouped by stage and normalised message, largest group first) and `cases/<id>/` with the intermediate files.
+The command compresses a case file above 300 kB with gzip. The SHA-256 values in the row are of the files before compression. An accepted `.ac` case does not keep `gecko-ac.json` and `reference.csv`. The saved `.ipes` and the RAW file give them again.
 The command writes nothing outside the output folder. Windows temp, `%APPDATA%` and `%LOCALAPPDATA%` for LTspice point into it. The batch deletes these temporary folders when it ends.
 
 **Storage floor for all commands in this folder:** the drive that a run writes to must have 3 GB free, plus the reserve of the command. No command checks another drive.

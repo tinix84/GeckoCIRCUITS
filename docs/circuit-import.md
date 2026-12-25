@@ -120,7 +120,7 @@ Run the saved analysis to write the frequencies and complex results as JSON.
 java -cp src/modules/gecko-simulation-core/target/gecko-simulation-core-1.0-SNAPSHOT.jar gecko.core.ac.AcMain output.ipes
 ```
 
-Flat circuits use `gecko-ac-result-v1`. Hierarchical circuits use `gecko-ac-result-v2`, which adds member identities, branch currents, and signed currents into child ports. Voltage and current records include units and physical terminal bindings. The bindings include the native component identifier, device kind, occurrence path, and original port order.
+Flat circuits use `gecko-ac-result-v1`. Hierarchical circuits use `gecko-ac-result-v3`, which adds member identities and signed currents into child ports. The branch currents are in `currents` only. Version 2 repeated them in `hierarchy.currents`. Voltage and current records include units and physical terminal bindings. The bindings include the native component identifier, device kind, occurrence path, and original port order.
 
 This analysis is limited to the supported linear device laws and the decade sweep. Nonlinear models and text SPICE subcircuits in a netlist produce conversion diagnostics. Frequency response analysis based on transient excitation and DC operating-point analysis are outside this command.
 

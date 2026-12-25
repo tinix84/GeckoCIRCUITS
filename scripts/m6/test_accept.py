@@ -1,5 +1,13 @@
+import gzip
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import threading
+import time
 from unittest import TestCase, main
+from unittest.mock import patch
 
+import accept
 from accept import (StageError, cause, gecko_traces, label_nodes, score, score_transient, select, summarize,
                     switching_period, trace_key, transient_window)
 
@@ -106,7 +114,9 @@ class TraceMappingTest(TestCase):
                       dict(instance='Q1 collector', currentA=[[4, 5]])],
             hierarchy=dict(ports=[dict(external=dict(instance='X2', occurrencePath=[]), internal=dict(instance='OUT'),
                                        currentIntoChildA=[[1, 1]])]))
-        traces = gecko_traces(result, self.NET)
+        with TemporaryDirectory() as name:
+            (Path(name) / 'gecko-ac.json').write_text(json.dumps(result))
+            traces = gecko_traces(accept.read_gecko(Path(name) / 'gecko-ac.json'), self.NET)
         self.assertEqual(traces, {'v(n001)': [1 + 2j], 'v(out)': [3 + 4j], 'i(supply)': [7 + 8j],
                                   'i(x2:r1)': [9 + 0j], 'ix(x2:out)': [1 + 1j],
                                   'ib(t1)': [2 + 3j], 'id(t1)': [-2 - 3j],
@@ -143,6 +153,33 @@ class SummaryTest(TestCase):
         self.assertEqual([c['id'] for c in select(inventory, 'ac', 'all')], ['002', '003'])
         self.assertEqual([c['directive'] for c in select(inventory, 'ac', '3')], ['.ac lin 5 1 2'])
         self.assertEqual([c['id'] for c in select(inventory, 'tran', 'all')], ['001'])
+
+
+class BatchTest(TestCase):
+    def test_parallel_rows_stay_in_case_order_and_a_full_drive_stops_the_next_cases(self):
+        both = threading.Barrier(2, timeout=10)  # Breaks when the first two cases do not run at the same time.
+
+        def run(ctx, case):
+            both.wait()
+            time.sleep(0.05 if case['id'] == '001' else 0)
+            return dict(id=case['id'], verdict='accepted', stage=None, message=None)
+
+        cases = [dict(id=f'{n:03}') for n in range(1, 5)]
+        with TemporaryDirectory() as folder, \
+                patch.object(accept, 'require_free_space', side_effect=[1, 1, RuntimeError('full'), RuntimeError('full')]):
+            rows, stopped = accept.run_batch(dict(out=Path(folder)), cases, 2, run)
+            written = (Path(folder) / 'results.jsonl').read_text().splitlines()
+        self.assertEqual([row['id'] for row in rows], ['001', '002'])
+        self.assertEqual((len(written), stopped), (2, 'full'))
+
+    def test_large_case_files_are_compressed(self):
+        with TemporaryDirectory() as name:
+            folder = Path(name)
+            (folder / 'large.csv').write_bytes(b'1' * (accept.KEEP_PLAIN + 1))
+            (folder / 'row.json').write_bytes(b'{}')
+            accept.compress(folder)
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ['large.csv.gz', 'row.json'])
+            self.assertEqual(len(gzip.open(folder / 'large.csv.gz').read()), accept.KEEP_PLAIN + 1)
 
 
 class TransientDeclarationTest(TestCase):
