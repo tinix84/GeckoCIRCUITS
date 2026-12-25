@@ -1,6 +1,7 @@
 package gecko.core.ac;
 
 import gecko.core.io.importer.SpiceValue;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -9,17 +10,35 @@ record BipolarJunction(int polarity, double area, double saturation, double beta
                        double inverseEarly, double inverseKnee, double collectorResistance,
                        double baseResistance, double emitterResistance, double emitterCapacitance,
                        double collectorCapacitance, double forwardTime, double reverseTime,
-                       double transitBias, double transitVoltage, double transitCurrent) {
+                       double transitBias, double transitVoltage, double transitCurrent,
+                       double forwardEmission, double reverseEmission, double inverseReverseEarly, double inverseReverseKnee,
+                       double rolloff, double emitterLeakage, double emitterLeakageEmission, double collectorLeakage,
+                       double collectorLeakageEmission, double emitterPotential, double emitterGrading,
+                       double collectorPotential, double collectorGrading) {
     private static final double VT = 1.380649e-23 * 300.15 / 1.602176634e-19;
     private static final double GMIN = 1e-12;
     private static final Set<String> PARAMETERS = Set.of("is", "bf", "br", "vaf", "ikf", "rc", "rb", "re",
-            "cje", "cjc", "tf", "tr", "xtf", "vtf", "itf", "xtb", "vceo", "icrating", "mfg");
+            "cje", "cjc", "tf", "tr", "xtf", "vtf", "itf", "nf", "nr", "var", "ikr", "nk", "ise", "ne", "isc", "nc",
+            "vje", "mje", "vjc", "mjc", "fc",
+            // The temperature coefficients have no effect at the nominal temperature.
+            "xtb", "xti", "eg", "vceo", "icrating", "mfg");
+    /** Second names of the same parameters in SPICE. */
+    private static final Map<String, String> ALIASES = Map.of("ik", "ikf", "pe", "vje", "me", "mje", "pc", "vjc", "mc", "mjc",
+            "va", "vaf", "vb", "var");
 
     static BipolarJunction from(AcComponent.Bipolar law, Map<String, String> scope) {
-        if (!PARAMETERS.containsAll(law.parameters().keySet())) {
+        var values = new HashMap<String, String>();
+        law.parameters().forEach((key, value) -> {
+            if (values.put(ALIASES.getOrDefault(key, key), value) != null) {
+                throw new IllegalArgumentException("Set the bipolar parameter " + key + " once.");
+            }
+        });
+        if (!PARAMETERS.containsAll(values.keySet())) {
             throw new IllegalArgumentException("Unsupported AC bipolar transistor model parameter.");
         }
-        var values = law.parameters();
+        if (read(values, scope, "fc", .5) != .5) {
+            throw new IllegalArgumentException("Use the bipolar parameter Fc only at its default of 0.5.");
+        }
         double area = positive(SpiceValue.evaluate(law.area(), scope), "area");
         return new BipolarJunction(law.pnp() ? -1 : 1, area,
                 area * positive(read(values, scope, "is", 1e-16), "Is"),
@@ -29,7 +48,14 @@ record BipolarJunction(int polarity, double area, double saturation, double beta
                 read(values, scope, "rc", 0) / area, read(values, scope, "rb", 0) / area,
                 read(values, scope, "re", 0) / area, area * read(values, scope, "cje", 0),
                 area * read(values, scope, "cjc", 0), read(values, scope, "tf", 0), read(values, scope, "tr", 0),
-                read(values, scope, "xtf", 0), read(values, scope, "vtf", 0), area * read(values, scope, "itf", 0));
+                read(values, scope, "xtf", 0), read(values, scope, "vtf", 0), area * read(values, scope, "itf", 0),
+                positive(read(values, scope, "nf", 1), "Nf"), positive(read(values, scope, "nr", 1), "Nr"),
+                inverse(read(values, scope, "var", 0)), inverse(area * read(values, scope, "ikr", 0)),
+                positive(read(values, scope, "nk", .5), "Nk"),
+                area * read(values, scope, "ise", 0), positive(read(values, scope, "ne", 1.5), "Ne"),
+                area * read(values, scope, "isc", 0), positive(read(values, scope, "nc", 2), "Nc"),
+                positive(read(values, scope, "vje", .75), "Vje"), grading(read(values, scope, "mje", .33), "Mje"),
+                positive(read(values, scope, "vjc", .75), "Vjc"), grading(read(values, scope, "mjc", .33), "Mjc"));
     }
 
     private static double read(Map<String, String> values, Map<String, String> scope, String key, double fallback) {
@@ -49,6 +75,11 @@ record BipolarJunction(int polarity, double area, double saturation, double beta
         return value;
     }
 
+    private static double grading(double value, String name) {
+        if (value >= 1) throw new IllegalArgumentException("Require a bipolar parameter " + name + " below 1.");
+        return value;
+    }
+
     private static double inverse(double value) { return value == 0 ? 0 : 1 / value; }
 
     double[] seriesResistance() { return new double[]{collectorResistance, baseResistance, emitterResistance}; }
@@ -59,22 +90,28 @@ record BipolarJunction(int polarity, double area, double saturation, double beta
     Point at(double vBe, double vBc) {
         double be = polarity * vBe;
         double bc = polarity * vBc;
-        double injectionBe = saturation * Math.expm1(be / VT);
-        double injectionBc = saturation * Math.expm1(bc / VT);
-        double derivativeBe = saturation * Math.exp(be / VT) / VT;
-        double derivativeBc = saturation * Math.exp(bc / VT) / VT;
-        double early = 1 - inverseEarly * bc;
-        double highCurrent = Math.sqrt(1 + 4 * inverseKnee * injectionBe);
+        double scaleBe = forwardEmission * VT, scaleBc = reverseEmission * VT;
+        double injectionBe = saturation * Math.expm1(be / scaleBe);
+        double injectionBc = saturation * Math.expm1(bc / scaleBc);
+        double derivativeBe = saturation * Math.exp(be / scaleBe) / scaleBe;
+        double derivativeBc = saturation * Math.exp(bc / scaleBc) / scaleBc;
+        double early = 1 - inverseEarly * bc - inverseReverseEarly * be;
+        double knee = 1 + 4 * (inverseKnee * injectionBe + inverseReverseKnee * injectionBc);
+        double highCurrent = rolloff == .5 ? Math.sqrt(knee) : Math.pow(knee, rolloff);
+        double highCurrentSlope = 4 * rolloff * highCurrent / knee;
         double inverseCharge = 2 * early / (1 + highCurrent);
-        double inverseChargeBe = -inverseCharge * 2 * inverseKnee * derivativeBe / (highCurrent * (1 + highCurrent));
-        double inverseChargeBc = -2 * inverseEarly / (1 + highCurrent);
+        double inverseChargeBe = -(inverseCharge * highCurrentSlope * inverseKnee * derivativeBe + 2 * inverseReverseEarly)
+                / (1 + highCurrent);
+        double inverseChargeBc = -(inverseCharge * highCurrentSlope * inverseReverseKnee * derivativeBc + 2 * inverseEarly)
+                / (1 + highCurrent);
         double transfer = (injectionBe - injectionBc) * inverseCharge;
         double transferBe = derivativeBe * inverseCharge + (injectionBe - injectionBc) * inverseChargeBe;
         double transferBc = -derivativeBc * inverseCharge + (injectionBe - injectionBc) * inverseChargeBc;
-        double baseBe = injectionBe / betaForward + GMIN * be;
-        double baseBc = injectionBc / betaReverse + GMIN * bc;
-        double baseBeSlope = derivativeBe / betaForward + GMIN;
-        double baseBcSlope = derivativeBc / betaReverse + GMIN;
+        double leakageBe = emitterLeakageEmission * VT, leakageBc = collectorLeakageEmission * VT;
+        double baseBe = injectionBe / betaForward + emitterLeakage * Math.expm1(be / leakageBe) + GMIN * be;
+        double baseBc = injectionBc / betaReverse + collectorLeakage * Math.expm1(bc / leakageBc) + GMIN * bc;
+        double baseBeSlope = derivativeBe / betaForward + emitterLeakage * Math.exp(be / leakageBe) / leakageBe + GMIN;
+        double baseBcSlope = derivativeBc / betaReverse + collectorLeakage * Math.exp(bc / leakageBc) / leakageBc + GMIN;
         double[] current = {polarity * (transfer - baseBc), polarity * (baseBe + baseBc),
                 polarity * (-transfer - baseBe)};
         double[] dBe = {transferBe, baseBeSlope, -transferBe - baseBeSlope};
@@ -98,8 +135,8 @@ record BipolarJunction(int polarity, double area, double saturation, double beta
                     * (derivativeBe * inverseCharge + injectionBe * inverseChargeBe) + storedCurrent * derivative * derivativeBe);
             diffusionBeBc = forwardTime * ((1 + biasFactor) * injectionBe * inverseChargeBc + storedCurrent * crossDerivative);
         }
-        double cBe = ShockleyDiode.depletion(emitterCapacitance, be, .75, .33) + diffusionBe;
-        double cBc = ShockleyDiode.depletion(collectorCapacitance, bc, .75, .33) + reverseTime * derivativeBc;
+        double cBe = ShockleyDiode.depletion(emitterCapacitance, be, emitterPotential, emitterGrading) + diffusionBe;
+        double cBc = ShockleyDiode.depletion(collectorCapacitance, bc, collectorPotential, collectorGrading) + reverseTime * derivativeBc;
         if (!(early > 0 && Double.isFinite(cBe) && Double.isFinite(cBc) && Double.isFinite(diffusionBeBc))) {
             throw new IllegalArgumentException("The bipolar trial exceeds the model range.");
         }
