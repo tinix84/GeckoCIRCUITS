@@ -75,6 +75,17 @@ class LeanProtocolComparatorTest(TestCase):
         with self.assertRaisesRegex(Exception, 'frequency grid differs'):
             score(FREQ, REF, [10.0, 100.0, 1000.001], scaled(1))
 
+    def test_a_long_ltspice_grid_can_hold_accumulated_rounding(self):
+        points, wave = range(50001), [1 + 0j] * 50001
+        exact = [10 * 10 ** (k / 10000) for k in points]
+        ltspice = [10.0]
+        for _ in points[1:]:
+            ltspice.append(ltspice[-1] * 10 ** 1e-4)
+        self.assertGreater(max(abs(a / b - 1) for a, b in zip(ltspice, exact)), 1e-12)
+        self.assertIsNone(score(ltspice, {'V(out)': wave}, exact, {'v(out)': wave})[2])
+        with self.assertRaisesRegex(Exception, 'frequency grid differs'):
+            score(ltspice, {'V(out)': wave}, [f * (1 + 1e-10) for f in exact], {'v(out)': wave})
+
 
 class TraceMappingTest(TestCase):
     NET = '\n'.join(['* title', 'R1 N001 0 1k', 'V§Supply in N001 AC 1', 'X§X2 N001 in out opamp',
