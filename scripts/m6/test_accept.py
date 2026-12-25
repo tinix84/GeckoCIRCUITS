@@ -9,7 +9,7 @@ from unittest import TestCase, main
 from unittest.mock import patch
 
 import accept
-from accept import (StageError, cause, edge_tolerance, gecko_traces, label_nodes, read_gecko_signals,
+from accept import (StageError, cause, edge_tolerance, gecko_step, gecko_traces, label_nodes, read_gecko_signals,
                     read_transient_raw, score, score_transient, select, summarize, switching_period,
                     trace_key, transient_window)
 
@@ -213,6 +213,9 @@ class TransientDeclarationTest(TestCase):
         net = '.param fsw={fclk/2}\nV1 a 0 PULSE(0 1 0 1n 1n {D*Ts} {Ts})\nR1 a 0 1\n'
         self.assertEqual(self.stage(switching_period, net), 'declare')
 
+    def test_a_mains_period_does_not_set_a_long_step(self):
+        self.assertAlmostEqual(gecko_step(1e-5), 2e-8, places=15)
+        self.assertEqual(gecko_step(.02), 2.5e-6)
 
     def test_an_edge_can_move_two_reference_steps_and_at_most_one_percent_of_the_period(self):
         for directive, expected in (('.tran 0 50u 30u 20n', 4e-8), ('.tran 0 5m 0 1u uic', 1e-7), ('.tran 0 5m 1m uic', 1e-7)):

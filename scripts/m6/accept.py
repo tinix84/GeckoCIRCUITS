@@ -49,6 +49,7 @@ TRANSIENT_POLICY = 'transient-windowed-v3'
 # compared reference voltage.
 ATOL_FRACTION = 1e-6
 STEPS_PER_PERIOD = 500  # A clock pulse of 2% of the period and a dead time need this. LTspice reduces its step at each edge instead.
+LARGEST_STEP = 2.5e-6  # Seconds. A mains period of 20 ms gives 40 us, which is too long for the current zero crossing of a PFC (262, 263).
 TIME_RTOL = 1e-12  # A first or last sample this close to a declared bound, relative to the stop time, is on it.
 
 
@@ -403,6 +404,11 @@ def edge_tolerance(directive, ts):
     return min(2 * step, ts / 100) if step else ts / 100
 
 
+def gecko_step(ts):
+    """Largest Gecko step in seconds for a switching period."""
+    return min(ts / STEPS_PER_PERIOD, LARGEST_STEP)
+
+
 def read_transient_raw(path):
     """Times and traces of a transient RAW file. The traces stay in the file: a long run has more than 1 GB."""
     with open(path, 'rb') as stream:
@@ -539,18 +545,19 @@ def run_transient(ctx, folder, model, directive, raw, net, row):
     netlist = net.read_text(encoding='utf-8', errors='replace')
     window = transient_window(directive)
     ts, origin = switching_period(netlist)
-    row.update(switching_period=ts, switching_period_origin=origin)
+    step = gecko_step(ts)
+    row.update(switching_period=ts, switching_period_origin=origin, gecko_step=step)
     times, reference = read_transient_raw(raw)
 
     signals, terminals = folder / 'gecko-tran.bin', folder / 'gecko-terminals.json'
-    size = 4 * sum(unit(name) == 'V' for name in reference) * (window[1] - window[0]) / (ts / STEPS_PER_PERIOD)
+    size = 4 * sum(unit(name) == 'V' for name in reference) * (window[1] - window[0]) / step
     try:
         require_free_space(folder, int(size))
     except RuntimeError as error:
         raise StageError('gecko', str(error)) from None
     result = execute('gecko', [*JAVA, f'-Djava.io.tmpdir={ctx["tmp"]}',
                                '-cp', ':'.join(map(str, (ctx['harness'], ctx['jar'], *ctx['ejml']))), 'RunTransient',
-                               str(model), str(signals), str(terminals), repr(ts / STEPS_PER_PERIOD)], ctx['timeout'])
+                               str(model), str(signals), str(terminals), repr(step)], ctx['timeout'])
     if result.returncode:
         raise StageError('gecko', (result.stderr.strip().splitlines() or [f'exit {result.returncode}'])[0])
     row['raw_sha256']['gecko_signals'] = digest(signals)
