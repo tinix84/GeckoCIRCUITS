@@ -93,7 +93,8 @@ def import_case(ctx, source, model):
     # switched transient, so a transient case takes the unprofiled route.
     failure = attempt(*roots, '--behavioural-sources') if ctx['analysis'] == 'tran' else attempt(
         *roots, '--profile', PROFILE, '--diode-library', str(ctx['stock'] / 'cmp' / 'standard.dio'),
-        '--behavioural-sources', '--exponential-diodes')
+        '--bipolar-library', str(ctx['stock'] / 'cmp' / 'standard.bjt'),
+        '--behavioural-sources', '--exponential-diodes', '--bipolar-transistors')
     if failure is None:
         return []
     raise StageError('import', failure)
@@ -200,7 +201,12 @@ def gecko_traces(result, netlist):
     for current in result['currents']:
         values = wave(current['currentA'])
         line = re.fullmatch(r'(.+) port ([12])', current['instance'])
-        if line:
+        terminal = re.fullmatch(r'(.+) (collector|base|emitter)', current['instance'])
+        if terminal:
+            traces[trace_key(f'I{terminal[2][0]}({terminal[1]})')] = values
+            # The import refuses a card with substrate parameters, so the law has no substrate current.
+            traces[trace_key(f'Is({terminal[1]})')] = [0j] * len(values)
+        elif line:
             # LTspice writes the four pin currents of T1 as Ia to Id. Pins c and d return the port currents.
             into, out = ('a', 'c') if line[2] == '1' else ('b', 'd')
             traces[trace_key(f'I{into}({line[1]})')] = values

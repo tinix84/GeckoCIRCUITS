@@ -48,6 +48,7 @@ public final class LtspiceImporter {
     private final List<Line> modelCards;
     private final String modelCardDigest;
     private final String diodeLibraryDigest;
+    private final String bipolarLibraryDigest;
 
     /** Imports without an opt-in law. */
     public LtspiceImporter() {
@@ -56,6 +57,7 @@ public final class LtspiceImporter {
         modelCards = List.of();
         modelCardDigest = null;
         diodeLibraryDigest = null;
+        bipolarLibraryDigest = null;
     }
 
     /**
@@ -75,15 +77,18 @@ public final class LtspiceImporter {
         modelCardDigest = cards == null ? null : ArtifactDigest.sha256(cards);
         byte[] library = choices.diodeLibrary() == null ? null : Files.readAllBytes(choices.diodeLibrary());
         diodeLibraryDigest = library == null ? null : ArtifactDigest.sha256(library);
-        spiceImporter = new SpiceImporter(choices, library == null ? Map.of() : diodeModels(library));
+        byte[] transistors = choices.bipolarLibrary() == null ? null : Files.readAllBytes(choices.bipolarLibrary());
+        bipolarLibraryDigest = transistors == null ? null : ArtifactDigest.sha256(transistors);
+        spiceImporter = new SpiceImporter(choices, library == null ? Map.of() : modelLibrary(library, "diode"),
+                transistors == null ? Map.of() : modelLibrary(transistors, "bipolar"));
     }
 
-    private static Map<String, String> diodeModels(byte[] library) throws IOException {
+    private static Map<String, String> modelLibrary(byte[] library, String kind) throws IOException {
         var definitions = new HashMap<String, String>();
         for (Line line : SpiceImporter.lines(decode(library))) {
             String[] fields = line.text().split("\\s+", 3);
             if (fields.length != 3 || !fields[0].equalsIgnoreCase(".model")) {
-                throw new IllegalArgumentException("Require only .model cards in the diode model library.");
+                throw new IllegalArgumentException("Require only .model cards in the " + kind + " model library.");
             }
             definitions.putIfAbsent(fields[1].toLowerCase(Locale.ROOT), fields[2]);
         }
@@ -236,6 +241,7 @@ public final class LtspiceImporter {
         var dependencies = new LinkedHashMap<String, String>();
         if (modelCardDigest != null) dependencies.put("semiconductor-model-cards", modelCardDigest);
         if (diodeLibraryDigest != null) dependencies.put("diode-model-library", diodeLibraryDigest);
+        if (bipolarLibraryDigest != null) dependencies.put("bipolar-model-library", bipolarLibraryDigest);
         String text = decode(source);
         var state = new HierarchyImport(sourceRoots, dependencies, origin);
         SheetImport rootSheet = sourceRoots.isEmpty()
@@ -271,6 +277,9 @@ public final class LtspiceImporter {
             String kind = name.substring(0, name.length() - 4);
             var stockNames = descriptor == SpicePorts.E || descriptor == SpicePorts.G
                     ? java.util.stream.Stream.of(kind, kind + "2").filter(placedKinds::contains).toList() : List.of(kind);
+            if (descriptor == SpicePorts.DIODE) {
+                stockNames = java.util.stream.Stream.of("diode", "zener").filter(placedKinds::contains).toList();
+            }
             for (String stockKind : stockNames) {
                 String stockName = stockKind + ".asy";
                 if (!checkedStock.add(stockName)) continue;
@@ -373,7 +382,9 @@ public final class LtspiceImporter {
      * @return the converted circuit and its import issues
      */
     public CircuitModel convert(String source, String sourceName) {
-        if (modelCardDigest != null) throw new IllegalArgumentException("Require stock symbols for local semiconductor models.");
+        if (modelCardDigest != null || bipolarLibraryDigest != null) {
+            throw new IllegalArgumentException("Require stock symbols for local semiconductor models.");
+        }
         var model = convertSheet(source, sourceName, null, null, null, AcInputOrigin.UNSELECTED_ASC).model();
         choices.requireUse(model);
         return model;
@@ -450,10 +461,10 @@ public final class LtspiceImporter {
         }
         for (Line directive : directives) {
             String name = directive.text().split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
-            boolean diodeModel = name.equals(".model") && (childContext != null ? childContext.ac()
+            boolean acModel = name.equals(".model") && (childContext != null ? childContext.ac()
                     : directives.stream().anyMatch(line -> line.text().toLowerCase(Locale.ROOT).matches("^\\.ac\\s+.*")))
-                    && spiceImporter.admitsAcDiodeModel(directive.text());
-            if (hierarchy != null && !diodeModel && (name.equals(".model") || child && !name.equals(".param"))) {
+                    && spiceImporter.admitsAcModel(directive.text());
+            if (hierarchy != null && !acModel && (name.equals(".model") || child && !name.equals(".param"))) {
                 issue(issues, "UNSUPPORTED_HIERARCHY_DIRECTIVE", name,
                         "This directive is unsupported in an ASC hierarchy.", sourceName, directive.number());
             } else {
@@ -775,7 +786,7 @@ public final class LtspiceImporter {
     }
 
     private SpicePorts symbolType(Symbol symbol) {
-        if (modelCardDigest != null && (symbol.kind().equalsIgnoreCase("npn") || symbol.kind().equalsIgnoreCase("pnp"))) {
+        if (choices.has(OptInLaw.BIPOLAR_TRANSISTORS) && (symbol.kind().equalsIgnoreCase("npn") || symbol.kind().equalsIgnoreCase("pnp"))) {
             return SpicePorts.BJT;
         }
         // The stock bv and bi symbols have the pins of the voltage and current symbols.
@@ -787,6 +798,8 @@ public final class LtspiceImporter {
         // The stock Misc\\Epoly and Misc\\Gpoly with Value={f} netlist as E or G value={f} (ADR-0033).
         if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && polySource(symbol.kind(), 'e')) return SpicePorts.VOLTAGE;
         if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && polySource(symbol.kind(), 'g')) return SpicePorts.CURRENT;
+        // The stock zener has the pins and the prefix of the diode.
+        if (symbol.kind().equalsIgnoreCase("zener")) return SpicePorts.DIODE;
         if (symbol.kind().equalsIgnoreCase("e2")) return SpicePorts.E;
         if (symbol.kind().equalsIgnoreCase("g2")) return SpicePorts.G;
         var type = SpicePorts.valueOf(symbol.kind().toUpperCase(Locale.ROOT));

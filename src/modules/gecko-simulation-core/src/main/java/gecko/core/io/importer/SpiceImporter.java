@@ -36,6 +36,7 @@ import java.util.regex.Pattern;
 public final class SpiceImporter {
     private final ImportChoices choices;
     private final Map<String, String> diodeLibrary;
+    private final Map<String, String> bipolarLibrary;
 
     /** Imports without an opt-in law. */
     public SpiceImporter() {
@@ -43,14 +44,15 @@ public final class SpiceImporter {
     }
 
     public SpiceImporter(ImportChoices choices) {
-        this(choices, Map.of());
+        this(choices, Map.of(), Map.of());
         choices.requireNetlist();
     }
 
-    /** AC exponential diodes resolve a model name no local card defines from the library, keyed by lower-case name. */
-    SpiceImporter(ImportChoices choices, Map<String, String> diodeLibrary) {
+    /** A diode or a transistor takes a model that no local card defines from its library, keyed by lower-case name. */
+    SpiceImporter(ImportChoices choices, Map<String, String> diodeLibrary, Map<String, String> bipolarLibrary) {
         this.choices = choices;
         this.diodeLibrary = Map.copyOf(diodeLibrary);
+        this.bipolarLibrary = Map.copyOf(bipolarLibrary);
     }
 
     record Line(int number, String text) { }
@@ -103,8 +105,8 @@ public final class SpiceImporter {
                 }
             }
             if (directive.equals(".model")) {
-                if (origin.tested() && !admitsAcDiodeModel(line.text())) issue(model, line, "UNSUPPORTED_ASC_PROFILE", directive,
-                        "The selected ASC profile supports only the bounded ideal diode model.");
+                if (origin.tested() && !admitsAcModel(line.text())) issue(model, line, "UNSUPPORTED_ASC_PROFILE", directive,
+                        "The selected ASC profile supports only the bounded semiconductor models.");
                 String[] fields = line.text().split("\\s+", 3);
                 if (fields.length == 3) {
                     String name = fields[1].toLowerCase(Locale.ROOT);
@@ -244,7 +246,7 @@ public final class SpiceImporter {
                     continue;
                 }
                 char kind = descriptor.designator();
-                if (origin.tested() && "RLCVIEGDT".indexOf(kind) < 0) {
+                if (origin.tested() && "RLCVIEGDTQ".indexOf(kind) < 0) {
                     throw new IllegalArgumentException("The selected ASC profile requires a supported linear component.");
                 }
                 String positive = node(nodes, fields[1]), negative = node(nodes, fields[2]);
@@ -547,7 +549,7 @@ public final class SpiceImporter {
             law = exponentialDiode(modelName, definition, !sheet.ac()).withGmin(sheet.gmin());
         } else if (sheet.ac()) {
             var expressions = idealDiodeExpressions(definition);
-            var diode = new AcComponent.IdealDiode(modelName, expressions.get("vfwd"),
+            var diode = new AcComponent.IdealDiode(modelName, expressions.getOrDefault("vfwd", "0"),
                     expressions.getOrDefault("ron", ""), expressions.getOrDefault("roff",
                             sheet.gmin().isEmpty() ? "" : "1/(" + sheet.gmin() + ")"),
                     expressions.getOrDefault("vrev", ""), expressions.getOrDefault("rrev", ""), sheet.origin());
@@ -598,7 +600,7 @@ public final class SpiceImporter {
     }
 
     /** Converts Q with the Gummel-Poon law. */
-    private static Conversion bipolar(Sheet sheet, Element element) {
+    private Conversion bipolar(Sheet sheet, Element element) {
         var args = arguments(element.spec());
         if (args.length < 2 || args.length > 4) {
             throw new IllegalArgumentException("Require an emitter node, local model, and optional area.");
@@ -610,6 +612,11 @@ public final class SpiceImporter {
         }
         String modelName = args[modelIndex];
         String definition = sheet.definitions().get(modelName.toLowerCase(Locale.ROOT));
+        if (definition == null) {
+            // LTspice writes the stock default as `.model NPN NPN`. Other names come from its library.
+            definition = List.of("npn", "pnp").contains(modelName.toLowerCase(Locale.ROOT)) ? modelName
+                    : bipolarLibrary.get(modelName.toLowerCase(Locale.ROOT));
+        }
         if (definition == null || !List.of("npn", "pnp").contains(modelType(definition))) {
             throw new IllegalArgumentException("Require a local NPN or PNP model.");
         }
@@ -996,10 +1003,13 @@ public final class SpiceImporter {
         }
     }
 
-    /** An AC sheet may keep the ideal diode card, or any junction diode card when exponential diodes are selected. */
-    boolean admitsAcDiodeModel(String line) {
+    /** An AC sheet may keep the ideal diode card, and a junction diode or transistor card when its law is selected. */
+    boolean admitsAcModel(String line) {
         String[] fields = line.split("\\s+", 3);
-        return isIdealDiodeModel(line) || choices.has(OptInLaw.EXPONENTIAL_DIODES) && fields.length == 3 && modelType(fields[2]).equals("d");
+        if (fields.length != 3) return false;
+        String type = modelType(fields[2]);
+        return isIdealDiodeModel(line) || choices.has(OptInLaw.EXPONENTIAL_DIODES) && type.equals("d")
+                || choices.has(OptInLaw.BIPOLAR_TRANSISTORS) && List.of("npn", "pnp").contains(type);
     }
 
     /** Temperature coefficients have no effect at the nominal 27 °C, and the flicker terms only set the noise. Fc has its own check. */
@@ -1040,9 +1050,9 @@ public final class SpiceImporter {
             throw new IllegalArgumentException("Require a local ideal diode model.");
         }
         var parameters = CircuitHierarchy.parameters(parameterAssignments(modelArguments(definition)));
-        if (!parameters.containsKey("vfwd") || !List.of("vfwd", "ron", "roff", "vrev", "rrev").containsAll(parameters.keySet())
+        if (parameters.isEmpty() || !List.of("vfwd", "ron", "roff", "vrev", "rrev").containsAll(parameters.keySet())
                 || parameters.containsKey("rrev") && !parameters.containsKey("vrev")) {
-            throw new IllegalArgumentException("Require an ideal diode model with Vfwd and optional Ron, Roff, Vrev, and Rrev.");
+            throw new IllegalArgumentException("Require an ideal diode model with only Vfwd, Ron, Roff, Vrev, and Rrev.");
         }
         return parameters;
     }

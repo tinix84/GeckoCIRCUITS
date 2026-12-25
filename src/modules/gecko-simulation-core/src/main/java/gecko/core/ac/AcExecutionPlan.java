@@ -91,7 +91,7 @@ public final class AcExecutionPlan {
         }
     }
 
-    private record BipolarDevice(int[] external, int[] intrinsic, double[] resistance, BipolarJunction model,
+    private record BipolarDevice(String instance, int[] external, int[] intrinsic, double[] resistance, BipolarJunction model,
                                  List<AcResult.SourceMember> terminals) {
         BipolarJunction.Point at(Complex[] bias) {
             return model.at(voltage(bias, 2), voltage(bias, 0));
@@ -507,8 +507,7 @@ public final class AcExecutionPlan {
                     prepared.add(new Branch(instance, ports[0], ports[1], -1, -1, -1, null, 0, null, Complex.ZERO, 0));
                 }
                 case AcComponent.Bipolar law -> {
-                    if (type != SpicePorts.BJT || model.getAcProvenance() != null
-                            && model.getAcProvenance().origin().tested()) throw wrongLaw(owned);
+                    if (type != SpicePorts.BJT) throw wrongLaw(owned);
                     var device = BipolarJunction.from(law, parameters);
                     double[] resistance = device.seriesResistance();
                     int[] internal = ports.clone();
@@ -516,7 +515,7 @@ public final class AcExecutionPlan {
                         if (resistance[i] > 0) internal[i] = nextCurrent++;
                     }
                     var members = traceBindings.sourceMembers(Arrays.asList(terminalIds));
-                    bipolars.add(new BipolarDevice(ports, internal, resistance, device, members));
+                    bipolars.add(new BipolarDevice(instance, ports, internal, resistance, device, members));
                     continue;
                 }
                 case AcComponent.Controlled law -> {
@@ -1088,10 +1087,8 @@ public final class AcExecutionPlan {
         var voltage = samples(nodes.size());
         var current = samples(branches.size());
         var terminalCurrent = new LinkedHashMap<AcResult.SourceMember, List<Complex>>();
-        if (hierarchical) {
-            for (var bipolar : bipolarStamps) {
-                for (var terminal : bipolar.device.terminals) terminalCurrent.put(terminal, new ArrayList<>());
-            }
+        for (var bipolar : bipolarStamps) {
+            for (var terminal : bipolar.device.terminals) terminalCurrent.put(terminal, new ArrayList<>());
         }
         var residuals = new ArrayList<Double>();
         for (double frequency : frequencies) {
@@ -1118,13 +1115,11 @@ public final class AcExecutionPlan {
                     checkFinite(value);
                     current.get(i).add(value);
                 }
-                if (hierarchical) {
-                    for (var bipolar : bipolarStamps) {
-                        for (int terminal = 0; terminal < 3; terminal++) {
-                            var value = bipolar.device.terminalCurrent(bipolar.point, s, x, terminal);
-                            checkFinite(value);
-                            terminalCurrent.get(bipolar.device.terminals.get(terminal)).add(value);
-                        }
+                for (var bipolar : bipolarStamps) {
+                    for (int terminal = 0; terminal < 3; terminal++) {
+                        var value = bipolar.device.terminalCurrent(bipolar.point, s, x, terminal);
+                        checkFinite(value);
+                        terminalCurrent.get(bipolar.device.terminals.get(terminal)).add(value);
                     }
                 }
             } catch (IllegalArgumentException error) {
@@ -1150,6 +1145,13 @@ public final class AcExecutionPlan {
             currents.add(new AcResult.CurrentTrace(branches.get(i).instance, current.get(acquiredIndex),
                     traceBindings.positive(acquiredIndex), traceBindings.negative(acquiredIndex),
                     branches.get(acquiredIndex).instance));
+        }
+        for (var bipolar : bipolarStamps) {
+            for (int terminal = 0; terminal < 3; terminal++) {
+                String name = bipolar.device.instance + " " + List.of("collector", "base", "emitter").get(terminal);
+                var member = bipolar.device.terminals.get(terminal);
+                currents.add(new AcResult.CurrentTrace(name, terminalCurrent.get(member), member, null, name));
+            }
         }
         return new AcResult(Arrays.stream(frequencies).boxed().toList(), voltages, currents, residuals, size,
                 hierarchical ? traceBindings.result(current, terminalCurrent, frequencies.length) : null);

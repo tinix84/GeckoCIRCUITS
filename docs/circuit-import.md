@@ -98,11 +98,11 @@ Some device laws are off by default. In the desktop, select them in the options 
 | Import choice | Flag | Input |
 |---|---|---|
 | Exponential diodes | `--exponential-diodes` | `.cir`, `.asc` |
-| Bipolar transistors | `--bipolar-transistors` | `.cir`, `.asc` with a model card file |
+| Bipolar transistors | `--bipolar-transistors` | `.cir`, `.asc` with a model file |
 | Level 1 MOSFETs | `--level-one-mosfets` | `.cir` (command line only) |
 | Behavioural sources | `--behavioural-sources` | `.cir`, `.asc` |
 
-An `.asc` import with bipolar transistors needs a file with local `.model` cards. Select the file in the dialog, or use `--model-cards` after `--symbols`. An `.asc` import with exponential diodes can read a diode model library. Select the file in the dialog, or use `--diode-library` after `--symbols`.
+An `.asc` import with bipolar transistors needs a model file. Use a file with local `.model` cards (`--model-cards`), or a bipolar model library such as `standard.bjt` of LTspice (`--bipolar-library`). A `.model` card on the sheet has priority over the library. Select the file in the dialog, or use the option after `--symbols`. An `.asc` import with exponential diodes can read a diode model library. Select the file in the dialog, or use `--diode-library` after `--symbols`.
 
 The import stops with a message for an invalid combination of choices. It also stops when a transient circuit has no exponential diode for that choice, or when bipolar transistors have no AC analysis. The open circuit does not change.
 
