@@ -9,6 +9,8 @@ import math
 
 import numpy as np
 
+QUIET_WINDOW_FLOOR = .5  # User decision on #228, policy v3: the least window scale, as a fraction of the signal scale.
+
 
 def _trace(rows):
     """Times and values of an iterable of pairs, or of a (times, values) tuple of arrays."""
@@ -115,25 +117,26 @@ def _metric(error, scale, fraction, atol, begin, end):
                 start=begin, stop=end, passed=error <= limit)
 
 
-def _window_metrics(integrals, begin, end, atol, full=False):
-    """The worst window of each check, for arrays of window bounds."""
+def _window_metrics(integrals, begin, end, atol, floor, full=False):
+    """The worst window of each check, for arrays of window bounds. The floor is the least scale of a window."""
     duration = end - begin
     mean_error, reference_energy, candidate_energy, error_energy = integrals.between(begin, end)
     # Divide square roots to avoid overflowing the intermediate mean square.
     root_duration = np.sqrt(duration)
     reference_rms = _finite_all(np.sqrt(reference_energy) / root_duration)
     candidate_rms = _finite_all(np.sqrt(candidate_energy) / root_duration)
+    scale = np.maximum(reference_rms, floor)
     checks = {'average': (abs(mean_error / duration), .01),
               'waveform_rmse': (_finite_all(np.sqrt(error_energy) / root_duration), .02 if full else .03)}
     if not full:
         checks['rms_value'] = (abs(candidate_rms - reference_rms), .03)
     metrics = {}
     for name, (error, fraction) in checks.items():
-        limit = np.maximum(atol, fraction * reference_rms)
+        limit = np.maximum(atol, fraction * scale)
         ratio = np.where(error == 0, 0.0, np.where(limit == 0, np.inf, error / np.where(limit == 0, 1, limit)))
         ties = np.flatnonzero(ratio == ratio.max())
         worst = ties[np.argmax(error[ties])]
-        metrics[name] = _metric(float(error[worst]), float(reference_rms[worst]), fraction, atol,
+        metrics[name] = _metric(float(error[worst]), float(scale[worst]), fraction, atol,
                                 float(begin[worst]), float(end[worst]))
     return metrics
 
@@ -196,7 +199,9 @@ def compare(reference, candidate, *, start, stop, ts, atol, scale=None, policy='
     """Return metric evidence for iterables of (time in seconds, signed value).
 
     Policy v3 is v2 with an edge tolerance in seconds. Near each edge of the reference, the error does not
-    count in any check, and the candidate must have the same edge within the tolerance."""
+    count in any check, and the candidate must have the same edge within the tolerance. The scale of a window
+    is its reference RMS, but at least half of the signal scale: a signal that rings around zero has windows
+    with almost no RMS."""
     if not all(math.isfinite(x) for x in (start, stop, ts, atol)) or not start < stop or ts <= 0 or atol < 0:
         raise ValueError('Specify finite start < stop, Ts > 0, and atol >= 0')
     long_window = _finite(10 * ts)
@@ -239,7 +244,8 @@ def compare(reference, candidate, *, start, stop, ts, atol, scale=None, policy='
     peak = _metric(float(abs(values[2][peak_index]) * counted[peak_index]), signal_scale, .10, atol,
                    float(grid[peak_index]), float(grid[peak_index]))
     integrals = _Integrals(grid, values, ignored)
-    full = _window_metrics(integrals, np.array([start]), np.array([stop]), atol, full=True)
+    floor = QUIET_WINDOW_FLOOR * signal_scale if edge_tolerance else 0.0
+    full = _window_metrics(integrals, np.array([start]), np.array([stop]), atol, floor, full=True)
     sliding = []
     for requested in (ts, long_window):
         width = min(requested, span) if recorded else requested
@@ -251,7 +257,7 @@ def compare(reference, candidate, *, start, stop, ts, atol, scale=None, policy='
         ends = np.where(starts == tail, stop, np.minimum(stop, starts + width))
         if (ends <= starts).any():
             raise ValueError('Window duration falls below time precision')
-        row = dict(duration=width, evaluated=len(starts), worst=_window_metrics(integrals, starts, ends, atol))
+        row = dict(duration=width, evaluated=len(starts), worst=_window_metrics(integrals, starts, ends, atol, floor))
         if recorded:
             row.update(requested_duration=requested, shortened=width < requested)
         sliding.append(row)

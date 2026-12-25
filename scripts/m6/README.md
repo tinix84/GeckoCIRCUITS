@@ -168,12 +168,13 @@ The metric limits remain the same. Without `--policy`, the CLI continues to use 
 ### Edge-tolerance policy v3
 
 LTspice moves its own switching edges by some nanoseconds, so an exact solver cannot meet the checks at an edge (#206).
-Policy `transient-windowed-v3` is policy v2 with an edge tolerance. Only `accept.py` uses it. The CLI does not.
+Policy `transient-windowed-v3` is policy v2 with an edge tolerance and a least window scale. Only `accept.py` uses it. The CLI does not.
 
 - An edge is a change of the reference level by more than the peak limit in one tolerance. A spike that returns to its level and a slow change are not edges.
 - From one tolerance before each edge to one tolerance after it, the difference does not count in any check. An average or RMS window that contains this time uses the reference there.
 - The candidate must cross the middle of the two levels in the same direction, not more than one tolerance from the reference. A missing edge fails the trace.
 - The report does not time an edge at a bound of the recording.
+- The scale of a window is its reference RMS, but at least 50% of the signal scale (#228). The least limits are thus 0.5% (average) and 1.5% (RMS value and waveform RMSE) of the signal scale, and 1% for the full waveform RMSE. A signal that rings around zero has windows with almost no RMS, where two LTspice runs with different steps also differ by more than a strict limit (measured on circuit 076). An error below these limits in a quiet window does not fail the trace.
 
 ## Run a batch of pinned comparisons
 

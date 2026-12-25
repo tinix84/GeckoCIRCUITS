@@ -125,6 +125,21 @@ class TransientComparatorTest(TestCase):
         self.assertEqual((result['edges']['found'], result['edges']['missing']), (1, []))
         self.assertTrue(result['peak']['passed'])
 
+    def test_policy_v3_scales_a_quiet_window_with_the_signal_peak(self):
+        # The signal is 10 at first and then almost zero. The least limits are 1% and 3% of half the peak.
+        reference = [(0, 10), (2, 10), (4, 0), (10, 0)]
+        quiet = lambda error: [(0, 10), (2, 10), (4, 0), (5, 0), (6, error), (10, error)]
+        for error, average, rmse in ((.04, True, True), (.06, False, True), (.2, False, False)):
+            with self.subTest(error):
+                worst = self.edges(quiet(error), reference)['sliding'][0]['worst']
+                self.assertEqual((worst['average']['passed'], worst['waveform_rmse']['passed']), (average, rmse))
+                self.assertAlmostEqual(worst['average']['limit'], .05)
+        strict = self.edges(quiet(.04), reference, policy='transient-windowed-v2', edge_tolerance=None)
+        self.assertFalse(strict['sliding'][0]['worst']['average']['passed'])
+        # A loud window keeps its own RMS.
+        loud = self.edges([(0, 10.09), (10, 10.09)], [(0, 10), (10, 10)])
+        self.assertAlmostEqual(loud['sliding'][0]['worst']['average']['limit'], .1)
+
     def test_only_policy_v3_takes_an_edge_tolerance(self):
         flat = [(0, 1), (10, 1)]
         for overrides in (dict(edge_tolerance=None), dict(edge_tolerance=0), dict(edge_tolerance=.2), dict(policy='transient-windowed-v2')):
