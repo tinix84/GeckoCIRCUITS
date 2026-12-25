@@ -28,7 +28,7 @@ Each step is an implicit Euler step. An inductor keeps its current and a capacit
 
 A loop of behavioural sources stores no energy, and a model can have a pole in such a loop. For this reason, each behavioural source follows its law with a lag of 1 µs. The first step is 10 µs, so that it can jump across a pole near 0 V. During the path, a law that is not finite keeps its last value.
 
-The sequence is: direct solve, source stepping, pseudo-transient, Gmin stepping. A circuit that has a bias with the first two methods gives the same result as before.
+The sequence is: direct solve, source stepping, pseudo-transient with descending Newton steps, Gmin stepping, pseudo-transient with full Newton steps. A circuit that has a bias with the first two methods gives the same result as before.
 
 Gmin stepping connects a conductance from each node to ground and decreases it from 1 S to zero. It is necessary for a circuit that does not settle in time, for example one with an operating point that is unstable. The last solve has no such conductance.
 
