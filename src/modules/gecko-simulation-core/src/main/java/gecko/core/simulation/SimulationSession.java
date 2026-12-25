@@ -102,7 +102,7 @@ public final class SimulationSession implements AutoCloseable {
         double dt = settings.getStepWidth();
         double duration = settings.getSimulationDuration();
         recordingWindow = new RecordingWindow(model == null ? 0 : model.getOutputStartTime());
-        uic = model != null && model.isTransientUic();
+        uic = model != null && SolverOptionRules.constrainedUicStart(model, settings);
         initialObservationPending = uic;
         PeriodicSteadyStateSettings search = settings.getFeatures().periodicSteadyState();
         // The search seeds itself from the DC operating point. The caller's settings stay as given.

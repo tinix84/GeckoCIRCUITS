@@ -13,6 +13,7 @@
  */
 package gecko.core.circuit.netlist;
 
+import gecko.core.ac.AcComponent;
 import gecko.core.circuit.CircuitSourceType;
 import gecko.core.circuit.circuitcomponents.CircuitTypCore;
 import gecko.core.circuit.waveform.PiecewiseLinearWaveform;
@@ -27,8 +28,12 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * Factory class for building CircuitNetlist from various sources.
@@ -457,11 +462,18 @@ public class NetlistBuilder {
             }
         }
 
+        // Step 5: Initialize and return netlist
+        CircuitNetlist netlist = new CircuitNetlist();
+        netlist.initNetlist(types, nodeX, nodeY, voltageSourceNumbers, params,
+                nodeCount - 1, voltageSourceCount, elementCount);
+        netlist.setConductingSources(IntStream.range(0, elementCount)
+                .filter(element -> readsOwnVoltage(components.get(element))).boxed().collect(Collectors.toSet()));
+
         boolean wireReference = !legacyLabelOnly && !connectionOrder.isEmpty();
         // Wired models use the desktop reference (ADR-0011): the first wire potential is the datum and
         // MatrixSolver pins every other isolated group, so they need no ground node. Label-only models do.
-        if (!wireReference) validateGroundConnectivity(components, nodeX, nodeY);
-        else rejectCurrentSourceBridges(components, types, nodeX, nodeY, nodeCount);
+        if (!wireReference) validateGroundConnectivity(components, netlist, nodeX, nodeY);
+        else rejectCurrentSourceBridges(components, netlist, nodeX, nodeY, nodeCount);
         int[] order = new int[nodeCount];
         java.util.Arrays.setAll(order, node -> node);
         if (wireReference) {
@@ -475,10 +487,6 @@ public class NetlistBuilder {
             for (int node : orderedNodes) order[node] = next++;
         }
 
-        // Step 5: Initialize and return netlist
-        CircuitNetlist netlist = new CircuitNetlist();
-        netlist.initNetlist(types, nodeX, nodeY, voltageSourceNumbers, params,
-                nodeCount - 1, voltageSourceCount, elementCount);
         netlist.setComponentNameToIndex(nameToIndex);
         if (wireReference) netlist.setNumericalNodeOrder(order);
         Map<Integer, Integer> gateNodes = new LinkedHashMap<>();
@@ -587,7 +595,7 @@ public class NetlistBuilder {
     }
 
     private static void validateGroundConnectivity(List<CircuitModel.ComponentData> components,
-                                                    int[] nodeX, int[] nodeY) {
+                                                    INetList netlist, int[] nodeX, int[] nodeY) {
         Map<Integer, List<Integer>> adjacency = new NodeIndexer(nodeX, nodeY).buildNodeToElementsMap();
         Set<Integer> connected = new HashSet<>();
         ArrayDeque<Integer> pending = new ArrayDeque<>();
@@ -596,10 +604,7 @@ public class NetlistBuilder {
         while (!pending.isEmpty()) {
             int node = pending.removeFirst();
             for (int element : adjacency.getOrDefault(node, List.of())) {
-                CircuitTypCore type = CircuitTypCore.fromTypeNumber(components.get(element).getType());
-                if (type == CircuitTypCore.LK_I || type == CircuitTypCore.TH_FLOW) {
-                    continue; // An ideal current source adds no voltage constraint or conductance.
-                }
+                if (!netlist.joinsNodes(element)) continue;
                 int other = nodeX[element] == node ? nodeY[element] : nodeX[element];
                 if (connected.add(other)) {
                     pending.addLast(other);
@@ -619,15 +624,15 @@ public class NetlistBuilder {
      * groups would drive its current through a pin, so reject it like the desktop, whose matrix is singular for it.
      */
     private static void rejectCurrentSourceBridges(List<CircuitModel.ComponentData> components,
-            CircuitTypCore[] types, int[] nodeX, int[] nodeY, int nodeCount) {
+            INetList netlist, int[] nodeX, int[] nodeY, int nodeCount) {
         int[] parent = new int[nodeCount];
         for (int node = 0; node < nodeCount; node++) parent[node] = node;
-        for (int element = 0; element < types.length; element++) {
-            if (types[element] == CircuitTypCore.LK_I || types[element] == CircuitTypCore.TH_FLOW) continue;
+        for (int element = 0; element < nodeX.length; element++) {
+            if (!netlist.joinsNodes(element)) continue;
             parent[root(parent, nodeX[element])] = root(parent, nodeY[element]);
         }
-        for (int element = 0; element < types.length; element++) {
-            if ((types[element] == CircuitTypCore.LK_I || types[element] == CircuitTypCore.TH_FLOW)
+        for (int element = 0; element < nodeX.length; element++) {
+            if (!netlist.joinsNodes(element)
                     && root(parent, nodeX[element]) != root(parent, nodeY[element])) {
                 String name = components.get(element).getName();
                 throw new TopologyValidationException("UNCONNECTED_GROUND", name, "Current source '" + name
@@ -635,6 +640,30 @@ public class NetlistBuilder {
                         + " the reference stamp");
             }
         }
+    }
+
+    private static final Pattern VOLTAGE_PROBE = Pattern.compile("(?i)(?<![A-Za-z0-9_])v\\s*\\(([^()]*)\\)");
+
+    /**
+     * A current source whose law reads the voltage between its own nodes conducts (ADR-0044).
+     * ponytail: a law that multiplies this voltage by zero also counts, and the singular matrix then stops the run.
+     */
+    private static boolean readsOwnVoltage(CircuitModel.ComponentData component) {
+        var owned = component.getAcComponent();
+        if (owned == null || !(owned.law() instanceof AcComponent.Behavioural law) || !law.current()) return false;
+        var own = new HashSet<String>();
+        // A model without importer names has the names on its terminals.
+        var names = owned.aliases().size() >= 2 ? owned.aliases().subList(0, 2)
+                : List.of(terminalLabel(component.getTerminalXLabels()), terminalLabel(component.getTerminalYLabels()));
+        names.forEach(name -> own.add(name.toLowerCase(Locale.ROOT)));
+        return VOLTAGE_PROBE.matcher(law.expression()).results().anyMatch(probe -> {
+            String[] read = (probe.group(1).toLowerCase(Locale.ROOT) + ",0").split(",");
+            return own.equals(new HashSet<>(List.of(read[0].strip(), read[1].strip())));
+        });
+    }
+
+    private static String terminalLabel(String[] labels) {
+        return labels.length == 0 ? "0" : normalizeLabel(labels[0]);
     }
 
     private static int root(int[] parent, int node) {

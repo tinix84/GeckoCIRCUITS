@@ -4,10 +4,11 @@ package gecko.core.ac;
 public record ShockleyDiode(double saturationCurrent, double emissionCoefficient, double resistance, double transitTime,
                      double junctionCapacitance, double junctionPotential, double gradingCoefficient,
                      double breakdownVoltage, double breakdownCurrent, double gmin,
-                     double kneeCurrent, double recombinationCurrent, double recombinationCoefficient) implements BiasDiode {
+                     double kneeCurrent, double recombinationCurrent, double recombinationCoefficient,
+                     double breakdownCoefficient, double lowBreakdownCurrent, double lowBreakdownCoefficient) implements BiasDiode {
     ShockleyDiode(double saturationCurrent, double emissionCoefficient, double resistance, double transitTime) {
         this(saturationCurrent, emissionCoefficient, resistance, transitTime, 0, 1, 0.5, Double.POSITIVE_INFINITY, 1e-10, GMIN,
-                Double.POSITIVE_INFINITY, 0, 2);
+                Double.POSITIVE_INFINITY, 0, 2, 1, 0, 1);
     }
     private static final double THERMAL_VOLTAGE = 1.380649e-23 * 300.15 / 1.602176634e-19;
     static final double GMIN = 1e-12; // S, the LTspice default
@@ -23,7 +24,10 @@ public record ShockleyDiode(double saturationCurrent, double emissionCoefficient
                 && breakdownVoltage > 0 && breakdownCurrent > 0 && Double.isFinite(breakdownCurrent)
                 && gmin >= 0 && Double.isFinite(gmin) && kneeCurrent > 0
                 && recombinationCurrent >= 0 && Double.isFinite(recombinationCurrent)
-                && recombinationCoefficient > 0 && Double.isFinite(recombinationCoefficient))) {
+                && recombinationCoefficient > 0 && Double.isFinite(recombinationCoefficient)
+                && breakdownCoefficient > 0 && Double.isFinite(breakdownCoefficient)
+                && lowBreakdownCurrent >= 0 && Double.isFinite(lowBreakdownCurrent)
+                && lowBreakdownCoefficient > 0 && Double.isFinite(lowBreakdownCoefficient))) {
             throw new IllegalArgumentException("Require finite exponential diode parameters with positive Is and N.");
         }
     }
@@ -94,31 +98,37 @@ public record ShockleyDiode(double saturationCurrent, double emissionCoefficient
     public record TransientPoint(double current, double conductance, double junctionVoltage,
                                  double charge, double chargeCurrent) { }
 
-    /** Evaluate a series resistor and a junction with a Backward Euler or trapezoidal charge history. */
+    /**
+     * Evaluate a series resistor and a junction with a Backward Euler or trapezoidal charge history. The static law
+     * and the charge are those of {@link #at}, and the transient law also conducts in reverse breakdown.
+     */
     public TransientPoint transientAt(double terminalVoltage, double historyWeight, double oldCharge, double oldChargeCurrent) {
         double scale = emissionCoefficient * THERMAL_VOLTAGE;
         double history = Math.fma(historyWeight, oldCharge, oldChargeCurrent);
-        double transportScale = Math.fma(historyWeight, transitTime, 1);
         double junction = terminalVoltage;
         if (resistance > 0) {
-            // With zero exponential current, this expression bounds the junction on the far side of zero.
+            // Without junction current or charge, this expression bounds the junction on the far side of zero.
             double bound = Math.fma(resistance, history, terminalVoltage) / (1 + resistance * gmin);
-            double low = Math.min(0, bound), high = Math.max(0, bound);
-            for (int i = 0; i < 96; i++) {
-                junction = low + (high - low) / 2;
-                if (junction == low || junction == high) break;
-                double ampere = transportScale * saturationCurrent * Math.expm1(junction / scale) + gmin * junction - history;
-                double residual = Math.fma(resistance, ampere, junction) - terminalVoltage;
+            double low = Math.min(0, bound), high = Math.max(0, bound), change = high - low;
+            junction = low + change / 2;
+            for (int i = 0; i < 200; i++) {
+                double residual = Math.fma(resistance, transientCurrent(junction, scale) + historyWeight * charge(junction, scale)
+                        - history, junction) - terminalVoltage;
                 if (residual == 0) break;
-                if (residual > 0) high = junction;
-                else low = junction;
+                // Only a forward current overflows to a value that is not a number.
+                if (residual < 0) low = junction;
+                else high = junction;
+                double next = junction - residual / Math.fma(resistance, transientSlope(junction, scale, historyWeight), 1);
+                if (!(next > low && next < high) || Math.abs(next - junction) > change / 2) next = low + (high - low) / 2;
+                change = Math.abs(next - junction);
+                junction = next;
+                if (change <= Math.ulp(junction) || next == low || next == high) break;
             }
         }
-        double transport = saturationCurrent * Math.expm1(junction / scale);
-        double charge = transitTime * transport;
+        double charge = charge(junction, scale);
         double chargeCurrent = Math.fma(historyWeight, charge - oldCharge, -oldChargeCurrent);
-        double current = transport + gmin * junction + chargeCurrent;
-        double tangent = transportScale * saturationCurrent * Math.exp(junction / scale) / scale + gmin;
+        double current = transientCurrent(junction, scale) + chargeCurrent;
+        double tangent = transientSlope(junction, scale, historyWeight);
         double conductance = tangent / Math.fma(resistance, tangent, 1);
         if (!(Double.isFinite(current) && Double.isFinite(conductance) && Double.isFinite(charge)
                 && Double.isFinite(chargeCurrent))) {
@@ -127,17 +137,54 @@ public record ShockleyDiode(double saturationCurrent, double emissionCoefficient
         return new TransientPoint(current, conductance, junction, charge, chargeCurrent);
     }
 
+    private double transientCurrent(double voltage, double scale) {
+        return current(voltage, scale) - breakdown(voltage, breakdownCurrent, breakdownCoefficient)
+                - breakdown(voltage, lowBreakdownCurrent, lowBreakdownCoefficient);
+    }
+
+    private double transientSlope(double voltage, double scale, double historyWeight) {
+        double conductance = conductance(voltage, scale);
+        double capacitance = depletion(junctionCapacitance, voltage, junctionPotential, gradingCoefficient);
+        return conductance + gmin
+                + breakdown(voltage, breakdownCurrent, breakdownCoefficient) / (breakdownCoefficient * THERMAL_VOLTAGE)
+                + breakdown(voltage, lowBreakdownCurrent, lowBreakdownCoefficient) / (lowBreakdownCoefficient * THERMAL_VOLTAGE)
+                + historyWeight * Math.fma(transitTime, conductance, capacitance);
+    }
+
+    /** The magnitude of one reverse breakdown current: Ibv with Nbv, or Ibvl with Nbvl. */
+    private double breakdown(double voltage, double current, double coefficient) {
+        return Double.isInfinite(breakdownVoltage) || current == 0 ? 0
+                : current * Math.exp(-(voltage + breakdownVoltage) / (coefficient * THERMAL_VOLTAGE));
+    }
+
+    /** The diffusion charge and the depletion charge. Their slope is the charge slope of {@link #at}. */
+    private double charge(double voltage, double scale) {
+        double diffusion = transitTime == 0 ? 0 : transitTime * transport(voltage, scale);
+        if (junctionCapacitance == 0) return diffusion;
+        double normalized = Math.min(voltage / junctionPotential, 0.5), rest = 1 - gradingCoefficient;
+        double depletion = rest == 0 ? -Math.log1p(-normalized) : -Math.expm1(rest * Math.log1p(-normalized)) / rest;
+        double excess = voltage / junctionPotential - 0.5;
+        if (excess > 0) depletion += excess * (0.5 + excess * gradingCoefficient / 2) / Math.pow(0.5, 1 + gradingCoefficient);
+        return Math.fma(junctionCapacitance * junctionPotential, depletion, diffusion);
+    }
+
     private double current(double voltage, double scale) {
+        return transport(voltage, scale) + gmin * voltage;
+    }
+
+    /** The diffusion current and the recombination current. */
+    private double transport(double voltage, double scale) {
         double diffusion = saturationCurrent * Math.expm1(voltage / scale);
-        return diffusion * knee(diffusion) + recombinationCurrent * Math.expm1(voltage / recombinationScale())
-                * Math.pow(generation(voltage), gradingCoefficient / 2) + gmin * voltage;
+        double transport = diffusion * knee(diffusion);
+        return recombinationCurrent == 0 ? transport : transport + recombinationCurrent
+                * Math.expm1(voltage / recombinationScale()) * Math.pow(generation(voltage), gradingCoefficient / 2);
     }
 
     /** The slope of {@link #current} without Gmin. */
     private double conductance(double voltage, double scale) {
         double diffusion = saturationCurrent * Math.expm1(voltage / scale);
         double slope = saturationCurrent * Math.exp(voltage / scale) / scale;
-        if (diffusion > 0) slope *= knee(diffusion) * (1 - diffusion / (kneeCurrent + diffusion) / 2);
+        if (diffusion > 0 && kneeCurrent < Double.POSITIVE_INFINITY) slope *= knee(diffusion) * (1 - diffusion / (kneeCurrent + diffusion) / 2);
         if (recombinationCurrent == 0) return slope;
         double generation = generation(voltage), factor = Math.pow(generation, gradingCoefficient / 2);
         return slope + recombinationCurrent * factor * (Math.exp(voltage / recombinationScale()) / recombinationScale()
@@ -147,7 +194,7 @@ public record ShockleyDiode(double saturationCurrent, double emissionCoefficient
 
     /** The PSpice high-injection factor of the forward diffusion current. */
     private double knee(double diffusion) {
-        return diffusion > 0 ? 1 / Math.sqrt(1 + diffusion / kneeCurrent) : 1;
+        return diffusion > 0 && kneeCurrent < Double.POSITIVE_INFINITY ? 1 / Math.sqrt(1 + diffusion / kneeCurrent) : 1;
     }
 
     private double recombinationScale() { return recombinationCoefficient * THERMAL_VOLTAGE; }

@@ -1,5 +1,7 @@
 package gecko.core.io.importer;
 
+import gecko.core.allg.AdaptiveStepSettings;
+import gecko.core.allg.SolverFeatures;
 import gecko.core.ac.AcComponent;
 import gecko.core.ac.AcResult;
 import gecko.core.ac.Complex;
@@ -10,6 +12,7 @@ import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.ExecutionOptions;
 import gecko.core.preparation.PreparationRequest;
 import gecko.core.preparation.PreparationResult;
+import gecko.core.preparation.SolverOverrides;
 import gecko.core.simulation.HeadlessSimulationEngine;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -368,5 +371,218 @@ class BehaviouralImportTest {
 
     private static CircuitModel.ComponentData component(CircuitModel model, String name) {
         return model.getCircuitComponents().stream().filter(data -> data.getName().equals(name)).findFirst().orElseThrow();
+    }
+
+    private static final String GATES = """
+            Version 4
+            SHEET 1 880 680
+            WIRE 96 96 0 96
+            WIRE 96 128 0 128
+            WIRE 320 112 160 112
+            WIRE 160 256 112 256
+            WIRE 112 256 112 160
+            WIRE 480 144 448 144
+            FLAG 0 96 a
+            FLAG 0 128 b
+            FLAG 0 176 0
+            FLAG 0 208 0
+            FLAG 160 256 com
+            FLAG 160 336 0
+            FLAG 480 144 nd
+            FLAG 480 224 0
+            FLAG 320 192 0
+            SYMBOL voltage 0 80 R0
+            SYMATTR InstName V1
+            SYMATTR Value PWL(0 0 10u 5)
+            SYMBOL voltage 0 112 R0
+            SYMATTR InstName V2
+            SYMATTR Value 4
+            SYMBOL voltage 160 240 R0
+            SYMATTR InstName V3
+            SYMATTR Value 1
+            SYMBOL Digital\\\\and 128 64 R0
+            SYMATTR InstName A1
+            SYMATTR Value Vhigh=5 Vlow=100m
+            SYMATTR Value2 Ref=2
+            SYMBOL Digital\\\\buf 384 64 R0
+            SYMATTR InstName A2
+            SYMATTR Value Vhigh=5 Ref=2.5 %s
+            WIRE 384 128 320 112
+            SYMBOL res 304 96 R0
+            SYMATTR InstName R1
+            SYMATTR Value 1k
+            SYMBOL res 464 128 R0
+            SYMATTR InstName R2
+            SYMATTR Value 9
+            TEXT 0 400 Left 2 !.tran 0 10u 0 10n
+            """;
+
+    /** Levels, the 1 Ohm output resistance and the use of the common pin are as measured in LTspice 26.1.1. */
+    @ParameterizedTest
+    @CsvSource({"'', 6e-6", "Td=1.005u, 7.005e-6"})
+    void digitalGatesSwitchAtTheReferenceAndAfterTheDelay(String delay, double fall) throws Exception {
+        var model = new LtspiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert(GATES.formatted(delay), "gates.asc");
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+        assertEquals(List.of("BA1_Q", "BA2_NQ"), model.getCircuitComponents().stream().map(data -> data.getName())
+                .filter(name -> name.startsWith("B")).toList());
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.toString());
+        var result = new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        var names = Arrays.asList(result.getSignalNames());
+        float[] and = result.getSignalData(names.indexOf("V_" + component(model, "R1").getTerminalXLabels()[0]));
+        float[] inverted = result.getSignalData(names.indexOf("V_nd"));
+        double[] time = result.getTimeArray();
+        for (int i = 2; i < time.length; i++) {
+            // V(a) = 0.5 V/us passes V(com) + Ref = 3 V at 6 us.
+            if (Math.abs(time[i] - 6e-6) > 25e-9) assertEquals((time[i] < 6e-6 ? 1.1 : 6) / 1.001, and[i], 1e-3, "t=" + time[i]);
+            if (Math.abs(time[i] - fall) > 35e-9) assertEquals(time[i] < fall ? 4.5 : 0, inverted[i], 1e-3, "t=" + time[i]);
+        }
+    }
+
+    /** The law has no solution at any step width: V(a) above 0.5 V asks for 0 V, and below for 1 V. */
+    @ParameterizedTest
+    @CsvSource({"DC, does not settle to a DC operating point", "FIXED, did not converge", "ADAPTIVE, did not converge"})
+    void aLawWithoutASolutionStopsTheRun(String start, String message) throws Exception {
+        // From 0.5 us, so that the run commits steps before it fails.
+        String law = start.equals("DC") ? "if(V(a)>0.5,0,1)" : "if(time<0.5u,0,if(V(a)>0.5,0,1))";
+        var none = SolverFeatures.none();
+        var result = run("B1 a 0 V=" + law + "\nR1 a 0 1k\n", switch (start) {
+            case "DC" -> none.withDcOperatingPoint(true);
+            case "FIXED" -> none;
+            default -> none.withAdaptiveStep(new AdaptiveStepSettings(1e-3));
+        });
+        assertFalse(result.isSuccess());
+        assertTrue(result.getErrorMessage().contains(message), result.getErrorMessage());
+    }
+
+    /** Like LTspice, the DC start holds an inductor at its initial current: 2 A in 3 Ohm. */
+    @Test
+    void theDcStartHoldsAnInitialInductorCurrent() throws Exception {
+        var result = run("B1 in 0 V=5\nL1 in a 1 IC=2\nR1 a 0 3\n", SolverFeatures.none().withDcOperatingPoint(true));
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        double[] start = java.util.stream.IntStream.range(0, 2).mapToDouble(signal -> result.getSignalData(signal)[0]).sorted().toArray();
+        assertArrayEquals(new double[]{5, 6}, start, 1e-3);
+    }
+
+    private static gecko.core.simulation.SimulationResult run(String parts, SolverFeatures features) throws Exception {
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES))
+                .convert("* parts\n" + parts + ".tran 100n 1u\n.end\n", "parts.cir");
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+        var preparation = new CircuitPreparation();
+        var request = new PreparationRequest(new SolverOverrides(null, null, null, features),
+                PreparationRequest.defaults().parameters());
+        var prepared = preparation.prepare(preparation.capture(model), request);
+        var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.toString());
+        return new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
+    }
+
+    /** As measured in LTspice 26.1.1: a delayed value is 0 before a start with UIC. */
+    @ParameterizedTest
+    @CsvSource({"'', 3", "uic, 0"})
+    void aDelayStartsFromZeroOnlyWithUic(String uic, double early) throws Exception {
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+                * delay of a constant
+                V1 in 0 3
+                B1 a 0 V=delay(V(in),1u)
+                R1 a 0 1k
+                .tran 0 2u 0 100n %s
+                .end
+                """.formatted(uic), "delay.cir");
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.toString());
+        var result = new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        float[] delayed = result.getSignalData(Arrays.asList(result.getSignalNames()).indexOf("V_" + component(model, "R1").getTerminalXLabels()[0]));
+        assertEquals(early, delayed[5], 1e-6);
+        assertEquals(3, delayed[delayed.length - 1], 1e-6);
+    }
+
+    /** Each source is its own path to ground, so the solver must not add a reference conductance to its node. */
+    @Test
+    void sourcesThatConductKeepTheirLevelsWithoutAResistor() throws Exception {
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+                * two outputs of 1 Ohm
+                V1 in 0 5
+                B1 a 0 I=V(a)-if(V(in)>=2.5,5,0)
+                B2 b 0 I=V(b)-if(V(in)>=2.5,3,0)
+                .tran 100n 2u
+                .end
+                """, "outputs.cir");
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.toString());
+        var result = new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        double[] levels = Arrays.stream(result.getSignalNames()).mapToInt(Arrays.asList(result.getSignalNames())::indexOf)
+                .mapToDouble(signal -> result.getSignalData(signal)[10]).sorted().toArray();
+        assertArrayEquals(new double[]{3, 5, 5}, levels, 1e-6);
+    }
+
+    /** Without R1, only the two gates connect the net between them, and the sheet has no label for it. */
+    @Test
+    void aGateReadsANetThatOnlyGatesConnect() throws Exception {
+        String resistor = """
+                SYMBOL res 304 96 R0
+                SYMATTR InstName R1
+                SYMATTR Value 1k
+                """;
+        assertTrue(GATES.contains(resistor) && GATES.contains("FLAG 320 192 0\n"));
+        var model = new LtspiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES))
+                .convert(GATES.formatted("").replace(resistor, "").replace("FLAG 320 192 0\n", ""), "net.asc");
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.toString());
+        var result = new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        float[] inverted = result.getSignalData(Arrays.asList(result.getSignalNames()).indexOf("V_nd"));
+        assertEquals(4.5, inverted[2], 1e-3);
+        assertEquals(0, inverted[inverted.length - 1], 1e-3);
+    }
+
+    @Test
+    void digitalGateRefusesAnUnknownParameterAndADelayInAc() throws Exception {
+        var importer = new LtspiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES));
+        assertTrue(importer.convert(GATES.formatted("Trise=1n"), "gates.asc").getConversionIssues().stream()
+                .anyMatch(issue -> "A2".equals(issue.component()) && issue.message().contains("Vhigh, Vlow, Ref and Td")));
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+                * delay in AC
+                V1 in 0 AC 1
+                B1 out 0 V=delay(V(in),1u)
+                R1 out 0 1k
+                .ac dec 1 1k 1k
+                """, "delay.cir");
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        assertFalse(prepared instanceof PreparationResult.Ready);
+        assertTrue(prepared.report().toString().contains("Use time, delay() and schmitt() only in a transient analysis."), prepared.report().toString());
+    }
+
+    /** A delay of 2.5 steps, and a delay that is shorter than one step. */
+    @ParameterizedTest
+    @CsvSource({"250n", "30n", "0"})
+    void delayFollowsARamp(String delay) {
+        var model = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+                * ramp
+                V1 in 0 PWL(0 0 10u 10)
+                R1 in 0 1k
+                B1 out 0 V=delay(V(in),%s)
+                R2 out 0 1k
+                .tran 0 10u 0 100n
+                """.formatted(delay), "ramp.cir");
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(model), PreparationRequest.defaults());
+        var ready = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.toString());
+        var result = new HeadlessSimulationEngine().runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        var names = Arrays.asList(result.getSignalNames());
+        float[] in = result.getSignalData(names.indexOf("V_" + component(model, "R1").getTerminalXLabels()[0]));
+        float[] out = result.getSignalData(names.indexOf("V_" + component(model, "R2").getTerminalXLabels()[0]));
+        double expected = gecko.core.io.importer.SpiceValue.evaluate(delay, java.util.Map.of()) * 1e6;
+        for (int i = 10; i < in.length; i++) assertEquals(in[i] - expected, out[i], 1e-4, "sample " + i);
     }
 }

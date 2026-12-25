@@ -174,6 +174,14 @@ public final class AcExecutionPlan {
         }
     }
 
+    /** ponytail: AC has no phase for a delay. Add exp(-s*t) to the gradient if an AC case needs it. */
+    private static SpiceValue.Behaviour steady(SpiceValue.Behaviour law) {
+        if (law.transientOnly()) {
+            throw new IllegalArgumentException("Use time, delay() and schmitt() only in a transient analysis.");
+        }
+        return law;
+    }
+
     /** A behavioural source before its probes resolve, which needs every branch current row. */
     private record PendingSource(int branch, SpiceValue.Behaviour law, long sheet, List<String> path) {
         BehaviouralDevice resolve(List<Branch> branches, CircuitTopology topology, Map<Integer, Node> groupNodes) {
@@ -497,13 +505,13 @@ public final class AcExecutionPlan {
                 case AcComponent.Mosfet law -> throw wrongLaw(owned);
                 case AcComponent.Behavioural law -> {
                     if (type != (law.current() ? SpicePorts.CURRENT : SpicePorts.VOLTAGE)) throw wrongLaw(owned);
-                    pendingSources.add(new PendingSource(prepared.size(), law.compile(parameters), sheet, path));
+                    pendingSources.add(new PendingSource(prepared.size(), steady(law.compile(parameters)), sheet, path));
                     prepared.add(new Branch(instance, ports[0], ports[1], -1, -1, law.current() ? -1 : nextCurrent++,
                             null, 0, null, Complex.ZERO, 0));
                 }
                 case AcComponent.Charge law -> {
                     if (type != SpicePorts.CAP) throw wrongLaw(owned);
-                    pendingCharges.add(new PendingSource(prepared.size(), law.compile(parameters), sheet, path));
+                    pendingCharges.add(new PendingSource(prepared.size(), steady(law.compile(parameters)), sheet, path));
                     // Open at DC. After the bias solve the branch takes the admittance of its capacitance.
                     prepared.add(new Branch(instance, ports[0], ports[1], -1, -1, -1, null, 0, null, Complex.ZERO, 0));
                 }

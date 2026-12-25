@@ -37,8 +37,11 @@ public record ImportIssue(String code, String domain, String component, String m
     /** Code of a directive that evaluates results, or gives a start hint for the operating point. */
     public static final String IGNORED_DIRECTIVE = "IGNORED_DIRECTIVE";
 
+    /** Code of a model parameter that the native law does not use. */
+    public static final String IGNORED_MODEL_PARAMETER = "IGNORED_MODEL_PARAMETER";
+
     /** True for a conversion note, which records ignored input and does not stop execution. */
     public boolean note() {
-        return java.util.Set.of(UNUSED_OVERRIDE, IGNORED_OPTION, IGNORED_DIRECTIVE).contains(code);
+        return java.util.Set.of(UNUSED_OVERRIDE, IGNORED_OPTION, IGNORED_DIRECTIVE, IGNORED_MODEL_PARAMETER).contains(code);
     }
 }

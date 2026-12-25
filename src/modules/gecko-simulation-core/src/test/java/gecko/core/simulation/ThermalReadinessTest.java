@@ -153,7 +153,7 @@ class ThermalReadinessTest {
     }
 
     @Test
-    void aNativeHierarchyKeepsItsTransientGateAndRejectsThermalInAc() throws Exception {
+    void aNativeHierarchyRejectsThermalInTransientAndAc() throws Exception {
         var model = nativeHierarchy();
         var thermal = new CircuitModel.ComponentData(46, "Rth.root");
         thermal.setTerminalXLabels(new String[]{"a"});
@@ -161,9 +161,9 @@ class ThermalReadinessTest {
         thermal.setParameter("param0", 1.0);
         model.addThermalComponent(thermal);
         var preparation = new CircuitPreparation();
-        // The transient gate still wins for a hierarchy document.
         var saved = new CircuitFileParser().parse(new ByteArrayInputStream(new CircuitFileWriter().write(nativeHierarchy())), "n.ipes");
         saved.setAcSettings(null);
+        saved.addThermalComponent(thermal);
         var gate = find(preparation.prepare(preparation.capture(saved), PreparationRequest.defaults()).report(),
                 "UNSUPPORTED_TRANSIENT_LAW");
         assertEquals(Diagnostic.Category.CAPABILITY, gate.category());

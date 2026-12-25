@@ -152,3 +152,6 @@ Never run `python -m venv`, `uv venv`, or `virtualenv`.
 | 2026-12-25 | [ADR-0040: Settle a difficult AC bias from rest](docs/adr/0040-dc-bias-continuation.md) |
 | 2026-12-25 | [ADR-0041: Hold a capacitor at its initial condition in the AC bias](docs/adr/0041-capacitor-initial-condition-in-ac-bias.md) |
 | 2026-12-25 | [ADR-0042: Solve a lossless transmission line with two current rows in AC analysis](docs/adr/0042-lossless-transmission-line-in-ac.md) |
+| 2026-12-25 | [ADR-0043: Flatten the detached execution copy for a transient run](docs/adr/0043-flat-transient-execution-copy.md) |
+| 2026-12-25 | [ADR-0044: Import the stock digital gates as behavioural sources](docs/adr/0044-digital-gates-as-behavioural-sources.md) |
+| 2026-12-25 | [ADR-0045: Settle a transient with nonlinear devices to its DC start](docs/adr/0045-dc-start-with-nonlinear-devices.md) |

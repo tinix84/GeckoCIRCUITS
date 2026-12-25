@@ -143,10 +143,14 @@ public class InitialConditionSolver {
 
         int count = netlist.getElementCount();
         boolean inductorCutset = hasInductorCutset(netlist);
+        boolean capacitorLoop = !inductorCutset && hasCapacitorLoop(netlist);
         CircuitTypCore[] types = new CircuitTypCore[count];
         int[] x = new int[count], y = new int[count], sources = new int[count];
         double[][] parameters = new double[count][];
         int sourceCount = 0;
+        int[] parents = new int[netlist.getNodeMax() + 1];
+        Arrays.setAll(parents, node -> node);
+        double[] offsets = new double[parents.length];
         for (int i = 0; i < count; i++) {
             CircuitTypCore original = netlist.getType(i);
             types[i] = original;
@@ -157,18 +161,25 @@ public class InitialConditionSolver {
             freezePwlSource(netlist, i, inductorCutset ? -1e-9 : 0, parameters[i]);
             boolean zeroStartCapacitor = (original == CircuitTypCore.LK_C || original == CircuitTypCore.TH_CTH)
                     && parameters[i][1] == 0;
-            if (isDynamic(original) && !(inductorCutset && (isInductor(original) || zeroStartCapacitor))) {
+            if (isDynamic(original) && !(inductorCutset && isInductor(original))
+                    && !((inductorCutset || capacitorLoop) && zeroStartCapacitor)) {
                 double initial = parameters[i][1];
                 types[i] = original == CircuitTypCore.LK_C || original == CircuitTypCore.TH_CTH
                         ? CircuitTypCore.LK_U : CircuitTypCore.LK_I;
                 parameters[i] = new double[13];
                 parameters[i][0] = SourceType.QUELLE_DC_NEW;
                 parameters[i][1] = initial;
+                if (types[i] == CircuitTypCore.LK_U && closesCapacitorLoop(parents, offsets, x[i], y[i], initial)) {
+                    // The other capacitors of the loop already set this voltage. One more source makes the matrix singular.
+                    types[i] = CircuitTypCore.LK_I;
+                    parameters[i][1] = 0;
+                }
             }
             boolean voltageSource = types[i] == CircuitTypCore.LK_U || types[i] == CircuitTypCore.TH_TEMP
                     || types[i] == CircuitTypCore.REL_MMF || types[i] == CircuitTypCore.LK_LKOP2;
             sources[i] = voltageSource ? ++sourceCount : -1;
         }
+        connectOpenSources(types, x, y, parameters, netlist.getNodeMax());
         CircuitNetlist initialNetwork = new CircuitNetlist();
         initialNetwork.initNetlist(types, x, y, sources, parameters,
                 netlist.getNodeMax(), sourceCount, count);
@@ -186,7 +197,9 @@ public class InitialConditionSolver {
         initialSolver.initializeMatrices(netlist.getNodeMax(), sourceCount, count);
         // A cutset requires the complete LKMatrices 1 ns pre-step, including every dynamic branch and source.
         // Its histories start at zero. Configured inductor currents are restored after the voltage solve.
-        double initialStep = inductorCutset ? 1e-9 : 1;
+        // In a loop, the capacitors that start at zero share the voltage of the sources by their capacitances. The step
+        // is short, so that a current through one of them does not change its voltage.
+        double initialStep = inductorCutset ? 1e-9 : capacitorLoop ? 1e-12 : 1;
         double initialTime = inductorCutset ? -initialStep : 0;
         initialSolver.buildMatrixA(initialNetwork, initialStep, initialTime, false);
         initialSolver.buildVectorB(initialNetwork, initialStep, initialTime, false);
@@ -200,7 +213,7 @@ public class InitialConditionSolver {
         for (int i = 0; i < count; i++) {
             if (inductorCutset && isInductor(netlist.getType(i))) {
                 currents[i] = parameters[i][1];
-            } else if (inductorCutset && (netlist.getType(i) == CircuitTypCore.LK_C
+            } else if ((inductorCutset || capacitorLoop) && (netlist.getType(i) == CircuitTypCore.LK_C
                     || netlist.getType(i) == CircuitTypCore.TH_CTH)) {
                 // LKMatrices clears all capacitor current histories after its dialog-start pre-step.
                 currents[i] = 0;
@@ -429,6 +442,67 @@ public class InitialConditionSolver {
         return type == CircuitTypCore.LK_D || type == CircuitTypCore.LK_THYR || type == CircuitTypCore.LK_IGBT;
     }
 
+    /** @return whether capacitors, or capacitors and voltage sources, form a loop */
+    private static boolean hasCapacitorLoop(INetList netlist) {
+        int[] components = new int[netlist.getNodeMax() + 1];
+        Arrays.setAll(components, node -> node);
+        boolean loop = false;
+        for (int i = 0; i < netlist.getElementCount(); i++) {
+            switch (netlist.getType(i)) {
+                case LK_C, TH_CTH, LK_U, TH_TEMP, REL_MMF, LK_LKOP2 -> {
+                    int x = componentRoot(components, netlist.getNodeX(i));
+                    int y = componentRoot(components, netlist.getNodeY(i));
+                    loop |= x == y;
+                    components[y] = x;
+                }
+                default -> { }
+            }
+        }
+        return loop;
+    }
+
+    /**
+     * Makes a zero current source a very large resistor if no other element connects its two sides. The law of a
+     * behavioural source, such as a switch, connects them only after the start.
+     */
+    private static void connectOpenSources(CircuitTypCore[] types, int[] x, int[] y, double[][] parameters, int nodeMax) {
+        int[] components = new int[nodeMax + 1];
+        Arrays.setAll(components, node -> node);
+        for (int i = 0; i < types.length; i++) {
+            if (types[i] == CircuitTypCore.LK_I || types[i] == CircuitTypCore.TH_FLOW) continue;
+            components[componentRoot(components, y[i])] = componentRoot(components, x[i]);
+        }
+        for (int i = 0; i < types.length; i++) {
+            boolean dc = parameters[i][0] == SourceType.QUELLE_DC_NEW || parameters[i][0] == SourceType.QUELLE_DC;
+            if (types[i] != CircuitTypCore.LK_I || !dc || parameters[i][1] != 0) continue;
+            int a = componentRoot(components, x[i]), b = componentRoot(components, y[i]);
+            if (a == b) continue;
+            components[b] = a;
+            types[i] = CircuitTypCore.LK_R;
+            parameters[i] = new double[13];
+            parameters[i][0] = 1e12;
+        }
+    }
+
+    /**
+     * Adds a capacitor to the trees of capacitors that are already sources.
+     *
+     * @param parents the tree parent of each node
+     * @param offsets the voltage of each node above its tree parent
+     * @return whether the capacitor closes a loop whose initial voltages agree. A loop with different voltages stays
+     *         in the network, so the solve refuses it.
+     */
+    private static boolean closesCapacitorLoop(int[] parents, double[] offsets, int x, int y, double voltage) {
+        double plus = 0, minus = 0;
+        int plusRoot = x, minusRoot = y;
+        for (; parents[plusRoot] != plusRoot; plusRoot = parents[plusRoot]) plus += offsets[plusRoot];
+        for (; parents[minusRoot] != minusRoot; minusRoot = parents[minusRoot]) minus += offsets[minusRoot];
+        if (plusRoot == minusRoot) return Math.abs(plus - minus - voltage) <= 1e-9 * Math.max(1, Math.abs(voltage));
+        parents[plusRoot] = minusRoot;
+        offsets[plusRoot] = voltage + minus - plus;
+        return false;
+    }
+
     private static boolean hasInductorCutset(INetList netlist) {
         int[] components = new int[netlist.getNodeMax() + 1];
         Arrays.setAll(components, node -> node);
@@ -510,7 +584,8 @@ public class InitialConditionSolver {
         }
     }
 
-    private static void seedHistories(MatrixSolver matrix, double[] potentials, double[] currents) {
+    /** Starts every integration history with one state. */
+    public static void seedHistories(MatrixSolver matrix, double[] potentials, double[] currents) {
         for (double[] target : new double[][]{matrix.getP(), matrix.getPALT(),
                 matrix.getPALTALT(), matrix.getPALTALTALT()}) {
             System.arraycopy(potentials, 0, target, 0, potentials.length);

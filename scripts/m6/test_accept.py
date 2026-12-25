@@ -1,6 +1,7 @@
 import gzip
 import json
 from pathlib import Path
+import struct
 from tempfile import TemporaryDirectory
 import threading
 import time
@@ -8,8 +9,9 @@ from unittest import TestCase, main
 from unittest.mock import patch
 
 import accept
-from accept import (StageError, cause, gecko_traces, label_nodes, score, score_transient, select, summarize,
-                    switching_period, trace_key, transient_window)
+from accept import (StageError, cause, edge_tolerance, gecko_step, gecko_traces, label_nodes, read_gecko_signals,
+                    read_transient_raw, score, score_transient, select, summarize, switching_period,
+                    trace_key, transient_window)
 
 FREQ = [10.0, 100.0, 1000.0]
 REF = {'V(out)': [1 + 1j, 0.5 - 0.2j, 0.01j], 'I(R1)': [1e-3 + 0j, -2e-3j, 1e-6 + 1e-6j]}
@@ -211,6 +213,14 @@ class TransientDeclarationTest(TestCase):
         net = '.param fsw={fclk/2}\nV1 a 0 PULSE(0 1 0 1n 1n {D*Ts} {Ts})\nR1 a 0 1\n'
         self.assertEqual(self.stage(switching_period, net), 'declare')
 
+    def test_a_mains_period_does_not_set_a_long_step(self):
+        self.assertAlmostEqual(gecko_step(1e-5), 2e-8, places=15)
+        self.assertEqual(gecko_step(.02), 2.5e-6)
+
+    def test_an_edge_can_move_two_reference_steps_and_at_most_one_percent_of_the_period(self):
+        for directive, expected in (('.tran 0 50u 30u 20n', 4e-8), ('.tran 0 5m 0 1u uic', 1e-7), ('.tran 0 5m 1m uic', 1e-7)):
+            self.assertAlmostEqual(edge_tolerance(directive, 1e-5), expected, places=15)
+
 
 class TransientScoreTest(TestCase):
     TIMES = [i / 1e6 for i in range(101)]  # 100 us recording, Ts = 10 us
@@ -218,7 +228,7 @@ class TransientScoreTest(TestCase):
     REF = {'V(out)': WAVE, 'V(quiet)': [0.0] * 101, 'I(R1)': WAVE, 'V(x1:n001)': WAVE}
 
     def run_score(self, candidate, times=None):
-        return score_transient(self.TIMES, self.REF, times or self.TIMES, candidate, (0.0, 1e-4), 1e-5)
+        return score_transient(self.TIMES, self.REF, times or self.TIMES, candidate, (0.0, 1e-4), 1e-5, 1e-7)
 
     def test_identical_voltages_pass_and_currents_are_listed_not_compared(self):
         row, files, failure = self.run_score({'v(out)': self.WAVE, 'v(quiet)': [0.0] * 101})
@@ -237,7 +247,7 @@ class TransientScoreTest(TestCase):
 
     def test_five_percent_error_fails(self):
         row, _, failure = self.run_score({'v(out)': [1.05 * v for v in self.WAVE], 'v(quiet)': [0.0] * 101})
-        self.assertIn('1 of 2 traces fail transient-windowed-v2', failure)
+        self.assertIn('1 of 2 traces fail transient-windowed-v3', failure)
         self.assertEqual((row['failing_traces'], row['worst_trace']), (['V(out)'], 'V(out)'))
         self.assertGreater(row['worst_ratio'], 1)
 
@@ -255,12 +265,32 @@ class TransientScoreTest(TestCase):
             self.run_score(candidate, self.TIMES[:-1])
 
 
+class TransientFileTest(TestCase):
+    def test_a_raw_file_and_a_gecko_file_give_their_traces(self):
+        with TemporaryDirectory() as folder:
+            raw, signals = Path(folder, 'a.raw'), Path(folder, 'a.bin')
+            head = ('Title: x\nPlotname: Transient Analysis\nFlags: real forward\nNo. Variables: 3\nNo. Points: 2\n'
+                    'Offset: 1.0\nVariables:\n\t0\ttime\ttime\n\t1\tV(out)\tvoltage\n\t2\tI(R1)\tdevice_current\nBinary:\n')
+            raw.write_bytes(head.encode('utf-16-le') + struct.pack('<dffdff', 0, 5, 1, -.5, 6, 2))
+            times, traces = read_transient_raw(raw)
+            self.assertEqual(times.tolist(), [1, 1.5])
+            self.assertEqual({name: values.tolist() for name, values in traces.items()}, {'V(out)': [5, 6], 'I(R1)': [1, 2]})
+            signals.write_bytes(b'2,V_N1,V_gate,other\n' + struct.pack('>dd6f', 1, 1.5, 5, 6, 7, 8, 9, 9))
+            times, traces = read_gecko_signals(signals, {'N1': 'out'})
+            self.assertEqual(times.tolist(), [1, 1.5])
+            self.assertEqual({name: values.tolist() for name, values in traces.items()}, {'v(out)': [5, 6], 'v(gate)': [7, 8]})
+
+
 class TransientNodeMappingTest(TestCase):
     NET = 'V1 in 0 PULSE(0 1 0 1n 1n 5u 10u)\nR§Load in N001 1k\nC1 N001 0 10n\nS1 out N001 g 0 SW\n'
 
     def test_gecko_labels_take_ltspice_node_names_through_shared_root_devices(self):
         terminals = {'V1': ['N1', '0'], 'Load': ['N1', 'N2'], 'C1': ['N2', '0'], 'VOLT.N2': []}
         self.assertEqual(label_nodes(terminals, self.NET), {'N1': 'in', 'N2': 'n001', '0': '0'})
+
+    def test_a_gate_output_takes_the_node_of_its_output_pin(self):
+        net = 'A1 in 0 0 0 0 qb q 0 BUF\n'
+        self.assertEqual(label_nodes({'BA1_Q': ['N1', '0'], 'BA1_NQ': ['N2', '0']}, net), {'N1': 'q', 'N2': 'qb', '0': '0'})
 
     def test_a_label_on_two_ltspice_nodes_is_a_failure(self):
         with self.assertRaisesRegex(StageError, 'several LTspice nodes'):

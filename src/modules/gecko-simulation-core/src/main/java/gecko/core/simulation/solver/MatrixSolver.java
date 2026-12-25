@@ -982,9 +982,7 @@ public class MatrixSolver {
         int[] parent = new int[netlist.getNodeMax() + 1];
         for (int node = 0; node < parent.length; node++) parent[node] = node;
         for (int element = 0; element < netlist.getElementCount(); element++) {
-            CircuitTypCore type = netlist.getType(element);
-            // An ideal current source adds no voltage constraint or conductance between its nodes.
-            if (type == CircuitTypCore.LK_I || type == CircuitTypCore.TH_FLOW) continue;
+            if (!netlist.joinsNodes(element)) continue;
             int x = root(parent, netlist.getNodeX(element)), y = root(parent, netlist.getNodeY(element));
             // Keep the lower node as root, so each root is its group's lowest node.
             if (x < y) parent[y] = x; else parent[x] = y;
