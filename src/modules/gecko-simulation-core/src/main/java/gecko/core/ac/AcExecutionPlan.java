@@ -23,6 +23,7 @@ import java.util.OptionalInt;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
+import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 
 /** Prepared linear AC network. Each execution stamps and solves its own equations. */
@@ -1205,39 +1206,18 @@ public final class AcExecutionPlan {
             for (var terminal : bipolar.device.terminals) terminalCurrent.put(terminal, new ArrayList<>());
         }
         var residuals = new ArrayList<Double>();
-        for (double frequency : frequencies) {
+        // Each frequency is an independent solve. A block keeps the first failure and a stop request in frequency order.
+        for (int from = 0; from < frequencies.length; from += BLOCK) {
             checkCancellation();
-            try {
-                var s = new Complex(0, 2 * Math.PI * frequency);
-                Complex[][] matrix = new Complex[size][size];
-                for (var row : matrix) Arrays.fill(row, Complex.ZERO);
-                Complex[] rhs = new Complex[size];
-                Arrays.fill(rhs, Complex.ZERO);
-                for (var branch : branches) stamp(matrix, rhs, branch, s, frequency);
-                for (var mutual : mutuals) mutual.stamp(matrix, s);
-                for (var bipolar : bipolarStamps) bipolar.stamp(matrix, s);
-                for (var source : behaviouralStamps) source.stamp(matrix);
-                Complex[] x = solve(matrix, rhs);
-                double eta = residual(matrix, rhs, x);
-                if (eta > 1e-12) throw new IllegalArgumentException("The AC backward residual exceeds 1e-12.");
-                residuals.add(eta);
-                for (int i = 0; i < nodes.size(); i++) voltage.get(i).add(at(x, nodes.get(i).row));
-                for (int i = 0; i < branches.size(); i++) {
-                    var branch = branches.get(i);
-                    Complex value = behaviouralCurrent(i, x);
-                    if (value == null) value = branchCurrent(x, s, branch);
-                    checkFinite(value);
-                    current.get(i).add(value);
-                }
-                for (var bipolar : bipolarStamps) {
-                    for (int terminal = 0; terminal < 3; terminal++) {
-                        var value = bipolar.device.terminalCurrent(bipolar.point, s, x, terminal);
-                        checkFinite(value);
-                        terminalCurrent.get(bipolar.device.terminals.get(terminal)).add(value);
-                    }
-                }
-            } catch (IllegalArgumentException error) {
-                throw new IllegalArgumentException("AC at " + frequency + " Hz: " + error.getMessage(), error);
+            var points = IntStream.range(from, Math.min(from + BLOCK, frequencies.length)).parallel()
+                    .mapToObj(i -> solvePoint(frequencies[i])).toList();
+            for (var point : points) {
+                if (point.failure != null) throw point.failure;
+                residuals.add(point.residual);
+                for (int i = 0; i < nodes.size(); i++) voltage.get(i).add(point.voltage[i]);
+                for (int i = 0; i < branches.size(); i++) current.get(i).add(point.current[i]);
+                int next = 0;
+                for (var samples : terminalCurrent.values()) samples.add(point.terminalCurrent[next++]);
             }
         }
         checkCancellation();
@@ -1269,6 +1249,46 @@ public final class AcExecutionPlan {
         }
         return new AcResult(Arrays.stream(frequencies).boxed().toList(), voltages, currents, residuals, size,
                 hierarchical ? traceBindings.result(current, terminalCurrent, frequencies.length) : null);
+    }
+
+    private static final int BLOCK = 256; // Frequencies between two checks for a stop request
+
+    private record Point(double residual, Complex[] voltage, Complex[] current, Complex[] terminalCurrent,
+                         IllegalArgumentException failure) { }
+
+    private Point solvePoint(double frequency) {
+        try {
+            var s = new Complex(0, 2 * Math.PI * frequency);
+            Complex[][] matrix = new Complex[size][size];
+            for (var row : matrix) Arrays.fill(row, Complex.ZERO);
+            Complex[] rhs = new Complex[size];
+            Arrays.fill(rhs, Complex.ZERO);
+            for (var branch : branches) stamp(matrix, rhs, branch, s, frequency);
+            for (var mutual : mutuals) mutual.stamp(matrix, s);
+            for (var bipolar : bipolarStamps) bipolar.stamp(matrix, s);
+            for (var source : behaviouralStamps) source.stamp(matrix);
+            Complex[] x = solve(matrix, rhs);
+            double eta = residual(matrix, rhs, x);
+            if (eta > 1e-12) throw new IllegalArgumentException("The AC backward residual exceeds 1e-12.");
+            var voltage = new Complex[nodes.size()];
+            for (int i = 0; i < voltage.length; i++) voltage[i] = at(x, nodes.get(i).row);
+            var current = new Complex[branches.size()];
+            for (int i = 0; i < current.length; i++) {
+                Complex value = behaviouralCurrent(i, x);
+                current[i] = value == null ? branchCurrent(x, s, branches.get(i)) : value;
+                checkFinite(current[i]);
+            }
+            var terminalCurrent = new Complex[3 * bipolarStamps.size()];
+            for (int i = 0; i < terminalCurrent.length; i++) {
+                var bipolar = bipolarStamps.get(i / 3);
+                terminalCurrent[i] = bipolar.device.terminalCurrent(bipolar.point, s, x, i % 3);
+                checkFinite(terminalCurrent[i]);
+            }
+            return new Point(eta, voltage, current, terminalCurrent, null);
+        } catch (IllegalArgumentException error) {
+            return new Point(0, null, null, null,
+                    new IllegalArgumentException("AC at " + frequency + " Hz: " + error.getMessage(), error));
+        }
     }
 
     /** @return the small-signal current of a behavioural current source, or null for any other branch */

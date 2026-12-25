@@ -1,4 +1,4 @@
-"""Accept or reject original M6 analyses end to end, one case after another.
+"""Accept or reject original M6 analyses end to end, with several cases at a time.
 
 Per case: import the unchanged author schematic and reopen it in core, run LTspice in batch on the
 unchanged schematic, run the same analysis in GeckoCIRCUITS, compare every trace present in both
@@ -10,8 +10,10 @@ The temporary folders are deleted when the batch ends.
 """
 import argparse
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
 from decimal import Decimal
+import gzip
 from hashlib import sha256
 import io
 import json
@@ -23,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 
@@ -43,6 +46,12 @@ TRANSIENT_POLICY = 'transient-windowed-v2'
 # compared reference voltage.
 ATOL_FRACTION = 1e-6
 TIME_RTOL = 1e-12  # A first or last sample this close to a declared bound, relative to the stop time, is on it.
+
+
+KEEP_PLAIN = 300_000  # Bytes. A larger case file is compressed.
+JAVA = ('java', '-Xmx2g', '-Djava.awt.headless=true')  # The heap limit keeps parallel cases in the WSL memory.
+# ponytail: one LTspice at a time. The timeout below stops each LTspice that started after its own start.
+LTSPICE_LOCK = threading.Lock()
 
 
 class StageError(Exception):
@@ -71,7 +80,7 @@ def execute(stage, command, timeout, **options):
 
 def import_case(ctx, source, model):
     def attempt(*options):
-        result = execute('import', ['java', '-Djava.awt.headless=true', f'-Djava.io.tmpdir={ctx["tmp"]}',
+        result = execute('import', [*JAVA, f'-Djava.io.tmpdir={ctx["tmp"]}',
                                     '-cp', f'{ctx["harness"]}:{ctx["jar"]}', 'ImportAndParse',
                                     str(source), str(model), '--symbols', str(ctx['stock'] / 'sym'), *options],
                          ctx['timeout'])
@@ -476,7 +485,7 @@ def run_transient(ctx, folder, model, directive, raw, net, row):
     times, reference = read_transient_raw(raw)
 
     signals, terminals = folder / 'gecko-tran.csv', folder / 'gecko-terminals.json'
-    result = execute('gecko', ['java', '-Djava.awt.headless=true', f'-Djava.io.tmpdir={ctx["tmp"]}',
+    result = execute('gecko', [*JAVA, f'-Djava.io.tmpdir={ctx["tmp"]}',
                                '-cp', f'{ctx["harness"]}:{ctx["jar"]}', 'RunTransient',
                                str(model), str(signals), str(terminals)], ctx['timeout'])
     if result.returncode:
@@ -487,6 +496,13 @@ def run_transient(ctx, folder, model, directive, raw, net, row):
 
 
 # ---------------------------------------------------------------- one case, one row
+
+def compress(folder):
+    for path in [p for p in folder.rglob('*') if p.is_file() and p.suffix != '.gz' and p.stat().st_size > KEEP_PLAIN]:
+        with path.open('rb') as plain, gzip.open(f'{path}.gz', 'wb', compresslevel=6) as packed:
+            shutil.copyfileobj(plain, packed)
+        path.unlink()
+
 
 def run_case(ctx, case):
     started = time.monotonic()
@@ -504,7 +520,8 @@ def run_case(ctx, case):
         row['device_models'] = import_case(ctx, source, model)
         row['raw_sha256']['ipes'] = digest(model)
 
-        raw, net, version = run_ltspice(ctx, source, folder / 'ltspice')
+        with LTSPICE_LOCK:
+            raw, net, version = run_ltspice(ctx, source, folder / 'ltspice')
         row['tool_versions']['ltspice'] = version
         row['raw_sha256']['ltspice_raw'] = digest(raw)
         if ctx['analysis'] == 'tran':
@@ -518,7 +535,7 @@ def run_case(ctx, case):
             return row
         frequency, reference = read_raw(raw)
 
-        result = execute('gecko', ['java', '-Djava.awt.headless=true', f'-Djava.io.tmpdir={ctx["tmp"]}',
+        result = execute('gecko', [*JAVA, f'-Djava.io.tmpdir={ctx["tmp"]}',
                                    '-cp', str(ctx['jar']), 'gecko.core.ac.AcMain', str(model)], ctx['timeout'])
         if result.returncode:
             raise StageError('gecko', (result.stderr.strip().splitlines() or [f'exit {result.returncode}'])[0])
@@ -537,11 +554,15 @@ def run_case(ctx, case):
         if failure:
             raise StageError('compare', failure)
         row['verdict'] = 'accepted'
+        # The model and the RAW file give these two again. Their size filled the drive.
+        for name in ('gecko-ac.json', 'reference.csv'):
+            (folder / name).unlink()
     except StageError as error:
         row.update(stage=error.stage, message=str(error))
     except Exception as error:  # A defect in one case's data must not stop the batch.
         row.update(stage='harness', message=f'{type(error).__name__}: {error}')
     finally:
+        compress(folder)
         row['elapsed_seconds'] = round(time.monotonic() - started, 3)
         (folder / 'row.json').write_text(json.dumps(row, indent=2, allow_nan=False))
     return row
@@ -641,12 +662,38 @@ def prepare(args):
                 analysis=args.analysis)
 
 
+def run_batch(ctx, cases, jobs, run=run_case):
+    """Run the cases in parallel. Returns the rows in case order and the reason of an early stop, or None."""
+    rows, stopped = {}, []
+
+    def guarded(case):
+        if not stopped:
+            try:
+                require_free_space(ctx['out'])
+            except RuntimeError as error:
+                stopped.append(str(error))
+        return None if stopped else run(ctx, case)
+
+    with (ctx['out'] / 'results.jsonl').open('a', encoding='utf-8') as results, ThreadPoolExecutor(jobs) as pool:
+        for done in as_completed([pool.submit(guarded, case) for case in cases]):
+            row = done.result()
+            if row is None:
+                continue
+            rows[row['id']] = row
+            results.write(json.dumps(row, allow_nan=False) + '\n')
+            results.flush()
+            print(f'[{len(rows)}/{len(cases)}] {row["id"]} {row["verdict"]} {row["stage"] or ""} '
+                  f'{row["message"] or ""}'[:200], flush=True)
+    return [rows[case['id']] for case in cases if case['id'] in rows], stopped[0] if stopped else None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--analysis', choices=['ac', 'tran'], required=True)
     parser.add_argument('--ids', required=True, help='"all", a tier of tiers.csv (A, B, C), or comma-separated archive ids, e.g. 106,113')
     parser.add_argument('--output-dir', type=Path, required=True, help='new folder on D:')
     parser.add_argument('--timeout', type=int, default=300, help='seconds per stage')
+    parser.add_argument('--jobs', type=int, default=3, help='cases at a time, each with a JVM of at most 2 GB')
     parser.add_argument('--inventory', type=Path, default=INVENTORY)
     parser.add_argument('--archive', type=Path, default=ARCHIVE)
     parser.add_argument('--jar', type=Path,
@@ -658,20 +705,7 @@ def main(argv=None):
     if not cases:
         parser.error('no matching case')
     ctx = prepare(args)
-    rows, stopped = [], None
-    with (ctx['out'] / 'results.jsonl').open('a', encoding='utf-8') as results:
-        for number, case in enumerate(cases, 1):
-            try:
-                require_free_space(ctx['out'])
-            except RuntimeError as error:
-                stopped = str(error)
-                break
-            row = run_case(ctx, case)
-            rows.append(row)
-            results.write(json.dumps(row, allow_nan=False) + '\n')
-            results.flush()
-            print(f'[{number}/{len(cases)}] {row["id"]} {row["verdict"]} {row["stage"] or ""} '
-                  f'{row["message"] or ""}'[:200], flush=True)
+    rows, stopped = run_batch(ctx, cases, args.jobs)
     summary = summarize(rows, stopped)
     (ctx['out'] / 'summary.json').write_text(json.dumps(summary, indent=2))
     (ctx['out'] / 'summary.md').write_text(markdown(summary, rows))
