@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** Runs the saved transient of an imported circuit. Writes the recorded signals as CSV and the terminal labels as JSON. */
+/** Runs the saved transient of an imported circuit. Writes the recorded signals as binary data and the terminal labels as JSON. */
 public class RunTransient {
     public static void main(String[] args) throws Exception {
         if (args.length != 4) {
