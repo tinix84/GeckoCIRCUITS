@@ -30,6 +30,7 @@ The comparison inputs come from the schematic only, with no per-case value:
 | Input | Source |
 |---|---|
 | Window | `Tstart` and `Tstop` of the `.tran` directive. |
+| Largest step | The switching period divided by 500, or the step of the `.tran` directive if that is smaller. |
 | Switching period | Root `.param ts` or `tsw`, else `1/fsw` or `1/fs`, else the smallest period of a root `PULSE` or `SINE` source. Literal numbers only. A schematic with none of these fails at `declare`. |
 | Signal scale | The peak of the reference trace in the window (the policy default). |
 | Absolute tolerance | 1e-6 of the largest reference node voltage of the case. |

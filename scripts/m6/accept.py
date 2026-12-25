@@ -45,7 +45,7 @@ TRANSIENT_POLICY = 'transient-windowed-v2'
 # User decision on #228: the absolute tolerance of a transient case is this fraction of its largest
 # compared reference voltage.
 ATOL_FRACTION = 1e-6
-STEPS_PER_PERIOD = 100  # A sheet can declare a larger step than the period, because LTspice reduces it at each edge.
+STEPS_PER_PERIOD = 500  # A clock pulse of 2% of the period and a dead time need this. LTspice reduces its step at each edge instead.
 TIME_RTOL = 1e-12  # A first or last sample this close to a declared bound, relative to the stop time, is on it.
 
 
