@@ -25,12 +25,13 @@ import java.util.concurrent.CancellationException;
 /** Prepared linear AC network. Each execution stamps and solves its own equations. */
 public final class AcExecutionPlan {
     private record Node(CircuitTopology.Group group, int row, List<AcResult.Member> members, TreeSet<String> aliases) { }
+    /** The immittance is the admittance of a branch without a current row and the series impedance of a branch with one. */
     private record Branch(String instance, int positive, int negative, int sensePositive, int senseNegative,
-                          int currentRow, SpiceValue.Transfer admittance, double capacitance,
+                          int currentRow, SpiceValue.Transfer immittance, double capacitance,
                           SpiceValue.Transfer gain, Complex excitation, double dc) {
         Branch withExcitation(double value) {
             return new Branch(instance, positive, negative, sensePositive, senseNegative, currentRow,
-                    admittance, capacitance, gain, new Complex(value, 0), dc);
+                    immittance, capacitance, gain, new Complex(value, 0), dc);
         }
 
         Branch withConductance(double value) {
@@ -40,6 +41,18 @@ public final class AcExecutionPlan {
         Branch withAdmittance(SpiceValue.Transfer value) {
             return new Branch(instance, positive, negative, sensePositive, senseNegative, currentRow,
                     value, capacitance, gain, excitation, dc);
+        }
+    }
+
+    /** An inductor that a coupling names, with its solved branch current. */
+    private record Winding(int currentRow, double henries) { }
+
+    /** The mutual inductance of two windings. The first SPICE terminal of each winding is its dotted end (ADR-0038). */
+    private record Mutual(int first, int second, double henries) {
+        void stamp(Complex[][] matrix, Complex s) {
+            Complex impedance = s.scale(-henries);
+            add(matrix, first, second, impedance);
+            add(matrix, second, first, impedance);
         }
     }
 
@@ -226,6 +239,7 @@ public final class AcExecutionPlan {
     private final List<Node> nodes;
     private final List<Branch> branches;
     private final int size;
+    private final List<Mutual> mutuals;
     private final List<LinearBipolar> bipolarStamps;
     private final List<LinearBehavioural> behaviouralStamps;
     private final AcHierarchyTraces traceBindings;
@@ -269,11 +283,16 @@ public final class AcExecutionPlan {
         var bipolars = new ArrayList<BipolarDevice>();
         var pendingSources = new ArrayList<PendingSource>();
         var pendingCharges = new ArrayList<PendingSource>();
+        var couplings = model.getCircuitComponents().stream()
+                .filter(component -> InductorCoupling.is(component) && active.contains(topology.identity(component))).toList();
+        var coupledIdentifiers = new HashSet<Long>();
+        for (var coupling : couplings) coupledIdentifiers.addAll(InductorCoupling.windings(coupling));
+        var windings = new LinkedHashMap<Long, Winding>();
         boolean frequencyDependentGain = false;
         int nextCurrent = voltageRows;
         for (var component : model.getCircuitComponents()) {
             var componentIdentity = topology.identity(component);
-            if (!active.contains(componentIdentity)) continue;
+            if (!active.contains(componentIdentity) || InductorCoupling.is(component)) continue;
             long sheet = HierarchyIndex.parent(component.getSavedBlock());
             var path = hierarchy.path(sheet);
             Map<String, String> parameters = scopes.getOrDefault(sheet, rootParameters);
@@ -343,6 +362,12 @@ public final class AcExecutionPlan {
                 case AcComponent.Inductance law -> {
                     if (type != SpicePorts.IND) throw wrongLaw(owned);
                     var value = law.evaluate(parameters);
+                    if (coupledIdentifiers.contains(identifier)) {
+                        windings.put(identifier, new Winding(nextCurrent, value.henries()));
+                        prepared.add(new Branch(instance, ports[0], ports[1], -1, -1, nextCurrent++,
+                                s -> s.scale(value.henries()).add(new Complex(value.ohms(), 0)), 0, null, Complex.ZERO, 0));
+                        break;
+                    }
                     SpiceValue.Transfer admittance = s -> Complex.ONE.divide(
                             s.scale(value.henries()).add(new Complex(value.ohms(), 0)));
                     if (value.ohms() == 0) inductors.add(prepared.size());
@@ -422,6 +447,20 @@ public final class AcExecutionPlan {
             }
             traceBindings.addBranch(terminalIds[0], terminalIds[1]);
         }
+        var preparedMutuals = new ArrayList<Mutual>();
+        var coupledPairs = new HashSet<java.util.Set<Long>>();
+        for (var coupling : couplings) {
+            var pair = InductorCoupling.windings(coupling);
+            Winding first = windings.get(pair.get(0)), second = windings.get(pair.get(1));
+            if (first == null || second == null || first == second || !coupledPairs.add(new HashSet<>(pair))) {
+                throw new IllegalArgumentException("Require one coupling between two different AC inductors on " + coupling.getName() + ".");
+            }
+            double coefficient = InductorCoupling.coefficient(coupling,
+                    scopes.getOrDefault(HierarchyIndex.parent(coupling.getSavedBlock()), rootParameters));
+            preparedMutuals.add(new Mutual(first.currentRow, second.currentRow,
+                    coefficient * Math.sqrt(first.henries) * Math.sqrt(second.henries)));
+        }
+        mutuals = List.copyOf(preparedMutuals);
         if (hierarchical) traceBindings.resolve();
         if (prepared.isEmpty() && bipolars.isEmpty()) throw new IllegalArgumentException("Add an AC circuit component.");
         var sources = new ArrayList<BehaviouralDevice>();
@@ -748,6 +787,11 @@ public final class AcExecutionPlan {
                 current = branchCurrent(bias, Complex.ZERO, branch.withExcitation(branch.dc)).real();
                 if (branch.currentRow >= 0) {
                     double drive = branch.dc;
+                    if (branch.immittance != null) {
+                        double ohms = branch.immittance.evaluate(Complex.ZERO).real();
+                        drive += ohms * current;
+                        error += ohms * (128 * Math.ulp(Math.max(1, Math.abs(current))) + 8 * at(correction, branch.currentRow).abs());
+                    }
                     if (branch.gain != null) {
                         drive += branch.gain.evaluate(Complex.ZERO).real()
                                 * (at(bias, branch.sensePositive).real() - at(bias, branch.senseNegative).real());
@@ -756,8 +800,8 @@ public final class AcExecutionPlan {
                         throw new IllegalArgumentException("DC voltage equation failed on " + branch.instance + ".");
                     }
                     error = 128 * Math.ulp(Math.max(1, Math.abs(current))) + 8 * at(correction, branch.currentRow).abs();
-                } else if (branch.admittance != null) {
-                    error *= branch.admittance.evaluate(Complex.ZERO).abs();
+                } else if (branch.immittance != null) {
+                    error *= branch.immittance.evaluate(Complex.ZERO).abs();
                 } else if (branch.gain != null) {
                     double cp = at(bias, branch.sensePositive).real(), cn = at(bias, branch.senseNegative).real();
                     error = branch.gain.evaluate(Complex.ZERO).abs() * (voltageUncertainty(cp, cn, 0)
@@ -786,7 +830,7 @@ public final class AcExecutionPlan {
         var neighbors = new ArrayList<List<Integer>>(voltageRows + 1);
         for (int i = 0; i <= voltageRows; i++) neighbors.add(new ArrayList<>());
         for (var branch : branches) {
-            if (branch.currentRow < 0 && branch.admittance == null) continue;
+            if (branch.currentRow < 0 && branch.immittance == null) continue;
             int positive = branch.positive + 1, negative = branch.negative + 1;
             neighbors.get(positive).add(negative);
             neighbors.get(negative).add(positive);
@@ -852,6 +896,7 @@ public final class AcExecutionPlan {
                 Complex[] rhs = new Complex[size];
                 Arrays.fill(rhs, Complex.ZERO);
                 for (var branch : branches) stamp(matrix, rhs, branch, s, frequency);
+                for (var mutual : mutuals) mutual.stamp(matrix, s);
                 for (var bipolar : bipolarStamps) bipolar.stamp(matrix, s);
                 for (var source : behaviouralStamps) source.stamp(matrix);
                 Complex[] x = solve(matrix, rhs);
@@ -925,7 +970,7 @@ public final class AcExecutionPlan {
         if (branch.currentRow >= 0) return x[branch.currentRow];
         if (branch.gain != null) return branch.gain.evaluate(s).multiply(
                 at(x, branch.sensePositive).subtract(at(x, branch.senseNegative)));
-        if (branch.admittance != null) return branch.admittance.evaluate(s).multiply(
+        if (branch.immittance != null) return branch.immittance.evaluate(s).multiply(
                 at(x, branch.positive).subtract(at(x, branch.negative)));
         return branch.excitation;
     }
@@ -938,10 +983,10 @@ public final class AcExecutionPlan {
             add(a, p, branch.senseNegative, gm.scale(-1));
             add(a, n, branch.sensePositive, gm.scale(-1));
             add(a, n, branch.senseNegative, gm);
-        } else if (i < 0 && branch.admittance == null) {
+        } else if (i < 0 && branch.immittance == null) {
             stampCurrent(b, p, n, branch.excitation);
         } else if (i < 0) {
-            Complex y = branch.admittance.evaluate(s);
+            Complex y = branch.immittance.evaluate(s);
             add(a, p, p, y);
             add(a, n, n, y);
             add(a, p, n, y.scale(-1));
@@ -955,6 +1000,7 @@ public final class AcExecutionPlan {
                 // Vp - Vn = I / (j * omega * C). Keep I as a solved unknown.
                 add(a, i, i, new Complex(0, capacitiveReactance(frequency, branch)));
             }
+            if (branch.immittance != null) add(a, i, i, branch.immittance.evaluate(s).scale(-1));
             if (branch.gain != null) {
                 Complex h = branch.gain.evaluate(s);
                 add(a, i, branch.sensePositive, h.scale(-1));

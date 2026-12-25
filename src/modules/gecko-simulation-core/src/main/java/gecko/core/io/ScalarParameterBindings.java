@@ -1,17 +1,20 @@
 package gecko.core.io;
 
+import gecko.core.circuit.circuitcomponents.CircuitTypCore;
 import gecko.core.io.importer.SpiceValue;
 import java.util.Map;
 
 /** Source expressions for native numeric slots in a hierarchy. */
 public final class ScalarParameterBindings {
+    private static final int COUPLING = CircuitTypCore.LK_M.getTypeNumber();
+
     private ScalarParameterBindings() { }
 
     public static void validateSlots(int type, double[] values, Map<Integer, String> bindings) {
         for (var binding : bindings.entrySet()) {
             int slot = binding.getKey();
             var component = SpicePorts.find("LK", type);
-            boolean supported = component != null && switch (component) {
+            boolean supported = type == COUPLING ? slot == 0 : component != null && switch (component) {
                 case RES -> slot == 0;
                 case CAP, IND -> slot == 0 || slot == 1;
                 case VOLTAGE, CURRENT -> slot == 1 && values.length > 0 && values[0] == 401;
@@ -29,7 +32,7 @@ public final class ScalarParameterBindings {
         double[] values = saved.clone();
         bindings.forEach((slot, expression) -> {
             double value = SpiceValue.evaluate(expression, scope);
-            if (slot == 0 && value <= 0) {
+            if (slot == 0 && type != COUPLING && value <= 0) {
                 throw new IllegalArgumentException("Require a positive passive component value.");
             }
             values[slot] = value;

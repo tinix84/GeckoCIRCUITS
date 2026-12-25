@@ -4,7 +4,9 @@ import gecko.core.ac.AcComponent;
 import gecko.core.ac.AcInputOrigin;
 import gecko.core.ac.AcDocumentSettings;
 import gecko.core.ac.AcSweep;
+import gecko.core.ac.InductorCoupling;
 import gecko.core.ac.ParameterDefinition;
+import gecko.core.circuit.circuitcomponents.CircuitTypCore;
 import gecko.core.circuit.SourceType;
 import gecko.core.circuit.waveform.PiecewiseLinearWaveform;
 import gecko.core.io.CircuitHierarchy;
@@ -182,6 +184,7 @@ public final class SpiceImporter {
         nodes.putIfAbsent("0", "0");
         var names = new HashSet<String>();
         var behavioural = new ArrayList<ComponentData>();
+        var couplings = new ArrayList<Line>();
         var sheet = new Sheet(model, nodes, parameters, definitions, origin, child, ac, transientParsed);
         for (var line : lines) {
             String text = line.text();
@@ -211,6 +214,10 @@ public final class SpiceImporter {
             String[] fields = text.split("\\s+", 4);
             ComponentData placement = placements.get(fields[0]);
             if (placement == null && line.number() == 1 && !firstElement(fields, parameters, definitions)) continue;
+            if (placement == null && Character.toUpperCase(fields[0].charAt(0)) == 'K') {
+                couplings.add(line);
+                continue;
+            }
             int controlCount = model.getControlComponents().size();
             var resourceIds = new HashSet<>(model.getResources().keySet());
             try {
@@ -278,6 +285,22 @@ public final class SpiceImporter {
                 model.getControlComponents().subList(controlCount, model.getControlComponents().size()).clear();
                 model.getResources().keySet().retainAll(resourceIds);
                 issue(model, line, "MALFORMED_ELEMENT", fields[0], error.getMessage());
+            }
+        }
+        // A coupling may name an inductor that a later line introduces.
+        for (var line : couplings) {
+            String name = line.text().split("\\s+", 2)[0];
+            try {
+                if (!ac || child != null) {
+                    issue(model, line, "UNSUPPORTED_ELEMENT", name, "Use AC analysis in the root circuit for inductor coupling " + name + ".");
+                    continue;
+                }
+                if (name.contains("/") || !names.add(name.toLowerCase(Locale.ROOT))) {
+                    throw new IllegalArgumentException("Require a unique component name without slashes.");
+                }
+                model.addCircuitComponent(coupling(sheet, line, name));
+            } catch (IllegalArgumentException error) {
+                issue(model, line, "MALFORMED_ELEMENT", name, error.getMessage());
             }
         }
         // Probes may name a node that a later line introduces, so they take the imported node labels last.
@@ -359,6 +382,46 @@ public final class SpiceImporter {
         element.data().setNumericParameters(values);
         if (sheet.ac() && (element.kind() == 'R' || element.kind() == 'C')) law = new AcComponent.Passive(args[0]);
         return element.twoTerminal(law, scalarBindings);
+    }
+
+    /** Converts K to the native coupling block (ADR-0038). */
+    private static ComponentData coupling(Sheet sheet, Line line, String name) {
+        String[] fields = line.text().split("\\s+", 4);
+        String[] args = fields.length < 4 ? new String[0] : arguments(fields[3]);
+        if (args.length != 1) throw new IllegalArgumentException("Require two inductors and one coupling coefficient.");
+        var windings = new ArrayList<ComponentData>();
+        for (String winding : List.of(fields[1], fields[2])) {
+            windings.add(sheet.model().getCircuitComponents().stream()
+                    .filter(component -> component.getType() == SpicePorts.IND.type() && component.getName().equalsIgnoreCase(winding))
+                    .findFirst().orElseThrow(() -> new IllegalArgumentException("Missing coupled inductor " + winding + ", or its import failed.")));
+        }
+        String references = windings.get(0).getImportTokens().get("uniqueObjectIdentifier") + " "
+                + windings.get(1).getImportTokens().get("uniqueObjectIdentifier");
+        if (windings.get(0) == windings.get(1)) throw new IllegalArgumentException("Require two different inductors.");
+        int index = sheet.model().getCircuitComponents().size();
+        var data = new ComponentData(CircuitTypCore.LK_M.getTypeNumber(), name, 8 + index % 6 * 10, 6 + index / 6 * 14, 503);
+        double[] values = new double[7];
+        values[0] = InductorCoupling.requireCoefficient(value(args[0], sheet.parameters()), name);
+        data.setNumericParameters(values);
+        var bindings = new HashMap<Integer, String>();
+        bindIfScoped(bindings, 0, args[0]);
+        if (!bindings.isEmpty()) data.setScalarBindings(bindings);
+        data.setTerminalXLabels(new String[0]);
+        data.setTerminalYLabels(new String[0]);
+        data.setParameterStrings(new String[]{windings.get(0).getName(), windings.get(1).getName()});
+        data.getImportTokens().put("uniqueObjectIdentifier", Long.toString(10000L + index));
+        data.getImportTokens().put(InductorCoupling.REFERENCES, references);
+        data.setSourceLocation(sheet.model().getFilePath() + ":" + line.number());
+        for (var winding : windings) {
+            var owned = winding.getAcComponent();
+            var law = (AcComponent.Inductance) owned.law();
+            // LTspice gives a coupled inductor without Rser no default series resistance.
+            if (law.resistance() instanceof AcComponent.ImportedDefault) {
+                winding.setAcComponent(new AcComponent(owned.instance(), owned.spiceOrders(), owned.aliases(), owned.mirrored(),
+                        new AcComponent.Inductance(law.expression(), new AcComponent.ExplicitResistance("0"), law.origin())));
+            }
+        }
+        return data;
     }
 
     /** Converts V and I. Returns null for a waveform source that a child sheet cannot hold. */

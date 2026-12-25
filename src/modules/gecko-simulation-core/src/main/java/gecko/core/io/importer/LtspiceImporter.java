@@ -17,6 +17,7 @@ import gecko.core.io.AcProvenance;
 import gecko.core.io.HierarchyIndex;
 import gecko.core.io.SpicePorts;
 import gecko.core.ac.AcComponent;
+import gecko.core.ac.InductorCoupling;
 import gecko.core.ac.ParameterDefinition;
 import gecko.core.io.importer.ImportChoices.OptInLaw;
 import gecko.core.io.importer.SpiceImporter.Line;
@@ -485,6 +486,9 @@ public final class LtspiceImporter {
             model.addConversionIssue(new ImportIssue("UNSUPPORTED_LAYOUT", "LTSPICE", null, layout.conflict, sourceName, true));
         }
         int bottom = markers.keySet().stream().map(layout.grid::position).mapToInt(Point::y).max().orElse(6);
+        for (var data : model.getCircuitComponents()) {
+            if (InductorCoupling.is(data)) data.getPosition()[1] = Math.addExact(bottom, 6);
+        }
         for (int i = 0; i < model.getControlComponents().size(); i++) {
             model.getControlComponents().get(i).getPosition()[1] = Math.addExact(bottom, 12 + i / 6 * 12);
         }
@@ -536,6 +540,7 @@ public final class LtspiceImporter {
             }
         }
         for (ComponentData data : model.getCircuitComponents()) {
+            if (InductorCoupling.is(data)) continue;
             var symbol = symbols.get(data.getName());
             Point center = symbol.center(grid);
             centers.put(data, center);
@@ -678,6 +683,9 @@ public final class LtspiceImporter {
         }
     }
 
+    private static final java.util.regex.Pattern COUPLING =
+            java.util.regex.Pattern.compile("(?i)K\\S*\\s+L\\S*\\s+L\\S*\\s+\\S.*");
+
     private static void addDirectives(String text, int line, String sourceName, List<Line> directives,
                                       List<ImportIssue> issues) {
         String[] fields = text.split("\\s+", 6);
@@ -689,8 +697,8 @@ public final class LtspiceImporter {
             if (directive.startsWith("+") && !directives.isEmpty()) {
                 Line preceding = directives.removeLast();
                 directives.add(new Line(preceding.number(), preceding.text() + " " + directive.substring(1)));
-            } else if (!directive.startsWith(".")) {
-                issue(issues, "UNSUPPORTED_TEXT_DIRECTIVE", "TEXT", "Use a dot directive in schematic text.", sourceName, line);
+            } else if (!directive.startsWith(".") && !COUPLING.matcher(directive).matches()) {
+                issue(issues, "UNSUPPORTED_TEXT_DIRECTIVE", "TEXT", "Use a dot directive or an inductor coupling in schematic text.", sourceName, line);
             } else {
                 directives.add(new Line(line, directive));
             }
@@ -752,9 +760,10 @@ public final class LtspiceImporter {
                             sourceName, symbol.line);
                     continue;
                 }
-                if (origin.tested() && type == SpicePorts.IND && !Set.of(
-                        "instname", "value", "value2", "spiceline", "spiceline2", "prefix")
-                        .containsAll(symbol.attributes.keySet())) {
+                // LTspice writes the same netlist with and without "Type ind".
+                if (origin.tested() && type == SpicePorts.IND && (!symbol.attributes.getOrDefault("type", "ind").equalsIgnoreCase("ind")
+                        || !Set.of("instname", "value", "value2", "spiceline", "spiceline2", "prefix", "type")
+                        .containsAll(symbol.attributes.keySet()))) {
                     throw new IllegalArgumentException("Unsupported ASC inductor attribute.");
                 }
                 result.add(new PlacedSymbol(symbol, type, pins));
