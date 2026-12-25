@@ -1,14 +1,13 @@
 """Compare one signed transient signal on a predeclared physical time interval."""
 
 import argparse
-from bisect import bisect_right
 import csv
 from hashlib import sha256
-from heapq import merge
 import io
-from itertools import groupby
 import json
 import math
+
+import numpy as np
 
 
 def _trace(rows):
@@ -25,89 +24,82 @@ def _trace(rows):
     return times, values
 
 
-def _interpolate(left, right, fraction):
-    # A weighted sum avoids overflow in right - left for opposite signs.
-    if left == right:
-        return left
-    return (1 - fraction) * left + fraction * right
-
-
-def _sample(trace, point):
-    times, values = trace
-    index = bisect_right(times, point) - 1
-    if times[index] == point:
-        return values[index]
-    fraction = (point - times[index]) / _finite(times[index + 1] - times[index])
-    return _interpolate(values[index], values[index + 1], fraction)
-
-
 def _finite(number):
     if not math.isfinite(number):
         raise ValueError('Signal or time exceeds the numeric range')
     return number
 
 
+def _finite_all(array):
+    if not np.isfinite(array).all():
+        raise ValueError('Signal or time exceeds the numeric range')
+    return array
+
+
+def _interpolate(left, right, fraction):
+    # A weighted sum avoids overflow in right - left for opposite signs.
+    return np.where(left == right, left, (1 - fraction) * left + fraction * right)
+
+
+def _sample(trace, points):
+    """Linear trace value at each point. A point outside the trace takes the value of the nearest end."""
+    times, values = np.asarray(trace[0]), np.asarray(trace[1])
+    points = np.clip(points, times[0], times[-1])
+    index = np.minimum(np.searchsorted(times, points, side='right') - 1, len(times) - 2)
+    fraction = (points - times[index]) / _finite_all(times[index + 1] - times[index])
+    return _interpolate(values[index], values[index + 1], fraction)
+
+
 def _square_integral(left, right, width):
     # Midpoint and slope contributions integrate a linear waveform squared.
     middle = left * 0.5 + right * 0.5
     half_change = right * 0.5 - left * 0.5
-    result = _finite((middle * middle + half_change * half_change / 3) * width)
-    if result == 0 and (left or right):
+    result = _finite_all((middle * middle + half_change * half_change / 3) * width)
+    if ((result == 0) & ((left != 0) | (right != 0)) & (width != 0)).any():
         raise ValueError('Signal or time falls below the numeric range')
     return result
 
 
-def _moments(width, left, right):
-    ref0, cand0, err0 = left
-    ref1, cand1, err1 = right
-    return (
-        _finite((err0 * 0.5 + err1 * 0.5) * width),
-        _square_integral(ref0, ref1, width),
-        _square_integral(cand0, cand1, width),
-        _square_integral(err0, err1, width),
-    )
-
-
 class _Integrals:
-    """Use range sums so a large startup cannot erase quiet tail energy."""
+    """Integrals of (error, reference^2, candidate^2, error^2) between two times, for arrays of windows.
 
-    def __init__(self, grid, values):
-        self.grid = grid
-        self.values = values
+    Range sums of a binary tree keep a large startup from erasing quiet tail energy.
+    `ignored` marks the grid intervals whose squared error does not count."""
+
+    def __init__(self, grid, values, ignored):
+        self.grid, self.values, self.ignored = grid, values, ignored
         self.size = len(grid) - 1
-        self.tree = [(0.0,) * 4] * self.size
-        self.tree.extend(_moments(b - a, x, y)
-                         for a, b, x, y in zip(grid, grid[1:], values, values[1:]))
-        for index in range(self.size - 1, 0, -1):
-            self.tree[index] = tuple(_finite(a + b) for a, b in
-                                     zip(self.tree[2 * index], self.tree[2 * index + 1]))
+        self.levels = [self._moments(np.arange(self.size), grid[:-1], grid[1:])]
+        while self.levels[-1].shape[1] > 1:
+            level = self.levels[-1]
+            if level.shape[1] % 2:
+                level = np.pad(level, ((0, 0), (0, 1)))
+            self.levels.append(_finite_all(level[:, ::2] + level[:, 1::2]))
 
-    def _partial(self, index, begin, end):
-        t0, t1 = self.grid[index:index + 2]
-        left, right = self.values[index:index + 2]
-        at = lambda t: tuple(_interpolate(a, b, (t - t0) / (t1 - t0))
-                             for a, b in zip(left, right))
-        return _moments(end - begin, at(begin), at(end))
+    def _moments(self, index, begin, end):
+        t0, t1 = self.grid[index], self.grid[index + 1]
+        left, right = ([_interpolate(row[index], row[index + 1], (time - t0) / (t1 - t0)) for row in self.values]
+                       for time in (begin, end))
+        width = end - begin
+        return np.stack([_finite_all((left[2] * 0.5 + right[2] * 0.5) * width),
+                         *(_square_integral(left[row], right[row], width) for row in (0, 1)),
+                         np.where(self.ignored[index], 0.0, _square_integral(left[2], right[2], width))])
 
     def between(self, begin, end):
-        first = bisect_right(self.grid, begin) - 1
-        last = bisect_right(self.grid, end) - 1
-        if first == last:
-            return self._partial(first, begin, end)
-        terms = [self._partial(first, begin, self.grid[first + 1])]
-        if end > self.grid[last]:
-            terms.append(self._partial(last, self.grid[last], end))
-        left, right = self.size + first + 1, self.size + last
-        while left < right:
-            if left % 2:
-                terms.append(self.tree[left])
-                left += 1
-            if right % 2:
-                right -= 1
-                terms.append(self.tree[right])
-            left //= 2
-            right //= 2
-        return tuple(_finite(math.fsum(parts)) for parts in zip(*terms))
+        first = np.minimum(np.searchsorted(self.grid, begin, side='right') - 1, self.size - 1)
+        last = np.minimum(np.searchsorted(self.grid, end, side='right') - 1, self.size - 1)
+        total = self._moments(first, begin, np.minimum(end, self.grid[first + 1]))
+        total += np.where(last > first, self._moments(last, np.maximum(begin, self.grid[last]), end), 0.0)
+        left, right = first + 1, last
+        for level in self.levels:
+            take = (left < right) & (left % 2 == 1)
+            total += np.where(take, level[:, np.minimum(left, level.shape[1] - 1)], 0.0)
+            left = left + take
+            take = (left < right) & (right % 2 == 1)
+            right = right - take
+            total += np.where(take, level[:, np.minimum(right, level.shape[1] - 1)], 0.0)
+            left, right = left // 2, right // 2
+        return _finite_all(total)
 
 
 def _metric(error, scale, fraction, atol, begin, end):
@@ -116,42 +108,101 @@ def _metric(error, scale, fraction, atol, begin, end):
                 start=begin, stop=end, passed=error <= limit)
 
 
-def _rank(metric):
-    error, limit = metric['error'], metric['limit']
-    if not limit:
-        return (not metric['passed'], math.inf if error else 0, error)
-    return not metric['passed'], error / limit, error
-
-
 def _window_metrics(integrals, begin, end, atol, full=False):
+    """The worst window of each check, for arrays of window bounds."""
     duration = end - begin
     mean_error, reference_energy, candidate_energy, error_energy = integrals.between(begin, end)
     # Divide square roots to avoid overflowing the intermediate mean square.
-    root_duration = math.sqrt(duration)
-    reference_rms = _finite(math.sqrt(reference_energy) / root_duration)
-    candidate_rms = _finite(math.sqrt(candidate_energy) / root_duration)
-    metrics = {
-        'average': _metric(abs(mean_error / duration), reference_rms, .01, atol, begin, end),
-        'waveform_rmse': _metric(_finite(math.sqrt(error_energy) / root_duration),
-                                 reference_rms, .02 if full else .03, atol, begin, end),
-    }
+    root_duration = np.sqrt(duration)
+    reference_rms = _finite_all(np.sqrt(reference_energy) / root_duration)
+    candidate_rms = _finite_all(np.sqrt(candidate_energy) / root_duration)
+    checks = {'average': (abs(mean_error / duration), .01),
+              'waveform_rmse': (_finite_all(np.sqrt(error_energy) / root_duration), .02 if full else .03)}
     if not full:
-        metrics['rms_value'] = _metric(abs(candidate_rms - reference_rms),
-                                       reference_rms, .03, atol, begin, end)
+        checks['rms_value'] = (abs(candidate_rms - reference_rms), .03)
+    metrics = {}
+    for name, (error, fraction) in checks.items():
+        limit = np.maximum(atol, fraction * reference_rms)
+        ratio = np.where(error == 0, 0.0, np.where(limit == 0, np.inf, error / np.where(limit == 0, 1, limit)))
+        worst = np.lexsort((-np.arange(len(error)), error, ratio, error > limit))[-1]
+        metrics[name] = _metric(float(error[worst]), float(reference_rms[worst]), fraction, atol,
+                                float(begin[worst]), float(end[worst]))
     return metrics
 
 
-def compare(reference, candidate, *, start, stop, ts, atol, scale=None, policy='transient-windowed-v1'):
-    """Return metric evidence for iterables of (time in seconds, signed value)."""
+def _reference_edges(trace, tolerance, threshold):
+    """Level changes of the reference: (first, last, level before, level after).
+
+    An edge changes the level by more than the threshold in one tolerance. A change that takes longer than one
+    tolerance is a waveform and not an edge. Changes less than half a tolerance apart are one edge with an overshoot.
+    If the level then returns, they are a spike and not an edge, so all checks apply to it."""
+    times, half = np.asarray(trace[0]), tolerance / 2
+    points = np.unique(np.concatenate((times - half, times + half)))
+    change = _sample(trace, points + half) - _sample(trace, points - half)
+    sign = np.where(abs(change) > threshold, np.sign(change), 0)
+    spans = []
+    for run in np.split(np.arange(len(points)), np.flatnonzero(np.diff(sign)) + 1):
+        first, last = float(points[run[0]]) - half, float(points[run[-1]]) + half
+        if not sign[run[0]]:
+            continue
+        # A change has one tolerance on each side of it. A span that is shorter holds two changes near each other.
+        if spans and first < spans[-1][1] + half and min(last - first, spans[-1][1] - spans[-1][0]) < 1.5 * tolerance:
+            spans[-1][1:] = [last, spans[-1][2] + 1]
+        else:
+            spans.append([first, last, 1])
+    edges = []
+    for first, last, changes in spans:
+        before, after = (float(value) for value in _sample(trace, np.array([first, last])))
+        if last - first <= (3 if changes == 1 else 4) * tolerance and abs(after - before) > threshold:
+            edges.append((first, last, before, after))
+    return edges
+
+
+def _crossings(trace, first, last, level, rising):
+    times, values = np.asarray(trace[0]), np.asarray(trace[1])
+    points = np.concatenate(([first], times[(times > first) & (times < last)], [last]))
+    above = (_sample(trace, points) >= level) == rising
+    index = np.flatnonzero(~above[:-1] & above[1:])
+    left, right = _sample(trace, points[index]), _sample(trace, points[index + 1])
+    return points[index] + (level - left) / (right - left) * (points[index + 1] - points[index])
+
+
+def _edge_timing(reference, candidate, edges, tolerance, start, stop):
+    """Distance from each reference edge to the nearest candidate edge. An edge at a bound of the recording is not timed."""
+    timed = [edge for edge in edges if edge[0] >= start and edge[1] <= stop]
+    worst, missing = None, []
+    for first, last, before, after in timed:
+        level, rising = before / 2 + after / 2, after > before
+        at, found = (_crossings(trace, first, last, level, rising) for trace in (reference, candidate))
+        offset = float(abs(at[:, None] - found).min()) if len(at) and len(found) else None
+        if offset is None:
+            missing.append(first / 2 + last / 2)
+        elif worst is None or offset > worst['error']:
+            worst = dict(error=offset, limit=tolerance, start=first, stop=last)
+    return dict(tolerance=tolerance, found=len(edges), timed=len(timed), missing=missing, worst=worst,
+                passed=not missing and (worst is None or worst['error'] <= tolerance))
+
+
+def compare(reference, candidate, *, start, stop, ts, atol, scale=None, policy='transient-windowed-v1',
+            edge_tolerance=None):
+    """Return metric evidence for iterables of (time in seconds, signed value).
+
+    Policy v3 is v2 with an edge tolerance in seconds. Near each edge of the reference, the peak and waveform_rmse
+    checks do not apply, and the candidate must have the same edge within the tolerance."""
     if not all(math.isfinite(x) for x in (start, stop, ts, atol)) or not start < stop or ts <= 0 or atol < 0:
         raise ValueError('Specify finite start < stop, Ts > 0, and atol >= 0')
     long_window = _finite(10 * ts)
     span = _finite(stop - start)
-    if policy not in ('transient-windowed-v1', 'transient-windowed-v2'):
+    if policy not in ('transient-windowed-v1', 'transient-windowed-v2', 'transient-windowed-v3'):
         raise ValueError('Use a supported transient policy')
+    recorded = policy != 'transient-windowed-v1'
+    if (policy == 'transient-windowed-v3') != (edge_tolerance is not None):
+        raise ValueError('Specify an edge tolerance for transient-windowed-v3 only')
+    if edge_tolerance is not None and not 0 < edge_tolerance <= ts / 10:
+        raise ValueError('Use an edge tolerance above zero and at most Ts / 10')
     if policy == 'transient-windowed-v1' and span < long_window:
         raise ValueError('Supply coverage for both Ts and 10 Ts windows')
-    if policy == 'transient-windowed-v2':
+    if recorded:
         if start < 0:
             raise ValueError('Use a nonnegative recording start time')
         if span < ts:
@@ -162,49 +213,50 @@ def compare(reference, candidate, *, start, stop, ts, atol, scale=None, policy='
     for name, (times, _) in (('reference', reference), ('candidate', candidate)):
         if times[0] > start or times[-1] < stop:
             raise ValueError(f'Supply full declared coverage in the {name} trace')
-    grid = [start]
-    grid.extend(point for point, _ in groupby(merge(reference[0], candidate[0])) if start < point < stop)
-    grid.append(stop)
-    values = []
-    for point in grid:
-        ref, cand = _sample(reference, point), _sample(candidate, point)
-        values.append((ref, cand, _finite(cand - ref)))
-    reference_peak = max(abs(ref) for ref, _, _ in values)
+    reference_peak = max(abs(float(value)) for value in (*_sample(reference, np.array([start, stop])),
+                                                         *(v for t, v in zip(*reference) if start < t < stop)))
     signal_scale = reference_peak if scale is None else scale
-    peak_index = max(range(len(grid)), key=lambda i: abs(values[i][2]))
-    peak = _metric(abs(values[peak_index][2]), signal_scale, .10, atol, grid[peak_index], grid[peak_index])
-    integrals = _Integrals(grid, values)
-    full = _window_metrics(integrals, start, stop, atol, full=True)
+    edges = _reference_edges(reference, edge_tolerance, max(atol, .10 * signal_scale)) if edge_tolerance else []
+    inside = np.concatenate((*(np.asarray(times) for times, _ in (reference, candidate)),
+                             np.array([bound for edge in edges for bound in edge[:2]])))
+    grid = np.concatenate(([start], np.unique(inside[(inside > start) & (inside < stop)]), [stop]))
+    ref, cand = _sample(reference, grid), _sample(candidate, grid)
+    values = np.stack([ref, cand, _finite_all(cand - ref)])
+    ignored, counted = np.zeros(len(grid) - 1, bool), np.ones(len(grid), bool)
+    for first, last, _, _ in edges:
+        low, high = np.searchsorted(grid, [first, last])
+        ignored[low:high] = True
+        counted[low + (first >= start):high] = False
+    peak_index = int(np.argmax(np.where(counted, abs(values[2]), -1)))
+    peak = _metric(float(abs(values[2][peak_index]) * counted[peak_index]), signal_scale, .10, atol,
+                   float(grid[peak_index]), float(grid[peak_index]))
+    integrals = _Integrals(grid, values, ignored)
+    full = _window_metrics(integrals, np.array([start]), np.array([stop]), atol, full=True)
     sliding = []
     for requested in (ts, long_window):
-        width = min(requested, span) if policy == 'transient-windowed-v2' else requested
-        tail = start if policy == 'transient-windowed-v2' and width == span else stop - width
+        width = min(requested, span) if recorded else requested
+        tail = start if recorded and width == span else stop - width
         if tail < start:
             raise ValueError('Window bounds exceed numeric precision')
-        starts = {start, tail}
-        starts.update(point for point in grid if start <= point <= tail)
-        starts.update(point - width for point in grid if start <= point - width <= tail)
-        worst = {}
-        for begin in sorted(starts):
-            end = stop if begin == tail else min(stop, begin + width)
-            if end <= begin:
-                raise ValueError('Window duration falls below time precision')
-            for name, metric in _window_metrics(integrals, begin, end, atol).items():
-                if name not in worst or _rank(metric) > _rank(worst[name]):
-                    worst[name] = metric
-        row = dict(duration=width, evaluated=len(starts), worst=worst)
-        if policy == 'transient-windowed-v2':
+        starts = np.concatenate(([start, tail], grid, grid - width))
+        starts = np.unique(starts[(starts >= start) & (starts <= tail)])
+        ends = np.where(starts == tail, stop, np.minimum(stop, starts + width))
+        if (ends <= starts).any():
+            raise ValueError('Window duration falls below time precision')
+        row = dict(duration=width, evaluated=len(starts), worst=_window_metrics(integrals, starts, ends, atol))
+        if recorded:
             row.update(requested_duration=requested, shortened=width < requested)
         sliding.append(row)
+    timing = _edge_timing(reference, candidate, edges, edge_tolerance, start, stop) if edge_tolerance else None
     passed = all(m['passed'] for m in [peak, *full.values(),
-                                     *(m for row in sliding for m in row['worst'].values())])
+                                     *(m for row in sliding for m in row['worst'].values()), *([timing] if timing else [])])
     return dict(scope='transient_metrics_only', passed=passed, start=start, stop=stop, ts=ts,
                 absolute_tolerance=atol, signal_scale=signal_scale,
                 scale_origin='reference_peak' if scale is None else 'predeclared',
                 input_extents={'reference': [reference[0][0], reference[0][-1]],
                                'candidate': [candidate[0][0], candidate[0][-1]]},
                 union_knot_count=len(grid), peak=peak, full=full, sliding=sliding,
-                window_protocol='union_knots_and_shifted_knots_plus_head_and_tail')
+                window_protocol='union_knots_and_shifted_knots_plus_head_and_tail', **(dict(edges=timing) if timing else {}))
 
 
 def _unique_keys(pairs):

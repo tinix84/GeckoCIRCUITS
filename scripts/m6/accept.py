@@ -41,7 +41,7 @@ LTSPICE_STOCK = EVIDENCE / 'adi-ltspice-26_1_1' / 'stock' / 'lib'
 TIERS = Path(__file__).with_name('tiers.csv')
 PROFILE = 'ltspice-26.1.1-normal-27c-v1'
 FREQUENCY_RTOL = 1e-12  # Same grid tolerance as the hand qualifications of ID106 to ID119.
-TRANSIENT_POLICY = 'transient-windowed-v2'
+TRANSIENT_POLICY = 'transient-windowed-v3'
 # User decision on #228: the absolute tolerance of a transient case is this fraction of its largest
 # compared reference voltage.
 ATOL_FRACTION = 1e-6
@@ -389,6 +389,15 @@ def switching_period(netlist):
     raise StageError('declare', 'the root sheet declares no switching period (ts, tsw, fsw, fs, or a PULSE or SINE period)')
 
 
+def edge_tolerance(directive, ts):
+    """Time in seconds that an edge can move (user decision on #206): two steps of the reference, at most Ts / 100.
+
+    The step is dTmax of the `.tran` directive. Without dTmax, only Ts / 100 applies."""
+    fields = [spice_number(field) for field in directive.split()[1:5]]
+    step = fields[3] if len(fields) > 3 else None
+    return min(2 * step, ts / 100) if step else ts / 100
+
+
 def read_transient_raw(path):
     from spicelib import RawRead
     data = RawRead(str(path), verbose=False)
@@ -456,11 +465,13 @@ def metric_ratios(metrics):
     checks = [('peak', metrics['peak'])] + [(f'full {name}', item) for name, item in metrics['full'].items()]
     checks += [(f'{row["duration"]:g} s window {name}', item)
                for row in metrics['sliding'] for name, item in row['worst'].items()]
+    if metrics['edges']['worst']:
+        checks.append(('edge timing', metrics['edges']['worst']))
     return [((item['error'] / item['limit'] if item['limit'] else math.inf if item['error'] else 0.0), name)
             for name, item in checks]
 
 
-def score_transient(times, reference, gecko_times, candidate, window, ts):
+def score_transient(times, reference, gecko_times, candidate, window, ts, tolerance):
     """Compare every reference node voltage that Gecko also recorded, on the declared window.
 
     Returns (score fields, files to keep, failure message or None). Gecko records no branch current in
@@ -476,13 +487,14 @@ def score_transient(times, reference, gecko_times, candidate, window, ts):
                ltspice_only_internal=sorted(name for name in reference if is_internal(name)),
                currents_not_recorded=sorted(name for name in reference if unit(name) == 'A' and not is_internal(name)),
                gecko_only=sorted(set(candidate) - keys), worst_trace=None, worst_ratio=None, failing_traces=[],
-               policy=TRANSIENT_POLICY, window=[start, stop])
+               policy=TRANSIENT_POLICY, window=[start, stop], edge_tolerance=tolerance)
     files = {}
     if shared:
         atol = ATOL_FRACTION * max(abs(value) for name in shared for value in reference[name])
         try:
             signals = {name: compare_transient(zip(times, reference[name]), zip(gecko_times, candidate[trace_key(name)]),
-                                               start=start, stop=stop, ts=ts, atol=atol, policy=TRANSIENT_POLICY)
+                                               start=start, stop=stop, ts=ts, atol=atol, policy=TRANSIENT_POLICY,
+                                               edge_tolerance=tolerance)
                        for name in shared}
         except ValueError as error:
             raise StageError('compare', str(error)) from None
@@ -492,7 +504,9 @@ def score_transient(times, reference, gecko_times, candidate, window, ts):
         worst = {name: max(metric_ratios(metrics)) for name, metrics in signals.items()}
         name = max(worst, key=worst.get)
         row.update(worst_trace=name, worst_ratio=worst[name][0], worst_metric=worst[name][1], absolute_tolerance=atol,
-                   failing_traces=sorted(name for name, metrics in signals.items() if not metrics['passed']))
+                   failing_traces=sorted(name for name, metrics in signals.items() if not metrics['passed']),
+                   missing_edges={name: len(metrics['edges']['missing']) for name, metrics in signals.items()
+                                  if metrics['edges']['missing']})
     failure = None
     if missing:
         failure = f'Gecko lacks {len(missing)} LTspice traces: {", ".join(missing[:5])}'
@@ -520,7 +534,7 @@ def run_transient(ctx, folder, model, directive, raw, net, row):
         raise StageError('gecko', (result.stderr.strip().splitlines() or [f'exit {result.returncode}'])[0])
     row['raw_sha256']['gecko_csv'] = digest(signals)
     gecko_times, candidate = read_gecko_csv(signals, label_nodes(json.loads(terminals.read_text()), netlist))
-    return score_transient(times, reference, gecko_times, candidate, window, ts)
+    return score_transient(times, reference, gecko_times, candidate, window, ts, edge_tolerance(directive, ts))
 
 
 # ---------------------------------------------------------------- one case, one row

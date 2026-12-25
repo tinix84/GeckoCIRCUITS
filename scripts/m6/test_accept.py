@@ -8,7 +8,7 @@ from unittest import TestCase, main
 from unittest.mock import patch
 
 import accept
-from accept import (StageError, cause, gecko_traces, label_nodes, score, score_transient, select, summarize,
+from accept import (edge_tolerance, StageError, cause, gecko_traces, label_nodes, score, score_transient, select, summarize,
                     switching_period, trace_key, transient_window)
 
 FREQ = [10.0, 100.0, 1000.0]
@@ -212,13 +212,18 @@ class TransientDeclarationTest(TestCase):
         self.assertEqual(self.stage(switching_period, net), 'declare')
 
 
+    def test_an_edge_can_move_two_reference_steps_and_at_most_one_percent_of_the_period(self):
+        for directive, expected in (('.tran 0 50u 30u 20n', 4e-8), ('.tran 0 5m 0 1u uic', 1e-7), ('.tran 0 5m 1m uic', 1e-7)):
+            self.assertAlmostEqual(edge_tolerance(directive, 1e-5), expected, places=15)
+
+
 class TransientScoreTest(TestCase):
     TIMES = [i / 1e6 for i in range(101)]  # 100 us recording, Ts = 10 us
     WAVE = [1 + 0.5 * (i % 10 < 5) for i in range(101)]
     REF = {'V(out)': WAVE, 'V(quiet)': [0.0] * 101, 'I(R1)': WAVE, 'V(x1:n001)': WAVE}
 
     def run_score(self, candidate, times=None):
-        return score_transient(self.TIMES, self.REF, times or self.TIMES, candidate, (0.0, 1e-4), 1e-5)
+        return score_transient(self.TIMES, self.REF, times or self.TIMES, candidate, (0.0, 1e-4), 1e-5, 1e-7)
 
     def test_identical_voltages_pass_and_currents_are_listed_not_compared(self):
         row, files, failure = self.run_score({'v(out)': self.WAVE, 'v(quiet)': [0.0] * 101})
@@ -237,7 +242,7 @@ class TransientScoreTest(TestCase):
 
     def test_five_percent_error_fails(self):
         row, _, failure = self.run_score({'v(out)': [1.05 * v for v in self.WAVE], 'v(quiet)': [0.0] * 101})
-        self.assertIn('1 of 2 traces fail transient-windowed-v2', failure)
+        self.assertIn('1 of 2 traces fail transient-windowed-v3', failure)
         self.assertEqual((row['failing_traces'], row['worst_trace']), (['V(out)'], 'V(out)'))
         self.assertGreater(row['worst_ratio'], 1)
 

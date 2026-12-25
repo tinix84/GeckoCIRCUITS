@@ -88,6 +88,45 @@ class TransientComparatorTest(TestCase):
         self.assertEqual(result['peak']['error'], 1)
         self.assertFalse(result['full']['waveform_rmse']['passed'])
 
+    def edges(self, candidate, reference=((0, 0), (4, 0), (4.001, 5), (7, 5), (7.001, 0), (10, 0)), **overrides):
+        return self.check(reference, candidate, **dict(policy='transient-windowed-v3', edge_tolerance=.1, atol=.01) | overrides)
+
+    def test_an_edge_can_move_within_the_tolerance_only(self):
+        pulse = lambda rise, fall, top=5: [(0, 0), (rise, 0), (rise + .001, top), (fall, top), (fall + .001, 0), (10, 0)]
+        near = self.edges(pulse(4.005, 6.995))
+        self.assertLessEqual(near['peak']['error'], 1e-9)
+        self.assertLessEqual(near['full']['waveform_rmse']['error'], 1e-6)
+        self.assertEqual((near['edges']['found'], near['edges']['missing']), (2, []))
+        self.assertAlmostEqual(near['edges']['worst']['error'], .005)
+        late = self.edges(pulse(4.2, 7))
+        self.assertFalse(late['edges']['passed'])
+        self.assertEqual(len(late['edges']['missing']), 1)
+        self.assertEqual(late['peak']['error'], 5)
+        self.assertFalse(self.edges(pulse(4, 7, top=5.6))['peak']['passed'])
+        self.assertFalse(self.edges([(0, 0), (10, 0)])['passed'])
+
+    def test_a_spike_or_a_slow_change_is_not_an_edge(self):
+        flat = [(0, 1), (10, 1)]
+        spike = [(0, 1), (5, 1), (5.01, 5), (5.02, 1), (10, 1)]
+        for reference, candidate in ((spike, flat), (flat, spike)):
+            result = self.edges(candidate, reference)
+            self.assertEqual(result['edges']['found'], 0)
+            self.assertFalse(result['peak']['passed'])
+        ramp = [(0, 0), (4, 0), (4.5, 5), (10, 5)]
+        self.assertEqual(self.edges(ramp, ramp)['edges']['found'], 0)
+
+    def test_an_overshoot_belongs_to_its_edge(self):
+        reference = [(0, 0), (4, 0), (4.001, 8), (4.003, 5), (10, 5)]
+        result = self.edges([(0, 0), (4, 0), (4.001, 5), (10, 5)], reference)
+        self.assertEqual((result['edges']['found'], result['edges']['missing']), (1, []))
+        self.assertTrue(result['peak']['passed'])
+
+    def test_only_policy_v3_takes_an_edge_tolerance(self):
+        flat = [(0, 1), (10, 1)]
+        for overrides in (dict(edge_tolerance=None), dict(edge_tolerance=0), dict(edge_tolerance=.2), dict(policy='transient-windowed-v2')):
+            with self.subTest(overrides), self.assertRaises(ValueError):
+                self.edges(flat, flat, **overrides)
+
     def run_cli(self, reference, candidate, policy=None):
         if policy is None:
             policy = b'{"start":0,"stop":10,"ts":1,"signals":[{"name":"V(out)","unit":"V","atol":0},{"name":"I(V1)","unit":"A","atol":0}]}'

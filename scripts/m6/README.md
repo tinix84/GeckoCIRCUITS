@@ -22,7 +22,7 @@ Each case runs four stages, each with its own timeout (`--timeout`, default 300 
 A reference trace that Gecko lacks fails the case. LTspice-only subcircuit internals (`V(x1:n001)`, `I(X1:R5)`) are listed and not compared; root port currents `Ix(x1:pin)` are compared.
 `worst_ratio` is the worst error divided by its allowed error, so a case passes when it is at most 1.
 
-`--analysis tran` runs the Tier B `.tran` analyses with the recorded-window policy `transient-windowed-v2` (#228).
+`--analysis tran` runs the Tier B `.tran` analyses with the edge-tolerance policy `transient-windowed-v3` (#206, #228).
 The stages are `import` (importer `Main` without the AC profile), `ltspice`, `declare`, `gecko` (`RunTransient.java`: prepare and run in the core, write every recorded signal) and `compare` (`transient_compare.py` on every root node voltage).
 A schematic with a device law runs with the sparse solver, which needs the EJML jars (`--ejml`, default: the local Maven repository). Some switching schematics need more than 15 minutes, so set `--timeout`.
 The comparison inputs come from the schematic only, with no per-case value:
@@ -33,6 +33,7 @@ The comparison inputs come from the schematic only, with no per-case value:
 | Largest step | The switching period divided by 500, or the step of the `.tran` directive if that is smaller. |
 | Switching period | Root `.param ts` or `tsw`, else `1/fsw` or `1/fs`, else the smallest period of a root `PULSE` or `SINE` source. Literal numbers only. A schematic with none of these fails at `declare`. |
 | Signal scale | The peak of the reference trace in the window (the policy default). |
+| Edge tolerance | Two times `dTmax` of the `.tran` directive, and at most 1% of the switching period. Without `dTmax`, 1% of the switching period. |
 | Absolute tolerance | 1e-6 of the largest reference node voltage of the case. |
 
 GeckoCIRCUITS records node voltages only in a transient run. The row lists the LTspice branch currents in `currents_not_recorded` and does not compare them.
@@ -163,6 +164,16 @@ A late recording covers the whole declared recording only.
 The `Ts` window must fit. The second window has duration `min(10 Ts, stop - start)`.
 The report shows both requested and actual durations.
 The metric limits remain the same. Without `--policy`, the CLI continues to use v1.
+
+### Edge-tolerance policy v3
+
+LTspice moves its own switching edges by some nanoseconds, so an exact solver cannot meet the peak check at an edge (#206).
+Policy `transient-windowed-v3` is policy v2 with an edge tolerance. Only `accept.py` uses it. The CLI does not.
+
+- An edge is a change of the reference level by more than the peak limit in one tolerance. A spike that returns to its level and a slow change are not edges.
+- From one tolerance before each edge to one tolerance after it, the peak and waveform RMSE checks do not apply. The other checks apply everywhere.
+- The candidate must cross the middle of the two levels in the same direction, not more than one tolerance from the reference. A missing edge fails the trace.
+- The report does not time an edge at a bound of the recording.
 
 ## Run a batch of pinned comparisons
 
