@@ -297,7 +297,8 @@ class BehaviouralImportTest {
                 FLAG 700 80 0
                 SYMBOL f 700 0 R0
                 SYMATTR InstName F1
-                SYMATTR Value VS 3
+                SYMATTR Value 3
+                SYMATTR SpiceModel VS
                 FLAG 800 16 f
                 FLAG 800 96 0
                 SYMBOL res 784 0 R0

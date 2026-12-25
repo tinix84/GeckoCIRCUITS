@@ -765,7 +765,7 @@ public final class LtspiceImporter {
                 String prefix = type == SpicePorts.BJT ? (symbol.kind.equalsIgnoreCase("pnp") ? "QP" : "QN")
                         : Character.toString(type.designator());
                 if (symbol.attributes.containsKey("modelfile")
-                        || symbol.attributes.containsKey("spicemodel")
+                        || symbol.attributes.containsKey("spicemodel") && !currentControlled(symbol)
                         || !prefix.equalsIgnoreCase(symbol.attributes.getOrDefault("prefix", prefix))) {
                     issue(issues, "UNSUPPORTED_SYMBOL_ATTRIBUTE", name, "The symbol overrides its standard model or prefix.",
                             sourceName, symbol.line);
@@ -822,10 +822,16 @@ public final class LtspiceImporter {
         return pins;
     }
 
+    private static boolean currentControlled(Symbol symbol) {
+        return symbol.kind().equalsIgnoreCase("f") || symbol.kind().equalsIgnoreCase("h");
+    }
+
     private static String value(Symbol symbol) {
         // A stock diode without a Value keeps its symbol's default, D.
         String value = symbol.attributes.getOrDefault("value", symbol.kind().equalsIgnoreCase("diode") ? "D" : "");
-        return String.join(" ", List.of(value,
+        // LTspice writes the SpiceModel of an f or h symbol before its Value. It is the sense source.
+        String sense = currentControlled(symbol) ? symbol.attributes.getOrDefault("spicemodel", "") : "";
+        return String.join(" ", List.of(sense, value,
                 symbol.attributes.getOrDefault("value2", ""), symbol.attributes.getOrDefault("spiceline", ""),
                 symbol.attributes.getOrDefault("spiceline2", ""))).strip().replace('μ', 'µ');
     }
