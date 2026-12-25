@@ -289,8 +289,10 @@ def score(frequency, reference, gecko_frequency, candidate, netlist=''):
 
     Returns (score fields, files to keep, failure message or None). A reference trace that Gecko lacks
     fails the case; LTspice-only subcircuit internals are listed and not compared."""
+    # LTspice multiplies each point by a constant step, so its rounding error increases with the number of points.
+    limit = max(FREQUENCY_RTOL, len(frequency) * sys.float_info.epsilon)
     if len(gecko_frequency) != len(frequency) or any(
-            abs(g - r) > FREQUENCY_RTOL * r for g, r in zip(gecko_frequency, frequency)):
+            abs(g - r) > limit * r for g, r in zip(gecko_frequency, frequency)):
         raise StageError('compare', f'frequency grid differs: {len(gecko_frequency)} Gecko vs {len(frequency)} LTspice points')
     keyed = {trace_key(name): name for name in reference}
     internal = sorted(name for name in reference if is_internal(name))
