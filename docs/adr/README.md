@@ -37,3 +37,4 @@
 | 2026-12-25 | [ADR-0039: Solve ideal and exponential diodes in one AC bias](0039-one-bias-solve-for-both-diode-laws.md) |
 | 2026-12-25 | [ADR-0040: Settle a difficult AC bias from rest](0040-dc-bias-continuation.md) |
 | 2026-12-25 | [ADR-0041: Hold a capacitor at its initial condition in the AC bias](0041-capacitor-initial-condition-in-ac-bias.md) |
+| 2026-12-25 | [ADR-0042: Solve a lossless transmission line with two current rows in AC analysis](0042-lossless-transmission-line-in-ac.md) |
