@@ -216,7 +216,8 @@ final class TransientSemiconductors {
             }
 
             @Override public boolean converged(DampedNewton.Trial<Laws> trial, double[] next) {
-                return trial.error() <= 1e-12 && solutionConverged(netlist.getNodeMax(), trial.solution(), next);
+                return (trial.error() <= 1e-12 || atRoundingLimit(trial))
+                        && solutionConverged(netlist.getNodeMax(), trial.solution(), next);
             }
         };
         DampedNewton.Trial<Laws> start;
@@ -228,16 +229,16 @@ final class TransientSemiconductors {
             solver.solve();
             start = problem.evaluate(solver.getP().clone());
         }
-        var result = DampedNewton.solve(problem, start, 50);
-        if (result.status() != DampedNewton.Status.CONVERGED) result = DampedNewton.solveUndamped(problem, start, 100);
-        // A limiter in a loop with a high gain is continuous, and full steps jump between its two limits.
-        if (result.status() != DampedNewton.Status.CONVERGED) result = DampedNewton.solve(problem, start, 200, true);
-        // No smaller step reduces a residual at the rounding limit, as at a node with only the leakage of open diodes.
-        double largest = 1;
-        for (double value : result.last().solution()) largest = Math.max(largest, Math.abs(value));
-        if (result.last().error() <= ROUNDING_RESIDUAL * largest) result = new DampedNewton.Result<>(result.last(), DampedNewton.Status.CONVERGED);
+        var result = DampedNewton.solveInTurn(problem, start, TransientSemiconductors::atRoundingLimit);
         if (result.status() != DampedNewton.Status.CONVERGED) throw new Nonconvergence(time, width, result.last().error(), unsolved[0]);
         System.arraycopy(result.last().solution(), 0, solver.getP(), 0, rhs.length);
+    }
+
+    /** No smaller step reduces a residual at the rounding limit, as at a node with only the leakage of open diodes. */
+    private static boolean atRoundingLimit(DampedNewton.Trial<Laws> trial) {
+        double largest = 1;
+        for (double value : trial.solution()) largest = Math.max(largest, Math.abs(value));
+        return trial.error() <= ROUNDING_RESIDUAL * largest;
     }
 
     /** Replaces the stamped linear model of one device with its tangent at the trial solution. */

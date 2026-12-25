@@ -1,6 +1,7 @@
 package gecko.core.math;
 
 import java.util.Arrays;
+import java.util.function.Predicate;
 
 /**
  * Damped Newton iteration for a nonlinear network (ADR-0033). The caller owns the equations, the tolerances and the
@@ -39,6 +40,27 @@ public final class DampedNewton {
 
     /** The last accepted trial, which is the solution if the status is {@link Status#CONVERGED}. */
     public record Result<S>(Trial<S> last, Status status) { }
+
+    /**
+     * Tries the damped steps, the full steps and the descending steps in turn, each from the start.
+     *
+     * @param sufficient whether a trial is a solution although its method did not converge, because the error is at the
+     *         rounding limit. The next method starts again and can fail, so the first sufficient trial is the result.
+     */
+    public static <S> Result<S> solveInTurn(Problem<S> problem, Trial<S> start, Predicate<Trial<S>> sufficient) {
+        Result<S> result = null;
+        for (int method = 0; method < 3; method++) {
+            result = switch (method) {
+                case 0 -> solve(problem, start, 50);
+                case 1 -> solveUndamped(problem, start, 100);
+                // A limiter in a loop with a high gain is continuous, and full steps jump between its two limits.
+                default -> solve(problem, start, 200, true);
+            };
+            if (result.status() == Status.CONVERGED) return result;
+            if (sufficient.test(result.last())) return new Result<>(result.last(), Status.CONVERGED);
+        }
+        return result;
+    }
 
     /** @param limit the largest number of calls of {@link Problem#step} */
     public static <S> Result<S> solve(Problem<S> problem, Trial<S> start, int limit) {

@@ -59,6 +59,19 @@ class DampedNewtonTest {
         assertArrayEquals(new double[]{1, 3}, result.last().solution());
     }
 
+    /** Only the full step leaves the start, and rounding keeps the error of the solution above 1e-12. */
+    @Test
+    void aLaterMethodDoesNotDiscardASolutionAtTheRoundingLimit() {
+        var problem = new Scalar(x -> x == 0 ? 1 : x < 1 ? 3 : 1e-11, x -> 1) {
+            @Override public double[] step(DampedNewton.Trial<Void> trial) { return new double[]{1}; }
+        };
+        var start = problem.evaluate(new double[]{0});
+        var result = DampedNewton.solveInTurn(problem, start, trial -> trial.error() <= 1e-10);
+        assertEquals(DampedNewton.Status.CONVERGED, result.status());
+        assertEquals(1, result.last().solution()[0]);
+        assertNotEquals(DampedNewton.Status.CONVERGED, DampedNewton.solveInTurn(problem, start, trial -> false).status());
+    }
+
     @Test
     void halvesAStepThatDoesNotReduceTheError() {
         // The full Newton step for atan(x) from 2 goes to -3.54, where the error is larger. Half the step goes to -0.77.
