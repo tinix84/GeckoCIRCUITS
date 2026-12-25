@@ -84,6 +84,8 @@ class InductorCouplingAcTest {
                 Files.copy(java.util.Objects.requireNonNull(input), directory.resolve(symbol + ".asy"));
             }
         }
+        // The stock ind2 is ind with a phase dot.
+        Files.copy(directory.resolve("ind.asy"), directory.resolve("ind2.asy"));
         String rser = series.equals("omitted") ? "" : "SYMATTR SpiceLine Rser=" + series;
         Path path = Files.writeString(directory.resolve("coupled.asc"), """
                 Version 4
@@ -108,7 +110,7 @@ class InductorCouplingAcTest {
                 SYMATTR Value 10u
                 SYMATTR Type ind
                 %s
-                SYMBOL ind 464 0 R0
+                SYMBOL ind2 464 0 R0
                 SYMATTR InstName L2
                 SYMATTR Value 40u
                 %s

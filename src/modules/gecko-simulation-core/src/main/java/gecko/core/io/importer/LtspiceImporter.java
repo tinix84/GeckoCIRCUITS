@@ -281,7 +281,7 @@ public final class LtspiceImporter {
             }
             if (name == null || descriptor == SpicePorts.DIODE && !acDiode) continue;
             String kind = name.substring(0, name.length() - 4);
-            var stockNames = descriptor == SpicePorts.E || descriptor == SpicePorts.G
+            var stockNames = Set.of(SpicePorts.E, SpicePorts.G, SpicePorts.IND).contains(descriptor)
                     ? java.util.stream.Stream.of(kind, kind + "2").filter(placedKinds::contains).toList() : List.of(kind);
             if (descriptor == SpicePorts.DIODE) {
                 stockNames = java.util.stream.Stream.of("diode", "zener").filter(placedKinds::contains).toList();
@@ -679,7 +679,7 @@ public final class LtspiceImporter {
                         requireLength(attribute, 3);
                         if (active == null) throw new IllegalArgumentException("Place the attribute after a symbol.");
                         String key = attribute[1].toLowerCase(Locale.ROOT);
-                        if (origin.tested() && active.kind().equalsIgnoreCase("ind")
+                        if (origin.tested() && active.kind().toLowerCase(Locale.ROOT).matches("ind2?")
                                 && active.attributes.containsKey(key)) {
                             throw new IllegalArgumentException("Use each inductor attribute once.");
                         }
@@ -817,6 +817,8 @@ public final class LtspiceImporter {
         if (symbol.kind().equalsIgnoreCase("zener")) return SpicePorts.DIODE;
         if (symbol.kind().equalsIgnoreCase("e2")) return SpicePorts.E;
         if (symbol.kind().equalsIgnoreCase("g2")) return SpicePorts.G;
+        // The stock ind2 is ind with a phase dot.
+        if (symbol.kind().equalsIgnoreCase("ind2")) return SpicePorts.IND;
         var type = SpicePorts.valueOf(symbol.kind().toUpperCase(Locale.ROOT));
         if (type == SpicePorts.BJT) throw new IllegalArgumentException("Select a stock NPN or PNP symbol.");
         return type;
