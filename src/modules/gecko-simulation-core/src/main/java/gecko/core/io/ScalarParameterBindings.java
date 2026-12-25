@@ -8,12 +8,14 @@ import java.util.Map;
 public final class ScalarParameterBindings {
     private static final int COUPLING = CircuitTypCore.LK_M.getTypeNumber();
 
+    private static final int COUPLEABLE = CircuitTypCore.LK_LKOP2.getTypeNumber();
+
     private ScalarParameterBindings() { }
 
     public static void validateSlots(int type, double[] values, Map<Integer, String> bindings) {
         for (var binding : bindings.entrySet()) {
             int slot = binding.getKey();
-            var component = SpicePorts.find("LK", type);
+            var component = type == COUPLEABLE ? SpicePorts.IND : SpicePorts.find("LK", type);
             boolean supported = type == COUPLING ? slot == 0 : component != null && switch (component) {
                 case RES -> slot == 0;
                 case CAP, IND -> slot == 0 || slot == 1;

@@ -228,14 +228,114 @@ public final class SpiceValue {
         public Dual dual(Scope scope, Inputs inputs, int depth) { return inputs.probe(index); }
     }
 
-    /** The past of the {@code delay()} calls: a delayed value is {@code held + follow * argument}. */
+    /** The time of a transient solve, and the past of its {@code delay()} and {@code schmitt()} calls. */
     public interface Past {
+        double time();
+        /** A delayed value is {@code held + follow * argument}. */
         double held(int call);
         double follow(int call);
+        /** The value of the last accepted step, or 0 before the first step. */
+        double last(int call);
+    }
+
+    /** A call that reads the accepted steps. */
+    private sealed interface Memory extends Node permits Delay, Schmitt {
+        double seconds(Scope scope);
+
+        /** The value that an accepted step keeps. */
+        double kept(Scope scope, Inputs inputs);
+    }
+
+    /**
+     * The state of an LTspice switch: 1 above {@code high}, 0 below {@code low}, else the previous state.
+     * The state changes only between two steps, so that a switch does not change inside a Newton iteration.
+     */
+    private record Schmitt(Node input, Node low, Node high, int call) implements Memory {
+        public double seconds(Scope scope) { return 0; }
+
+        public double kept(Scope scope, Inputs inputs) {
+            double value = input.dual(scope, inputs, 0).value();
+            if (value > high.evaluate(scope, null, 0).real()) return 1;
+            return value < low.evaluate(scope, null, 0).real() ? 0 : inputs.past.last(call);
+        }
+
+        public Complex evaluate(Scope scope, Complex s, int depth) {
+            throw new IllegalArgumentException("Use schmitt() only in a behavioural source.");
+        }
+
+        public Dual dual(Scope scope, Inputs inputs, int depth) {
+            return inputs.constant(inputs.past == null ? 0 : inputs.past.last(call));
+        }
+    }
+
+    /** The time of the transient solve in seconds. */
+    private record Time() implements Node {
+        public Complex evaluate(Scope scope, Complex s, int depth) {
+            throw new IllegalArgumentException("Use time only in a behavioural source.");
+        }
+
+        public Dual dual(Scope scope, Inputs inputs, int depth) { return inputs.constant(inputs.time()); }
+    }
+
+    /** The {@code pulse}, {@code sine} and {@code pwl} waveforms of an independent source, with scalar arguments. */
+    private record Waveform(String name, List<Node> arguments) implements Node {
+        Waveform {
+            int count = arguments.size();
+            boolean valid = switch (name) {
+                case "pulse" -> count == 7;
+                case "sine" -> count == 6;
+                default -> count >= 2 && count % 2 == 0;
+            };
+            if (!valid) throw new IllegalArgumentException("Supply all arguments of " + name + ".");
+            arguments = List.copyOf(arguments);
+        }
+
+        public Complex evaluate(Scope scope, Complex s, int depth) {
+            throw new IllegalArgumentException("Use " + name + "() only in a behavioural source.");
+        }
+
+        public Dual dual(Scope scope, Inputs inputs, int depth) {
+            double[] a = arguments.stream().mapToDouble(argument -> argument.evaluate(scope, null, depth + 1).real()).toArray();
+            double time = inputs.time();
+            return inputs.checked(switch (name) {
+                case "pulse" -> pulse(a, time - a[2]);
+                case "sine" -> {
+                    double elapsed = Math.max(0, time - a[3]);
+                    yield a[0] + a[1] * Math.exp(-a[4] * elapsed) * Math.sin(2 * Math.PI * a[2] * elapsed + a[5] * Math.PI / 180);
+                }
+                default -> piecewiseLinear(a, time);
+            }, new double[inputs.size()], name);
+        }
+
+        /** Arguments: low, high, delay, rise, fall, width, period. LTspice extends a period that is too short. */
+        private static double pulse(double[] a, double elapsed) {
+            if (elapsed <= 0) return a[0];
+            double phase = elapsed % Math.max(a[6], a[3] + a[5] + a[4]);
+            if (phase < a[3]) return a[0] + (a[1] - a[0]) * phase / a[3];
+            phase -= a[3] + a[5];
+            if (phase <= 0) return a[1];
+            return phase < a[4] ? a[1] + (a[0] - a[1]) * phase / a[4] : a[0];
+        }
+
+        private static double piecewiseLinear(double[] a, double time) {
+            if (time <= a[0]) return a[1];
+            for (int i = 2; i < a.length; i += 2) {
+                if (time < a[i]) return a[i - 1] + (a[i + 1] - a[i - 1]) * (time - a[i - 2]) / (a[i] - a[i - 2]);
+            }
+            return a[a.length - 1];
+        }
     }
 
     /** LTspice's {@code delay(x, t)}, the value of x at the time t before now. */
-    private record Delay(Node argument, Node time, int call) implements Node {
+    private record Delay(Node argument, Node time, int call) implements Memory {
+        public double seconds(Scope scope) {
+            double seconds = time.evaluate(scope, null, 0).real();
+            if (seconds < 0) throw new IllegalArgumentException("Use a delay of zero or more seconds.");
+            return seconds;
+        }
+
+        public double kept(Scope scope, Inputs inputs) { return argument.dual(scope, inputs, 0).value(); }
+
         public Complex evaluate(Scope scope, Complex s, int depth) {
             throw new IllegalArgumentException("Use delay() only in a behavioural source.");
         }
@@ -261,6 +361,8 @@ public final class SpiceValue {
         }
 
         int size() { return values.length; }
+
+        double time() { return past == null ? 0 : past.time(); }
 
         Dual constant(double value) { return new Dual(value, new double[values.length]); }
 
@@ -371,7 +473,8 @@ public final class SpiceValue {
     private int depth;
     /** Probes in first-use order, or null where probes are not allowed. */
     private Map<Probe, Integer> probes;
-    private final List<Delay> delays = new ArrayList<>();
+    private final List<Memory> memory = new ArrayList<>();
+    private boolean timed;
 
     private SpiceValue(String text) {
         this.text = text.replace('{', '(').replace('}', ')').toLowerCase(Locale.ROOT);
@@ -404,30 +507,29 @@ public final class SpiceValue {
         private final Node node;
         private final Scope scope;
         private final List<Probe> probes;
-        private final List<Delay> delays;
+        private final List<Memory> memory;
+        private final boolean timed;
 
-        private Behaviour(Node node, Scope scope, List<Probe> probes, List<Delay> delays) {
+        private Behaviour(Node node, Scope scope, List<Probe> probes, List<Memory> memory, boolean timed) {
             this.node = node;
             this.scope = scope;
             this.probes = probes;
-            this.delays = delays;
+            this.memory = memory;
+            this.timed = timed;
         }
 
         public List<Probe> probes() { return probes; }
 
-        /** @return the time of each {@code delay()} call in seconds, in call order */
-        public double[] delays() {
-            return delays.stream().mapToDouble(delay -> {
-                double time = delay.time.evaluate(scope, null, 0).real();
-                if (time < 0) throw new IllegalArgumentException("Use a delay of zero or more seconds.");
-                return time;
-            }).toArray();
-        }
+        /** @return true if the value depends on the time or on the accepted steps */
+        public boolean transientOnly() { return timed || !memory.isEmpty(); }
 
-        /** @return the present argument of each {@code delay()} call */
-        public double[] delayArguments(double[] probeValues, Past past) {
-            return delays.stream().mapToDouble(delay ->
-                    delay.argument.dual(scope, new Inputs(probeValues, past), 0).value()).toArray();
+        /** @return the time in seconds that each {@code delay()} or {@code schmitt()} call looks back, in call order */
+        public double[] delays() { return memory.stream().mapToDouble(call -> call.seconds(scope)).toArray(); }
+
+        /** @return the value that an accepted step keeps for each {@code delay()} or {@code schmitt()} call */
+        public double[] kept(double[] probeValues, Past past) {
+            var inputs = new Inputs(probeValues, past);
+            return memory.stream().mapToDouble(call -> call.kept(scope, inputs)).toArray();
         }
 
         /** Evaluates the law with each delayed value equal to its argument, as in a steady state. */
@@ -447,7 +549,8 @@ public final class SpiceValue {
         var parser = new SpiceValue(text);
         parser.probes = new LinkedHashMap<>();
         Node node = parser.complete();
-        return new Behaviour(node, new Scope(parameters), List.copyOf(parser.probes.keySet()), List.copyOf(parser.delays));
+        return new Behaviour(node, new Scope(parameters), List.copyOf(parser.probes.keySet()),
+                List.copyOf(parser.memory), parser.timed);
     }
 
     private static Complex finite(Complex value, String expression) {
@@ -571,10 +674,23 @@ public final class SpiceValue {
             if (!eat(')')) throw new IllegalArgumentException("Close the scalar function.");
             if (name.equals("delay") && probes != null) {
                 if (arguments.size() != 2) throw new IllegalArgumentException("Use 2 arguments in delay.");
-                delays.add(new Delay(arguments.get(0), arguments.get(1), delays.size()));
-                return delays.getLast();
+                memory.add(new Delay(arguments.get(0), arguments.get(1), memory.size()));
+                return memory.getLast();
+            }
+            if (name.equals("schmitt") && probes != null) {
+                if (arguments.size() != 3) throw new IllegalArgumentException("Use 3 arguments in schmitt.");
+                memory.add(new Schmitt(arguments.get(0), arguments.get(1), arguments.get(2), memory.size()));
+                return memory.getLast();
+            }
+            if (probes != null && (name.equals("pulse") || name.equals("sine") || name.equals("pwl"))) {
+                timed = true;
+                return new Waveform(name, arguments);
             }
             return arguments.size() == 1 && !name.equals("if") ? new Function(name, arguments.getFirst()) : new Call(name, arguments);
+        }
+        if (name.equals("time") && probes != null) {
+            timed = true;
+            return new Time();
         }
         return new Reference(name);
     }

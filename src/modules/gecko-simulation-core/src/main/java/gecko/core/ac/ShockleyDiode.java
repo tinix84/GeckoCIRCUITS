@@ -4,10 +4,11 @@ package gecko.core.ac;
 public record ShockleyDiode(double saturationCurrent, double emissionCoefficient, double resistance, double transitTime,
                      double junctionCapacitance, double junctionPotential, double gradingCoefficient,
                      double breakdownVoltage, double breakdownCurrent, double gmin,
-                     double kneeCurrent, double recombinationCurrent, double recombinationCoefficient) implements BiasDiode {
+                     double kneeCurrent, double recombinationCurrent, double recombinationCoefficient,
+                     double breakdownCoefficient, double lowBreakdownCurrent, double lowBreakdownCoefficient) implements BiasDiode {
     ShockleyDiode(double saturationCurrent, double emissionCoefficient, double resistance, double transitTime) {
         this(saturationCurrent, emissionCoefficient, resistance, transitTime, 0, 1, 0.5, Double.POSITIVE_INFINITY, 1e-10, GMIN,
-                Double.POSITIVE_INFINITY, 0, 2);
+                Double.POSITIVE_INFINITY, 0, 2, 1, 0, 1);
     }
     private static final double THERMAL_VOLTAGE = 1.380649e-23 * 300.15 / 1.602176634e-19;
     static final double GMIN = 1e-12; // S, the LTspice default
@@ -23,7 +24,10 @@ public record ShockleyDiode(double saturationCurrent, double emissionCoefficient
                 && breakdownVoltage > 0 && breakdownCurrent > 0 && Double.isFinite(breakdownCurrent)
                 && gmin >= 0 && Double.isFinite(gmin) && kneeCurrent > 0
                 && recombinationCurrent >= 0 && Double.isFinite(recombinationCurrent)
-                && recombinationCoefficient > 0 && Double.isFinite(recombinationCoefficient))) {
+                && recombinationCoefficient > 0 && Double.isFinite(recombinationCoefficient)
+                && breakdownCoefficient > 0 && Double.isFinite(breakdownCoefficient)
+                && lowBreakdownCurrent >= 0 && Double.isFinite(lowBreakdownCurrent)
+                && lowBreakdownCoefficient > 0 && Double.isFinite(lowBreakdownCoefficient))) {
             throw new IllegalArgumentException("Require finite exponential diode parameters with positive Is and N.");
         }
     }
@@ -134,20 +138,23 @@ public record ShockleyDiode(double saturationCurrent, double emissionCoefficient
     }
 
     private double transientCurrent(double voltage, double scale) {
-        return current(voltage, scale) - breakdown(voltage);
+        return current(voltage, scale) - breakdown(voltage, breakdownCurrent, breakdownCoefficient)
+                - breakdown(voltage, lowBreakdownCurrent, lowBreakdownCoefficient);
     }
 
     private double transientSlope(double voltage, double scale, double historyWeight) {
         double conductance = conductance(voltage, scale);
         double capacitance = depletion(junctionCapacitance, voltage, junctionPotential, gradingCoefficient);
-        return conductance + gmin + breakdown(voltage) / THERMAL_VOLTAGE
+        return conductance + gmin
+                + breakdown(voltage, breakdownCurrent, breakdownCoefficient) / (breakdownCoefficient * THERMAL_VOLTAGE)
+                + breakdown(voltage, lowBreakdownCurrent, lowBreakdownCoefficient) / (lowBreakdownCoefficient * THERMAL_VOLTAGE)
                 + historyWeight * Math.fma(transitTime, conductance, capacitance);
     }
 
-    /** The magnitude of the reverse breakdown current, with the emission coefficient 1 of LTspice. */
-    private double breakdown(double voltage) {
-        return Double.isInfinite(breakdownVoltage) ? 0
-                : breakdownCurrent * Math.exp(-(voltage + breakdownVoltage) / THERMAL_VOLTAGE);
+    /** The magnitude of one reverse breakdown current: Ibv with Nbv, or Ibvl with Nbvl. */
+    private double breakdown(double voltage, double current, double coefficient) {
+        return Double.isInfinite(breakdownVoltage) || current == 0 ? 0
+                : current * Math.exp(-(voltage + breakdownVoltage) / (coefficient * THERMAL_VOLTAGE));
     }
 
     /** The diffusion charge and the depletion charge. Their slope is the charge slope of {@link #at}. */

@@ -152,17 +152,25 @@ public final class LtspiceImporter {
         String name() { return attributes.getOrDefault("instname", kind); }
     }
 
-    private record PlacedSymbol(Symbol symbol, SpicePorts type, List<Point> pins) {
+    /** @param detached true for a generated part. Labels connect it, because the sheet has no two-terminal symbol to replace. */
+    private record PlacedSymbol(Symbol symbol, SpicePorts type, List<Point> pins, boolean detached) {
+        PlacedSymbol(Symbol symbol, SpicePorts type, List<Point> pins) { this(symbol, type, pins, false); }
+
+        static PlacedSymbol part(Symbol source, String name, String value, SpicePorts type, Point first, Point second) {
+            var attributes = new HashMap<String, String>();
+            attributes.put("instname", name);
+            attributes.put("value", value);
+            return new PlacedSymbol(new Symbol(source.line, source.kind, source.origin, "R0", attributes, source.attributeLines),
+                    type, List.of(first, second), true);
+        }
+
         Point center(Grid grid) {
             Point first = grid.position(pins.getFirst()), second = grid.position(pins.get(1));
             return new Point(first.x + (second.x - first.x) / 2, first.y + (second.y - first.y) / 2);
         }
 
-        /** An output of a gate. Labels connect it, because the gate has no two-terminal symbol to replace. */
-        boolean gate() { return DigitalGate.find(symbol.kind) != null; }
-
         ComponentData component(Grid grid) {
-            if (gate()) return new ComponentData(type.type(), symbol.name(), 0, 0, 503);
+            if (detached) return new ComponentData(type.type(), symbol.name(), 0, 0, 503);
             Point first = pins.getFirst(), second = pins.get(1);
             int orientation = first.x < second.x ? 502 : first.x > second.x ? 504
                     : first.y < second.y ? 503 : 501;
@@ -497,7 +505,12 @@ public final class LtspiceImporter {
                 issue(issues, "INVALID_ASC_SYMBOL", gate.symbol.name(), error.getMessage(), sourceName, gate.symbol.line);
             }
         }
+        if (!ac) placed = splitParts(placed, flags, nodeKeys, nodeLabels, sourceName, issues);
         var statements = new ArrayList<>(modelCards);
+        if (child) statements.addAll(hierarchy.rootModels);
+        else if (hierarchy != null) {
+            directives.stream().filter(line -> line.text().matches("(?is)^\\.model\\s.*") && !ac).forEach(hierarchy.rootModels::add);
+        }
         var placements = new HashMap<String, ComponentData>();
         var symbolByName = new HashMap<String, PlacedSymbol>();
         for (PlacedSymbol symbol : placed) {
@@ -530,7 +543,7 @@ public final class LtspiceImporter {
                 }
             }
         }
-        boolean useFlagGeometry = model.getAcSettings() != null || child || !calls.isEmpty() || !gates.isEmpty();
+        boolean useFlagGeometry = model.getAcSettings() != null || child || !calls.isEmpty() || placed.stream().anyMatch(PlacedSymbol::detached);
         Layout layout = planLayout(grid, model, symbolByName, wireVertices, nodeKeys, nodeLabels,
                 useFlagGeometry ? flags : null, anchors);
         layout.centers.forEach((component, center) -> {
@@ -596,15 +609,15 @@ public final class LtspiceImporter {
                 flagWire(drawing, flagLabels, a, b);
             }
         }
-        // The gate sources are in a column to the right of the drawing.
+        // The generated parts are in a column to the right of the drawing.
         int right = nodeKeys.keySet().stream().map(grid::position).mapToInt(Point::x).max().orElse(0) + 8;
         int top = nodeKeys.keySet().stream().map(grid::position).mapToInt(Point::y).min().orElse(0);
-        int gates = 0;
+        int parts = 0;
         for (ComponentData data : model.getCircuitComponents()) {
             if (InductorCoupling.is(data)) continue;
             var symbol = symbols.get(data.getName());
-            if (symbol.gate()) {
-                Point center = new Point(right, top + 8 * gates++);
+            if (symbol.detached) {
+                Point center = new Point(right, top + 8 * parts++);
                 centers.put(data, center);
                 for (var port : symbol.type.nativePorts()) {
                     var offset = port.nativeOffset(503, false);
@@ -871,14 +884,63 @@ public final class LtspiceImporter {
             for (int order : new int[]{DigitalGate.OUTPUT, DigitalGate.INVERTED}) {
                 if (!used.containsKey(order)) continue;
                 boolean inverted = order == DigitalGate.INVERTED;
-                var attributes = new HashMap<String, String>();
-                attributes.put("instname", "B" + symbol.name() + (inverted ? "_NQ" : "_Q"));
-                attributes.put("value", type.law(LtspiceImporter.value(symbol), inputs, used.get(order), nodeKeys.get(common), inverted));
-                result.add(new PlacedSymbol(new Symbol(symbol.line, symbol.kind, symbol.origin, "R0", attributes, symbol.attributeLines),
-                        SpicePorts.CURRENT, List.of(pins.get(order), common)));
+                result.add(PlacedSymbol.part(symbol, "B" + symbol.name() + (inverted ? "_NQ" : "_Q"),
+                        type.law(LtspiceImporter.value(symbol), inputs, used.get(order), nodeKeys.get(common), inverted),
+                        SpicePorts.CURRENT, pins.get(order), common));
             }
             return result;
         }
+    }
+
+    private static final java.util.regex.Pattern SERIES_RESISTANCE =
+            java.util.regex.Pattern.compile("(?i)(?<![\\w.])Rser\\s*=\\s*(\\{[^{}]*}|\\S+)");
+
+    /** Writes the series resistance of an inductor or capacitor, and a transmission line, as parts of a transient circuit (ADR-0044). */
+    private List<PlacedSymbol> splitParts(List<PlacedSymbol> placed, List<Flag> flags, Map<Point, String> nodeKeys,
+                                          Map<String, String> nodeLabels, String sourceName, List<ImportIssue> issues) {
+        var result = new ArrayList<PlacedSymbol>();
+        for (var part : placed) {
+            var symbol = part.symbol;
+            var parts = new ArrayList<PlacedSymbol>();
+            var resistance = SERIES_RESISTANCE.matcher(value(symbol));
+            if ((part.type == SpicePorts.IND || part.type == SpicePorts.CAP) && resistance.find()) {
+                Point first = part.pins.getFirst(), second = part.pins.getLast();
+                String value = resistance.replaceFirst("").strip();
+                if (resistance.group(1).matches("0+(\\.0*)?")) {
+                    parts.add(PlacedSymbol.part(symbol, symbol.name(), value, part.type, first, second));
+                } else {
+                    // Schematic points are multiples of 8, so no other pin uses this point.
+                    var inner = new Point(first.x + 1, first.y + 1);
+                    String label = symbol.name() + "_rser";
+                    while (nodeLabels.values().stream().anyMatch(label::equalsIgnoreCase)) label += "_";
+                    nodeKeys.put(inner, "rser:" + symbol.name());
+                    nodeLabels.put("rser:" + symbol.name(), label);
+                    parts.add(PlacedSymbol.part(symbol, symbol.name(), value, part.type, first, inner));
+                    parts.add(PlacedSymbol.part(symbol, "R" + symbol.name() + "_rser", resistance.group(1), SpicePorts.RES, inner, second));
+                }
+            } else if (part.type == SpicePorts.TLINE && choices.has(OptInLaw.BEHAVIOURAL_SOURCES)) {
+                var line = new HashMap<String, String>();
+                if (!SpiceImporter.assignments(value(symbol), line) || !line.keySet().equals(Set.of("z0", "td"))) {
+                    issue(issues, "INVALID_ASC_SYMBOL", symbol.name(), "Require Z0 and Td for a transmission line.", sourceName, symbol.line);
+                    continue;
+                }
+                for (int port = 0; port < 2; port++) {
+                    Point plus = part.pins.get(2 * port), minus = part.pins.get(2 * port + 1);
+                    int far = 2 - 2 * port;
+                    String name = "B" + symbol.name() + "_";
+                    // Each port sees Z0 in series with the wave that left the other port Td before.
+                    parts.add(PlacedSymbol.part(symbol, name + (port + 1), "V=(" + line.get("z0") + ")*I(" + name + (port + 1)
+                            + ")+delay(V(" + nodeKeys.get(part.pins.get(far)) + "," + nodeKeys.get(part.pins.get(far + 1)) + ")+("
+                            + line.get("z0") + ")*I(" + name + (2 - port) + ")," + line.get("td") + ")", SpicePorts.VOLTAGE, plus, minus));
+                }
+            }
+            if (parts.isEmpty()) result.add(part);
+            else {
+                result.addAll(parts);
+                part.pins.forEach(pin -> flags.add(new Flag(pin, nodeLabels.get(nodeKeys.get(pin)))));
+            }
+        }
+        return result;
     }
 
     /** Finds the connected pins of each gate, and connects an open common pin to ground as LTspice does. */
@@ -1092,6 +1154,8 @@ public final class LtspiceImporter {
         private final Map<String, CircuitHierarchy.Definition> definitions = new LinkedHashMap<>();
         private final Set<Path> active = new HashSet<>();
         private final Set<String> placedKinds = new HashSet<>();
+        /** The model cards of a transient root sheet, which are also valid in its child sheets. */
+        private final List<Line> rootModels = new ArrayList<>();
         private long nextIdentifier = 1_000_000;
 
         HierarchyImport(List<Path> sourceRoots, Path stockSymbols, Map<String, String> dependencies, AcInputOrigin origin) {

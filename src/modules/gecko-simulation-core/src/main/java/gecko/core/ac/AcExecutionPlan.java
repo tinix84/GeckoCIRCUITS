@@ -174,13 +174,15 @@ public final class AcExecutionPlan {
         }
     }
 
-    /** A behavioural source before its probes resolve, which needs every branch current row. */
     /** ponytail: AC has no phase for a delay. Add exp(-s*t) to the gradient if an AC case needs it. */
     private static SpiceValue.Behaviour steady(SpiceValue.Behaviour law) {
-        if (law.delays().length > 0) throw new IllegalArgumentException("Use delay() only in a transient analysis.");
+        if (law.transientOnly()) {
+            throw new IllegalArgumentException("Use time, delay() and schmitt() only in a transient analysis.");
+        }
         return law;
     }
 
+    /** A behavioural source before its probes resolve, which needs every branch current row. */
     private record PendingSource(int branch, SpiceValue.Behaviour law, long sheet, List<String> path) {
         BehaviouralDevice resolve(List<Branch> branches, CircuitTopology topology, Map<Integer, Node> groupNodes) {
             return new BehaviouralDevice(branch, law, BehaviouralProbes.resolve(branches.get(branch).instance, law.probes(),

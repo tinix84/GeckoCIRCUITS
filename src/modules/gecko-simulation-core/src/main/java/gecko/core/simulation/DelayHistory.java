@@ -3,7 +3,7 @@ package gecko.core.simulation;
 import gecko.core.io.importer.SpiceValue;
 import java.util.ArrayList;
 
-/** The committed arguments of the {@code delay()} calls of one behavioural source, with linear interpolation (ADR-0033). */
+/** The time, and the committed values of the {@code delay()} and {@code schmitt()} calls, of one behavioural source (ADR-0044). */
 final class DelayHistory implements SpiceValue.Past {
     private final double[] delays;
     private final double longest;
@@ -29,6 +29,10 @@ final class DelayHistory implements SpiceValue.Past {
         int old = after(time - longest) - 1;
         if (old > 1024 && old > rows.size() / 2) rows.subList(0, old).clear();
     }
+
+    @Override public double time() { return time; }
+
+    @Override public double last(int call) { return rows.isEmpty() ? 0 : rows.getLast()[call + 1]; }
 
     /** The part of the current trial value in the delayed value. It is not 0 if the delay is shorter than the step. */
     @Override public double follow(int call) {

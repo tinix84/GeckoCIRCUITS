@@ -236,6 +236,13 @@ public final class SpiceImporter {
                 String behaviour = choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && fields.length == 4 ? behaviour(name, fields[3]) : null;
                 if (behaviour == null && !ac && choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && fields.length == 4) {
                     behaviour = linearSource(name, fields[3]);
+                    char letter = Character.toUpperCase(name.charAt(0));
+                    // A child sheet has no CONTROL blocks, so its switch is a behavioural conductance.
+                    if (child != null && letter == 'S') behaviour = switchLaw(fields[1], fields[2], fields[3], sheet);
+                    if (letter == 'D') behaviour = reverseDiodeLaw(fields, sheet);
+                    if (placement != null && behaviour != null && (letter == 'S' || letter == 'D')) {
+                        placement = retyped(placement, SpicePorts.CURRENT.type());
+                    }
                 }
                 SpicePorts descriptor = behaviour != null && placement == null
                         ? (Character.toUpperCase(behaviour.charAt(0)) == 'I' ? SpicePorts.CURRENT : SpicePorts.VOLTAGE)
@@ -306,8 +313,8 @@ public final class SpiceImporter {
         for (var line : couplings) {
             String name = line.text().split("\\s+", 2)[0];
             try {
-                if (!ac || child != null) {
-                    issue(model, line, "UNSUPPORTED_ELEMENT", name, "Use AC analysis in the root circuit for inductor coupling " + name + ".");
+                if (child != null) {
+                    issue(model, line, "UNSUPPORTED_ELEMENT", name, "Use the root circuit for inductor coupling " + name + ".");
                     continue;
                 }
                 if (name.contains("/") || !names.add(name.toLowerCase(Locale.ROOT))) {
@@ -439,7 +446,7 @@ public final class SpiceImporter {
         var windings = new ArrayList<ComponentData>();
         for (String winding : List.of(fields[1], fields[2])) {
             windings.add(sheet.model().getCircuitComponents().stream()
-                    .filter(component -> component.getType() == SpicePorts.IND.type() && component.getName().equalsIgnoreCase(winding))
+                    .filter(component -> (component.getType() == SpicePorts.IND.type() || component.getType() == COUPLEABLE) && component.getName().equalsIgnoreCase(winding))
                     .findFirst().orElseThrow(() -> new IllegalArgumentException("Missing coupled inductor " + winding + ", or its import failed.")));
         }
         String references = windings.get(0).getImportTokens().get("uniqueObjectIdentifier") + " "
@@ -459,7 +466,8 @@ public final class SpiceImporter {
         data.getImportTokens().put("uniqueObjectIdentifier", Long.toString(10000L + index));
         data.getImportTokens().put(InductorCoupling.REFERENCES, references);
         data.setSourceLocation(sheet.model().getFilePath() + ":" + line.number());
-        for (var winding : windings) {
+        if (!sheet.ac()) windings.forEach(winding -> coupleable(sheet.model(), winding));
+        else for (var winding : windings) {
             var owned = winding.getAcComponent();
             var law = (AcComponent.Inductance) owned.law();
             // LTspice gives a coupled inductor without Rser no default series resistance.
@@ -471,8 +479,31 @@ public final class SpiceImporter {
         return data;
     }
 
+    private static final int COUPLEABLE = CircuitTypCore.LK_LKOP2.getTypeNumber();
+
+    /** Replaces a transient inductor with the native inductor that has its own current row, which a coupling needs. */
+    private static void coupleable(CircuitModel model, ComponentData winding) {
+        if (winding.getType() == COUPLEABLE) return;
+        var data = retyped(winding, COUPLEABLE);
+        model.getCircuitComponents().set(model.getCircuitComponents().indexOf(winding), data);
+    }
+
+    /** Copies a component that has two terminals to another type with the same terminals. */
+    private static ComponentData retyped(ComponentData source, int type) {
+        int[] position = source.getPosition();
+        var data = new ComponentData(type, source.getName(), position[0], position[1], source.getOrientation());
+        data.setNumericParameters(source.getNumericParameters());
+        data.setParameterStrings(source.getParameterStrings());
+        data.setTerminalXLabels(source.getTerminalXLabels());
+        data.setTerminalYLabels(source.getTerminalYLabels());
+        data.setScalarBindings(source.getScalarBindings());
+        data.getImportTokens().putAll(source.getImportTokens());
+        data.setSourceLocation(source.getSourceLocation());
+        return data;
+    }
+
     /** Converts V and I. Returns null for a waveform source that a child sheet cannot hold. */
-    private static Conversion independentSource(Sheet sheet, Element element) {
+    private Conversion independentSource(Sheet sheet, Element element) {
         AcComponent.Law law = null;
         var scalarBindings = new HashMap<Integer, String>();
         if (sheet.ac()) {
@@ -484,17 +515,82 @@ public final class SpiceImporter {
             law = element.kind() == 'V' ? voltage : new AcComponent.Current(voltage.dc(),
                     voltage.magnitude(), voltage.phaseDegrees());
         } else {
-            String spec = element.spec().strip().toUpperCase(Locale.ROOT);
-            if (sheet.child() != null && (spec.startsWith("PULSE") || spec.startsWith("SIN")
-                    || piecewiseLinear(spec))) {
+            String spec = withoutAc(element.spec());
+            String waveform = spec.toUpperCase(Locale.ROOT);
+            boolean periodic = waveform.startsWith("PULSE") || waveform.startsWith("SIN");
+            if (sheet.child() != null && !choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && (periodic || piecewiseLinear(spec))) {
                 issue(sheet.model(), element.line(), "UNSUPPORTED_HIERARCHY_CONTROL", element.name(),
                         "Child waveform CONTROL components and resources are unsupported.");
                 return null;
             }
-            source(element.data(), element.spec(), sheet.model(), sheet.parameters());
-            if (element.data().getNumericParameters()[0] == 401) bindIfScoped(scalarBindings, 1, dcValue(element.spec()));
+            if (choices.has(OptInLaw.BEHAVIOURAL_SOURCES) && (sheet.child() != null && (periodic || piecewiseLinear(spec))
+                    || waveform.startsWith("SIN") && steps(sheet.model()) > MAX_SAMPLES)) {
+                source(element.data(), "0", sheet.model(), sheet.parameters());
+                return element.twoTerminal(new AcComponent.Behavioural(waveformLaw(spec, sheet), element.kind() == 'I'));
+            }
+            source(element.data(), spec, sheet.model(), sheet.parameters());
+            if (element.data().getNumericParameters()[0] == 401) bindIfScoped(scalarBindings, 1, dcValue(spec));
         }
         return element.twoTerminal(law, scalarBindings);
+    }
+
+    /** Removes the AC value of a source, because a transient run does not use it. A source without other values is 0. */
+    private static String withoutAc(String spec) {
+        var fields = new ArrayList<>(List.of(arguments(spec)));
+        boolean removed = fields.removeIf(field -> field.equals("\"\""));
+        for (int i = 0; i < fields.size(); i++) {
+            if (!fields.get(i).equalsIgnoreCase("AC")) continue;
+            fields.remove(i);
+            // The magnitude and the phase are optional.
+            for (int count = 0; count < 2 && i < fields.size() && !fields.get(i).equalsIgnoreCase("DC")
+                    && !waveform(fields.get(i)) && !piecewiseLinear(fields.get(i)); count++) fields.remove(i);
+            removed = true;
+            break;
+        }
+        return !removed ? spec.strip() : fields.isEmpty() ? "0" : String.join(" ", fields);
+    }
+
+    /** Writes a waveform as a function of the behavioural law, which needs no CONTROL block and no table. */
+    private static String waveformLaw(String spec, Sheet sheet) {
+        String name = keyword(spec.replace('(', ' '));
+        String[] args = arguments(unwrap(spec.substring(name.length())));
+        if (name.equals("pwl")) {
+            if (Arrays.stream(args).anyMatch(arg -> arg.startsWith("+"))) throw new IllegalArgumentException("Relative PWL times are unsupported.");
+            for (int i = 2; i < args.length; i += 2) {
+                if (value(args[i], sheet.parameters()) <= value(args[i - 2], sheet.parameters())) {
+                    throw new IllegalArgumentException("Use increasing PWL times.");
+                }
+            }
+        } else if (name.equals("pulse")) {
+            if (args.length != 7) throw new IllegalArgumentException("Use seven PULSE arguments in this source.");
+            for (int i = 2; i < 7; i++) {
+                double time = value(args[i], sheet.parameters());
+                if (time < 0 || i == 6 && time == 0) throw new IllegalArgumentException("The PULSE timing is invalid.");
+                // LTspice replaces a zero edge time with a tenth of the pulse width.
+                if (time == 0 && (i == 3 || i == 4)) args[i] = "(" + args[5] + ")/10";
+            }
+        } else {
+            if (args.length < 3 || args.length > 6) throw new IllegalArgumentException("SIN requires three to six arguments.");
+            int given = args.length;
+            args = Arrays.copyOf(args, 6);
+            Arrays.fill(args, given, 6, "0");
+            for (int i = 2; i < 5; i++) {
+                if (value(args[i], sheet.parameters()) < 0) throw new IllegalArgumentException("The SIN timing is invalid.");
+            }
+            name = "sine";
+        }
+        String law = name + "(" + String.join(",", args) + ")";
+        SpiceValue.behaviour(law, sheet.parameters()).at(new double[0]);
+        return law;
+    }
+
+    /** The law of a voltage-controlled switch: a conductance with the LTspice hysteresis. */
+    private static String switchLaw(String positive, String negative, String tail, Sheet sheet) {
+        String[] args = arguments(tail);
+        var model = switchModel(args, sheet.parameters(), sheet.definitions());
+        return "I=V(" + positive + "," + negative + ")*if(schmitt(V(" + args[0] + "," + args[1] + "),"
+                + (model.threshold - model.hysteresis) + "," + (model.threshold + model.hysteresis) + "),"
+                + 1 / model.on + "," + 1 / model.off + ")";
     }
 
     /** Converts E and G. */
@@ -547,14 +643,18 @@ public final class SpiceImporter {
             if (sheet.origin().tested() && !sheet.ac()) {
                 throw new IllegalArgumentException("Use the exponential diode with unselected SPICE import.");
             }
+            if (sheet.ac() && definition != null && !Collections.disjoint(assignmentsOf(definition).keySet(), Set.of("nbv", "ibvl", "nbvl", "vp"))) {
+                throw new IllegalArgumentException("Use the diode parameters Nbv, Ibvl, Nbvl and Vp only in a transient analysis.");
+            }
             var diode = exponentialDiode(modelName, definition).withGmin(sheet.gmin());
             law = sheet.ac() ? diode : diode.forTransient();
+            if (!sheet.ac() && assignmentsOf(definition).containsKey("vp")) {
+                sheet.model().addConversionIssue(new ImportIssue(ImportIssue.IGNORED_MODEL_PARAMETER, "SPICE", element.name(),
+                        "The import ignores the soft recovery parameter Vp of the model " + modelName + ". The diode recovers abruptly.",
+                        sheet.model().getFilePath() + ":" + element.line().number(), false));
+            }
         } else if (sheet.ac()) {
-            var expressions = idealDiodeExpressions(definition);
-            var diode = new AcComponent.IdealDiode(modelName, expressions.getOrDefault("vfwd", "0"),
-                    expressions.getOrDefault("ron", ""), expressions.getOrDefault("roff",
-                            sheet.gmin().isEmpty() ? "" : "1/(" + sheet.gmin() + ")"),
-                    expressions.getOrDefault("vrev", ""), expressions.getOrDefault("rrev", ""), sheet.origin());
+            var diode = idealDiode(modelName, idealDiodeExpressions(definition), sheet);
             var evaluated = diode.evaluate(sheet.parameters());
             element.data().getNumericParameters()[1] = evaluated.forwardVoltage();
             element.data().getNumericParameters()[2] = evaluated.onResistance();
@@ -564,7 +664,8 @@ public final class SpiceImporter {
             issue(sheet.model(), element.line(), "DIODE_MODEL_APPROXIMATION", element.name(), "The diode uses the native ideal piecewise-linear model.");
         } else {
             var args = new HashMap<String, String>();
-            if (!assignments(modelArguments(definition), args)) throw new IllegalArgumentException("The diode model parameters are invalid.");
+            if (isIdealDiodeModel(".model " + modelName + " " + definition)) args.putAll(idealDiodeExpressions(definition));
+            else if (!assignments(modelArguments(definition), args)) throw new IllegalArgumentException("The diode model parameters are invalid.");
             // The on-resistance that AcComponent.IdealDiode uses for a card without Ron.
             if (!args.isEmpty()) element.data().getNumericParameters()[2] = 1e-3;
             if (args.containsKey("ron")) element.data().getNumericParameters()[2] = value(args.get("ron"), sheet.parameters());
@@ -798,8 +899,10 @@ public final class SpiceImporter {
             double fall = args.length > 4 && args[4] != 0 ? args[4] : model.getTimeStep();
             double width = args.length > 5 ? args[5] : model.getSimulationDuration();
             double period = args.length > 6 ? args[6] : model.getSimulationDuration() + delay + rise + width + fall;
-            if (delay < 0 || rise <= 0 || fall <= 0 || width < 0 || period <= 0 || rise + width + fall > period)
+            if (delay < 0 || rise <= 0 || fall <= 0 || width < 0 || period <= 0)
                 throw new IllegalArgumentException("The PULSE timing is invalid.");
+            // LTspice extends a period that is shorter than the pulse.
+            period = Math.max(period, rise + width + fall);
             var samples = new TreeMap<Double, Double>();
             samples.put(0.0, low);
             double cycles = Math.ceil(model.getSimulationDuration() / period) + 1;
@@ -877,10 +980,16 @@ public final class SpiceImporter {
         data.getImportTokens().put("phaseDegrees", "0.0");
     }
 
+    private static final int MAX_SAMPLES = 2_000_000;
+
+    private static double steps(CircuitModel model) {
+        return Math.ceil(model.getSimulationDuration() / model.getTimeStep()) + 2;
+    }
+
     static TreeMap<Double, Double> sampleWaveform(CircuitModel model, DoubleUnaryOperator valueAt) {
         var samples = new TreeMap<Double, Double>();
-        double steps = Math.ceil(model.getSimulationDuration() / model.getTimeStep()) + 2;
-        if (steps > 2000000) throw new IllegalArgumentException("The waveform table exceeds two million samples.");
+        double steps = steps(model);
+        if (steps > MAX_SAMPLES) throw new IllegalArgumentException("The waveform table exceeds two million samples.");
         for (int i = 0; i < steps; i++) {
             double time = i * model.getTimeStep();
             samples.put(time, valueAt.applyAsDouble(time));
@@ -913,9 +1022,29 @@ public final class SpiceImporter {
                 text.toString().getBytes(StandardCharsets.UTF_8), List.of(id)));
     }
 
-    private static void voltageSwitch(ComponentData data, String tail, CircuitModel model,
-            Map<String, String> parameters, Map<String, String> definitions, Map<String, String> nodes) {
-        String[] args = arguments(tail);
+    /** The law of an ideal diode with reverse conduction. Null for another diode, which has a native component or its own law. */
+    private static String reverseDiodeLaw(String[] fields, Sheet sheet) {
+        String name = fields[3].strip(), definition = sheet.definitions().get(name.toLowerCase(Locale.ROOT));
+        if (definition == null || !isIdealDiodeModel(".model " + name + " " + definition)) return null;
+        var expressions = idealDiodeExpressions(definition);
+        if (!expressions.containsKey("vrev")) return null;
+        var diode = idealDiode(name, expressions, sheet).evaluate(sheet.parameters());
+        String voltage = "V(" + fields[1] + "," + fields[2] + ")";
+        double off = 1 / diode.offResistance();
+        return "I=" + voltage + "*" + off + "+max(0," + voltage + "-(" + diode.forwardVoltage() + "))*" + (1 / diode.onResistance() - off)
+                + "-max(0,-(" + voltage + ")-(" + diode.reverseVoltage() + "))*" + (1 / diode.reverseResistance() - off);
+    }
+
+    private static AcComponent.IdealDiode idealDiode(String name, Map<String, String> expressions, Sheet sheet) {
+        String gmin = sheet.gmin().isEmpty() ? sheet.ac() ? "" : "1e-12" : sheet.gmin();
+        return new AcComponent.IdealDiode(name, expressions.getOrDefault("vfwd", "0"), expressions.getOrDefault("ron", ""),
+                expressions.getOrDefault("roff", gmin.isEmpty() ? "" : "1/(" + gmin + ")"),
+                expressions.getOrDefault("vrev", ""), expressions.getOrDefault("rrev", ""), sheet.origin());
+    }
+
+    private record SwitchModel(double on, double off, double threshold, double hysteresis) { }
+
+    private static SwitchModel switchModel(String[] args, Map<String, String> parameters, Map<String, String> definitions) {
         if (args.length != 3) throw new IllegalArgumentException("A voltage-controlled switch requires two control nodes and one model.");
         String definition = definitions.get(args[2].toLowerCase(Locale.ROOT));
         if (definition == null || !modelType(definition).equals("sw")) throw new IllegalArgumentException("The switch model is missing.");
@@ -925,6 +1054,14 @@ public final class SpiceImporter {
         double ron = value(values.getOrDefault("ron", "1"), parameters), roff = value(values.getOrDefault("roff", "1e12"), parameters);
         double threshold = value(values.getOrDefault("vt", "0"), parameters), hysteresis = value(values.getOrDefault("vh", "0"), parameters);
         if (ron <= 0 || roff <= 0 || hysteresis < 0) throw new IllegalArgumentException("The switch parameters are invalid.");
+        return new SwitchModel(ron, roff, threshold, hysteresis);
+    }
+
+    private static void voltageSwitch(ComponentData data, String tail, CircuitModel model,
+            Map<String, String> parameters, Map<String, String> definitions, Map<String, String> nodes) {
+        String[] args = arguments(tail);
+        var values = switchModel(args, parameters, definitions);
+        double ron = values.on, roff = values.off, threshold = values.threshold, hysteresis = values.hysteresis;
         data.setNumericParameters(new double[]{roff, ron, roff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1});
         var probe = control(model, 1, "VOLT." + data.getName(), new double[]{0}, new String[0]);
         probe.setParameterStrings(new String[]{node(nodes, args[0]), node(nodes, args[1]), "0"});
@@ -1017,15 +1154,18 @@ public final class SpiceImporter {
     }
 
     /** Temperature coefficients have no effect at the nominal 27 °C, and the flicker terms only set the noise. Fc has its own check. */
-    private static final Set<String> DIODE_PARAMETERS_WITHOUT_EFFECT = Set.of("eg", "xti", "tikf", "trs1", "trs2", "kf", "af", "fc");
+    private static final Set<String> DIODE_PARAMETERS_WITHOUT_EFFECT = Set.of("eg", "xti", "tikf", "trs1", "trs2", "tbv1", "tbv2", "kf", "af", "fc");
+
+    private static final Set<String> IDEAL_DIODE_PARAMETERS = Set.of("vfwd", "ron", "roff", "vrev", "rrev");
+    private static final Set<String> EXPONENTIAL_DIODE_PARAMETERS = Set.of("is", "n", "rs", "tt", "cjo", "vj", "m",
+            "bv", "ibv", "ikf", "isr", "nr", "nbv", "ibvl", "nbvl", "vp", "iave", "vpk", "mfg", "type");
 
     private static AcComponent.ExponentialDiode exponentialDiode(String name, String definition) {
         if (definition == null || !modelType(definition).equals("d")) {
             throw new IllegalArgumentException("Require a local exponential diode model.");
         }
-        var parameters = CircuitHierarchy.parameters(parameterAssignments(modelArguments(definition)));
-        var unsupported = parameters.keySet().stream().filter(key -> !List.of("is", "n", "rs", "tt", "cjo", "vj", "m",
-                "bv", "ibv", "ikf", "isr", "nr", "iave", "vpk", "mfg", "type").contains(key)
+        var parameters = assignmentsOf(definition);
+        var unsupported = parameters.keySet().stream().filter(key -> !EXPONENTIAL_DIODE_PARAMETERS.contains(key)
                 && !DIODE_PARAMETERS_WITHOUT_EFFECT.contains(key)).sorted().toList();
         if (!unsupported.isEmpty()) {
             throw new IllegalArgumentException("The exponential diode model has unsupported parameters: "
@@ -1038,15 +1178,25 @@ public final class SpiceImporter {
                 parameters.getOrDefault("n", "1"), parameters.getOrDefault("rs", "0"), parameters.getOrDefault("tt", "0"),
                 parameters.getOrDefault("cjo", "0"), parameters.getOrDefault("vj", "1"), parameters.getOrDefault("m", "0.5"),
                 parameters.getOrDefault("bv", ""), parameters.getOrDefault("ibv", ""))
-                .withHighInjection(parameters.getOrDefault("ikf", ""), parameters.getOrDefault("isr", ""), parameters.getOrDefault("nr", ""));
+                .withHighInjection(parameters.getOrDefault("ikf", ""), parameters.getOrDefault("isr", ""), parameters.getOrDefault("nr", ""))
+                .withBreakdown(parameters.getOrDefault("nbv", ""), parameters.getOrDefault("ibvl", ""), parameters.getOrDefault("nbvl", ""));
+    }
+
+    private static Map<String, String> assignmentsOf(String definition) {
+        return CircuitHierarchy.parameters(parameterAssignments(modelArguments(definition)));
     }
 
     private static Map<String, String> idealDiodeExpressions(String definition) {
         if (definition == null || !modelType(definition).equals("d")) {
             throw new IllegalArgumentException("Require a local ideal diode model.");
         }
-        var parameters = CircuitHierarchy.parameters(parameterAssignments(modelArguments(definition)));
-        if (parameters.isEmpty() || !List.of("vfwd", "ron", "roff", "vrev", "rrev").containsAll(parameters.keySet())
+        var parameters = assignmentsOf(definition);
+        // LTspice does not use the exponential parameters of a card that has an ideal parameter.
+        if (parameters.keySet().stream().anyMatch(IDEAL_DIODE_PARAMETERS::contains)) {
+            parameters = new java.util.LinkedHashMap<>(parameters);
+            parameters.keySet().removeIf(key -> EXPONENTIAL_DIODE_PARAMETERS.contains(key) || DIODE_PARAMETERS_WITHOUT_EFFECT.contains(key));
+        }
+        if (parameters.isEmpty() || !IDEAL_DIODE_PARAMETERS.containsAll(parameters.keySet())
                 || parameters.containsKey("rrev") && !parameters.containsKey("vrev")) {
             throw new IllegalArgumentException("Require an ideal diode model with only Vfwd, Ron, Roff, Vrev, and Rrev.");
         }
@@ -1054,7 +1204,9 @@ public final class SpiceImporter {
     }
 
     private static String modelArguments(String definition) {
-        return unwrap(definition.replaceFirst("^[^\\s(]+", ""));
+        String arguments = definition.replaceFirst("^[^\\s(]+", "").strip();
+        // LTspice accepts a card without its closing bracket.
+        return arguments.startsWith("(") && !arguments.contains(")") ? arguments.substring(1) : unwrap(arguments);
     }
 
     private static String modelType(String definition) {

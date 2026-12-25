@@ -132,8 +132,8 @@ final class TransientSemiconductors {
             @Override public OptionalInt current(String source) { return currentRow(netlist, source); }
         });
         int row = law.current() ? -1 : netlist.getNodeMax() + netlist.getVoltageSourceNumber(element);
-        double[] delays = compiled.delays();
-        return new Source(element, row, compiled, probes, delays.length == 0 ? null : new DelayHistory(delays));
+        return new Source(element, row, compiled, probes,
+                compiled.transientOnly() ? new DelayHistory(compiled.delays()) : null);
     }
 
     /** Finds the public node of a SPICE name, without regard to case, through the terminal labels of the flat circuit. */
@@ -336,7 +336,7 @@ final class TransientSemiconductors {
             if (source.row < 0) currents[source.element] = source.at(solver.getP()).value();
             if (source.history != null) {
                 source.history.solveAt(time);
-                source.history.commit(time, source.law.delayArguments(source.probes.values(row -> solver.getP()[row]), source.history));
+                source.history.commit(time, source.law.kept(source.probes.values(row -> solver.getP()[row]), source.history));
             }
         }
     }
