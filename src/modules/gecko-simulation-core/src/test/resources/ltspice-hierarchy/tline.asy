@@ -1,0 +1,12 @@
+Version 4
+SymbolType CELL
+SYMATTR Value Td=50n Z0=50
+SYMATTR Prefix T
+PIN -48 -16 NONE 0
+PINATTR SpiceOrder 1
+PIN -48 16 NONE 0
+PINATTR SpiceOrder 2
+PIN 48 -16 NONE 0
+PINATTR SpiceOrder 3
+PIN 48 16 NONE 0
+PINATTR SpiceOrder 4

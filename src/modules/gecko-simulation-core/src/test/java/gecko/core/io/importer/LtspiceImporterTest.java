@@ -479,10 +479,32 @@ class LtspiceImporterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"logparams temp=85", "logparams gfarad=1p", "logparams=1", "logparams unknown", "unknown"})
+    @ValueSource(strings = {"logparams temp=85", "logparams gfarad=1p", "logparams=1", "logparams unknown", "unknown", "reltol=0.01 temp=85", "reltol"})
     void transientParameterLoggingDoesNotAdmitMixedAssignedOrUnknownOptions(String options) throws Exception {
         var model = roundTrip(convert(fixture("rc.asc") + "\nTEXT 0 224 Left 2 !.options " + options));
         assertEquals(List.of("UNSUPPORTED_DIRECTIVE"), model.getConversionIssues().stream().map(issue -> issue.code()).toList());
+    }
+
+    @Test void recordsToleranceMethodAndOutputOptionsAsNotes() throws Exception {
+        String options = ".options abstol=1u vntol=1m reltol=0.01 gmin=100p method=gear plotwinsize=0 numdgt=15 meascplxfmt=bode logparams";
+        for (var model : List.of(roundTrip(convert(fixture("rc.asc") + "\nTEXT 0 224 Left 2 !" + options)),
+                new LtspiceImporter().convert(writeProfileFixture("TEXT 0 264 Left 2 !" + options), directory, List.of(),
+                        AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C))) {
+            var note = model.getConversionIssues().getFirst();
+            assertEquals(1, model.getConversionIssues().size());
+            assertTrue(note.note());
+            assertTrue(note.message().contains(options), note.message());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {".four 50 10 -1 V(out)", ".meas tran peak max V(out)", ".measure tran peak max V(out)",
+        ".nodeset V(out)=400"})
+    void recordsIgnoredDirectivesAsNotes(String directive) throws Exception {
+        var issues = roundTrip(convert(fixture("rc.asc") + "\nTEXT 0 224 Left 2 !" + directive)).getConversionIssues();
+        assertEquals(List.of("IGNORED_DIRECTIVE"), issues.stream().map(issue -> issue.code()).toList());
+        assertTrue(issues.getFirst().note());
+        assertTrue(issues.getFirst().message().contains(directive), issues.getFirst().message());
     }
 
     @Test void bareParameterLoggingStillRequiresAnAdmittedAnalysis() throws Exception {
@@ -510,11 +532,11 @@ class LtspiceImporterTest {
     }
 
     @Test void childTransientWithoutRootAnalysisDoesNotEnableParameterLogging() {
-        var child = new SpiceImporter.ChildContext(false, (definitions, required) -> java.util.Map.of());
+        var child = new SpiceImporter.ChildContext(false, "", (definitions, required) -> java.util.Map.of());
         var model = new SpiceImporter().convert("child.asc", 0,
                 List.of(new SpiceImporter.Line(1, ".tran 1u 2m"),
                         new SpiceImporter.Line(2, ".options logparams")),
-                new java.util.LinkedHashMap<>(), java.util.Map.of(), AcInputOrigin.UNSELECTED_ASC, child, List.of())
+                new java.util.LinkedHashMap<>(), java.util.Map.of(), AcInputOrigin.UNSELECTED_ASC, child, List.of(), java.util.Set.of())
                 .model();
         assertEquals(List.of("UNSUPPORTED_DIRECTIVE"), model.getConversionIssues().stream().map(issue -> issue.code()).toList());
     }
@@ -608,7 +630,7 @@ class LtspiceImporterTest {
         assertEquals(3, new CircuitFileParser().parse(target.toString()).getCircuitComponents().size());
     }
 
-    @Test void checksStockSymbolsForTransientImportAndKeepsUnsupportedOptions() throws Exception {
+    @Test void checksStockSymbolsForTransientImport() throws Exception {
         Path input = writeProfileFixture("");
         String source = Files.readString(input).replace("Value AC 1", "Value 1")
                 .replaceFirst("(?m)!\\.ac[^\\r\\n]*", "!.tran 0 6m 1m 1u uic");
@@ -618,28 +640,25 @@ class LtspiceImporterTest {
         assertNull(model.getAcSettings());
         assertEquals(2, model.getAcProvenance().dependencySha256().size());
         assertEquals(0.001, model.getOutputStartTime());
-        var issues = model.getConversionIssues();
-        assertEquals(1, issues.size(), issues.toString());
-        assertEquals("UNSUPPORTED_TRANSIENT_OPTION", issues.getFirst().code());
-        assertTrue(issues.getFirst().message().toLowerCase(java.util.Locale.ROOT).contains("uic"));
+        assertTrue(model.isTransientUic());
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
         var profile = assertThrows(IllegalArgumentException.class, () -> importer.convert(input, directory, List.of(),
                 AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C));
-        assertTrue(profile.getMessage().contains("requires a complete import"));
+        assertTrue(profile.getMessage().contains("requires an AC analysis"), profile.getMessage());
 
         Files.writeString(directory.resolve("ind.asy"), "Version 4\nSymbolType CELL\n");
         assertThrows(IllegalArgumentException.class, () -> importer.convert(input, directory));
     }
 
-    @Test void reportsAnExplicitStockVerificationFindingForDiodes() throws Exception {
+    @Test void checksTheStockSymbolOfATransientDiode() throws Exception {
         Path input = writeProfileFixture("");
         String source = Files.readString(input).replace("Value AC 1", "Value 1")
                 .replaceFirst("(?m)!\\.ac[^\\r\\n]*", "!.tran 1u 6m")
                 + "\nSYMBOL diode 320 16 R0\nSYMATTR InstName D1\nSYMATTR Value D\n";
         Files.writeString(input, source);
-        var model = new LtspiceImporter().convert(input, directory);
-        assertTrue(model.getConversionIssues().stream().anyMatch(issue ->
-                issue.code().equals("UNSUPPORTED_STOCK_SYMBOL_VERIFICATION") && issue.component().equals("D1")
-                        && issue.sourceLocation().startsWith(input + ":")));
+        assertThrows(java.nio.file.NoSuchFileException.class, () -> new LtspiceImporter().convert(input, directory));
+        Files.writeString(directory.resolve("diode.asy"), "Version 4\nSymbolType CELL\n");
+        assertThrows(IllegalArgumentException.class, () -> new LtspiceImporter().convert(input, directory));
     }
 
     private record Trace(List<Double> times, List<Double> values) { }

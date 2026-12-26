@@ -39,7 +39,7 @@ Its voltage check allows an absolute error of 0.05 V, which is 1% of the 5 V pul
 SIGNAL-controlled sources use the existing CONTROL coupling sequence, which introduces a two-step delay.
 Use a time step that keeps this delay below the required physical tolerance.
 
-Subcircuits, unsupported directives, and exponential diode behavior produce conversion diagnostics.
+Subcircuits in a netlist, unsupported directives, and exponential diode behavior produce conversion diagnostics.
 The importer uses the native piecewise-linear diode model.
 
 ## LTspice schematics
@@ -98,11 +98,13 @@ Some device laws are off by default. In the desktop, select them in the options 
 | Import choice | Flag | Input |
 |---|---|---|
 | Exponential diodes | `--exponential-diodes` | `.cir`, `.asc` |
-| Bipolar transistors | `--bipolar-transistors` | `.cir`, `.asc` with a model card file |
+| Bipolar transistors | `--bipolar-transistors` | `.cir`, `.asc` with a model file |
 | Level 1 MOSFETs | `--level-one-mosfets` | `.cir` (command line only) |
 | Behavioural sources | `--behavioural-sources` | `.cir`, `.asc` |
 
-An `.asc` import with bipolar transistors needs a file with local `.model` cards. Select the file in the dialog, or use `--model-cards` after `--symbols`. An `.asc` import with exponential diodes can read a diode model library. Select the file in the dialog, or use `--diode-library` after `--symbols`.
+An `.asc` import with bipolar transistors needs a model file. Use a file with local `.model` cards (`--model-cards`), or a bipolar model library such as `standard.bjt` of LTspice (`--bipolar-library`). A `.model` card on the sheet has priority over the library. Select the file in the dialog, or use the option after `--symbols`. An `.asc` import with exponential diodes can read a diode model library. Select the file in the dialog, or use `--diode-library` after `--symbols`.
+
+A symbol in an `.asc` file can call a subcircuit of a SPICE library, for example with `.lib ..\Subcircuits\CoPEC.lib`. The path is relative to the schematic, and the library must be in a source root (`--source-root`). The subcircuit can contain the elements `R`, `C`, `L`, `V`, `I`, `D`, `Q`, `E`, `G`, `F`, `H` and `B`, and `.model` cards. A stock symbol with a `SpiceModel` file, such as `Optos\PC817A`, uses the file in the folder `sub` next to the `--symbols` folder. The import refuses default parameters, a subcircuit in a subcircuit, and statements outside a subcircuit.
 
 The import stops with a message for an invalid combination of choices. It also stops when a transient circuit has no exponential diode for that choice, or when bipolar transistors have no AC analysis. The open circuit does not change.
 
@@ -118,9 +120,9 @@ Run the saved analysis to write the frequencies and complex results as JSON.
 java -cp src/modules/gecko-simulation-core/target/gecko-simulation-core-1.0-SNAPSHOT.jar gecko.core.ac.AcMain output.ipes
 ```
 
-Flat circuits use `gecko-ac-result-v1`. Hierarchical circuits use `gecko-ac-result-v2`, which adds member identities, branch currents, and signed currents into child ports. Voltage and current records include units and physical terminal bindings. The bindings include the native component identifier, device kind, occurrence path, and original port order.
+Flat circuits use `gecko-ac-result-v1`. Hierarchical circuits use `gecko-ac-result-v3`, which adds member identities and signed currents into child ports. The branch currents are in `currents` only. Version 2 repeated them in `hierarchy.currents`. Voltage and current records include units and physical terminal bindings. The bindings include the native component identifier, device kind, occurrence path, and original port order.
 
-This analysis is limited to the supported linear device laws and the decade sweep. Nonlinear models and text SPICE subcircuits produce conversion diagnostics. Frequency response analysis based on transient excitation and DC operating-point analysis are outside this command.
+This analysis is limited to the supported linear device laws and the decade sweep. Nonlinear models and text SPICE subcircuits in a netlist produce conversion diagnostics. Frequency response analysis based on transient excitation and DC operating-point analysis are outside this command.
 
 ## PLECS Standalone models
 

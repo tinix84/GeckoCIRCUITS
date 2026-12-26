@@ -1,12 +1,18 @@
 # M6 batch acceptance (lean protocol, #198)
 
-Run from WSL in the repository root, after building the core jar once:
+Run from WSL in the repository root, after building the core jar once.
+The WSL disk is a file on `C:`. If `C:` is almost full, build in a worktree on a RAM disk. The offline build only reads the local Maven repository.
 
 ```bash
+git worktree add /dev/shm/gecko-m6 && cd /dev/shm/gecko-m6
+export JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=/dev/shm
 mvn -o -f pom-reactor.xml -pl src/modules/gecko-simulation-core -am -DskipTests package
 python3 -B scripts/m6/accept.py --analysis ac --ids 106,113 --output-dir /mnt/d/claude-m6/my-new-run
 python3 -B scripts/m6/accept.py --analysis ac --ids all --output-dir /mnt/d/claude-m6/my-new-run
 ```
+
+`--ids` also takes a tier: `--analysis ac --ids A` or `--analysis tran --ids B`.
+`--jobs` sets how many cases run at a time (default 3). Each case can use a JVM of 2 GB. LTspice runs one schematic at a time.
 
 Each case runs four stages, each with its own timeout (`--timeout`, default 300 s):
 `import` (importer `Main` with the 26.1.1 profile, then reopen in core),
@@ -16,26 +22,48 @@ Each case runs four stages, each with its own timeout (`--timeout`, default 300 
 A reference trace that Gecko lacks fails the case. LTspice-only subcircuit internals (`V(x1:n001)`, `I(X1:R5)`) are listed and not compared; root port currents `Ix(x1:pin)` are compared.
 `worst_ratio` is the worst error divided by its allowed error, so a case passes when it is at most 1.
 
-`--analysis tran` runs the Tier B `.tran` analyses with the recorded-window policy `transient-windowed-v2` (#228).
+`--analysis tran` runs the Tier B `.tran` analyses with the edge-tolerance policy `transient-windowed-v3` (#206, #228).
 The stages are `import` (importer `Main` without the AC profile), `ltspice`, `declare`, `gecko` (`RunTransient.java`: prepare and run in the core, write every recorded signal) and `compare` (`transient_compare.py` on every root node voltage).
-The comparison inputs come from the schematic only, with no per-case value:
+A schematic with a device law runs with the sparse solver, which needs the EJML jars (`--ejml`, default: the local Maven repository). Some switching schematics need more than 15 minutes, so set `--timeout`.
+The comparison inputs come from the schematic only, with no per-case value except the reference step, the cycle comparison of oscillators and the period of a circuit that declares none:
 
 | Input | Source |
 |---|---|
 | Window | `Tstart` and `Tstop` of the `.tran` directive. |
-| Switching period | Root `.param ts` or `tsw`, else `1/fsw` or `1/fs`, else the smallest period of a root `PULSE` source. Literal numbers only. A schematic with none of these fails at `declare`. |
+| Largest step | The smallest of the switching period divided by 500, 2.5 us, and the step of the `.tran` directive. The limit of 2.5 us applies to a mains period. |
+| Reference step | As authored. Circuits 333 and 346 use a second LTspice run with a maximum step of 1/200 of the switching period, because their authored recording has points more than one period apart (#228). The row shows it in `reference_directive`, and `ltspice/` keeps the authored recording. |
+| Switching period | Root `.param ts` or `tsw`, else `1/fsw` or `1/fs`, else the smallest period of a root `PULSE` or `SINE` source. Literal numbers only. A schematic with none of these fails at `declare`, except the circuits in the next two rows. |
+| Period of a circuit that does not switch | 1/100 of the recording window, for the circuits in `NOT_SWITCHING` (#228). These are averaged models, and 449, where the root voltages do not switch. |
+| Period of a variable frequency | The median cycle of the LTspice recording, for the circuits in `VARIABLE_FREQUENCY` (#228). Each root voltage with at least 3 cycles gives its median cycle, and the median of these values is the period. A cycle starts at a rise through 75% of the range, after a value below 25%. |
 | Signal scale | The peak of the reference trace in the window (the policy default). |
+| Edge tolerance | Two times `dTmax` of the `.tran` directive, and at most 1% of the switching period. Without `dTmax`, 1% of the switching period. |
 | Absolute tolerance | 1e-6 of the largest reference node voltage of the case. |
 
 GeckoCIRCUITS records node voltages only in a transient run. The row lists the LTspice branch currents in `currents_not_recorded` and does not compare them.
 A first or last sample that differs from a window bound by rounding only (1e-12 of the stop time) counts as on the bound.
 
-The output folder holds `results.jsonl` (one row per case, written as the batch runs), `summary.json` and `summary.md` (failures grouped by stage and normalised message, largest group first) and `cases/<id>/` with every intermediate file.
-The command writes nothing outside the output folder. Windows temp, `%APPDATA%` and `%LOCALAPPDATA%` for LTspice point into it, and the batch stops when its drive has under 3 GB free.
+The output folder holds `results.jsonl` (one row per case, written as the batch runs), `summary.json` and `summary.md` (failures grouped by stage and normalised message, largest group first) and `cases/<id>/` with the intermediate files.
+The command compresses a case file above 300 kB with gzip. The SHA-256 values in the row are of the files before compression. An accepted `.ac` case does not keep `gecko-ac.json` and `reference.csv`. The saved `.ipes` and the RAW file give them again.
+The command writes nothing outside the output folder. Windows temp, `%APPDATA%` and `%LOCALAPPDATA%` for LTspice point into it. The batch deletes these temporary folders when it ends.
+
+**Storage floor for all commands in this folder:** the drive that a run writes to must have 3 GB free, plus the reserve of the command. No command checks another drive.
+
+## Tier inventory
+
+`tiers.csv` gives the tier (A, B or C) of each of the 379 declared analyses, with the device that decides it. The tier rule is in #48.
+`classify.py` writes the file. It expands each schematic of the pinned archive and runs no simulation.
+
+```bash
+python3 -B scripts/m6/classify.py --check   # compare with tiers.csv, write nothing
+python3 -B scripts/m6/classify.py           # write tiers.csv again after a change of the tier rule
+```
+
+The command prints each model that it cannot resolve. The encrypted vendor models of ids 015, 016, 017, 061 and 244 stay unresolved and count as vendor semiconductor subcircuits. Id 354 uses a diode model that the schematic does not define.
+The tier does not depend on what GeckoCIRCUITS supports. A batch run shows what `main` supports.
 
 # M6 archive scoreboard
 
-Run these commands from the repository root in PowerShell. Use a new run name each time. Outputs stay on D:, and the runner does not delete files.
+Run these commands from the repository root in PowerShell. Use a new run name each time. Outputs stay on D:. The runner deletes only its temporary folder, after a complete run.
 
 ```powershell
 $auditPython = 'C:\Users\tinix\miniconda3\envs\2brain_env\python.exe'
@@ -50,7 +78,7 @@ Inspect the preview, then repeat the command without `--dry-run`. The driver run
 
 The default runtime is the frozen audited baseline. **To test a changed checkout, pass `--runtime-manifest` for that checkout's matching build artifacts.** The manifest contains `java`, `core` and `desktop` objects, each with a `path` and `sha256`. The Java executable must have `javac.exe` beside it. The runner verifies the hashes before use.
 
-Each case needs the 4.2 GB free-space floor plus the 512 MB admission reserve on both drives. Monitoring retains a 32 MB dirty reserve. Evidence and temporary files share the run budget, including earlier modes and the final sibling report. Temporary directories are under `D:\codex-temp\gecko-m6\`.
+Each case needs the 3 GB floor plus the 512 MB admission reserve on the run drive. Monitoring retains a 32 MB dirty reserve. Evidence and temporary files share the run budget, including earlier modes and the final sibling report. Temporary directories are under `D:\codex-temp\gecko-m6\`.
 
 The qualification audit must be an immutable, hash-sealed snapshot. The driver verifies its inventory and carries its historical qualification ledger forward. A new ledger entry requires the separate numerical verification and review specified by issue #48. Parsing or completing an import never creates a numerical acceptance.
 
@@ -139,6 +167,35 @@ A late recording covers the whole declared recording only.
 The `Ts` window must fit. The second window has duration `min(10 Ts, stop - start)`.
 The report shows both requested and actual durations.
 The metric limits remain the same. Without `--policy`, the CLI continues to use v1.
+
+### Edge-tolerance policy v3
+
+LTspice moves its own switching edges by some nanoseconds, so an exact solver cannot meet the checks at an edge (#206).
+Policy `transient-windowed-v3` is policy v2 with an edge tolerance and a least window scale. Only `accept.py` uses it. The CLI does not.
+
+- An edge is a change of the reference level by more than the peak limit in one tolerance. A spike that returns to its level and a slow change are not edges.
+- From one tolerance before each edge to one tolerance after it, the difference does not count in any check. An average or RMS window that contains this time uses the reference there.
+- The candidate must cross the middle of the two levels in the same direction, not more than one tolerance from the reference. A missing edge fails the trace.
+- The report does not time an edge at a bound of the recording.
+- The scale of a window is its reference RMS, but at least 50% of the signal scale (#228). The least limits are thus 0.5% (average) and 1.5% (RMS value and waveform RMSE) of the signal scale, and 1% for the full waveform RMSE. A signal that rings around zero has windows with almost no RMS, where two LTspice runs with different steps also differ by more than a strict limit (measured on circuit 076). An error below these limits in a quiet window does not fail the trace.
+
+### Cycle comparison of oscillators
+
+A small period error adds up in a free-running oscillator, so the time points of two simulators cannot agree.
+In circuit 462, two LTspice runs with different steps are 120 ns apart after 1 ms, where the edge tolerance is 100 ns.
+For circuits 461 and 462 (`OSCILLATORS` in `accept.py`, #228), a trace that fails policy v3 passes if its cycles agree:
+
+| Check | Limit |
+|---|---|
+| Number of cycles | 1% of the reference count, at least one cycle |
+| Period of each cycle | 1% of the reference period |
+| Low level and high level of each cycle | 3% of the reference peak |
+
+- A cycle starts when the trace rises through 75% of the reference range, after it was below 25%.
+- The candidate values are interpolated at the middle of each reference cycle, because a source can change the frequency with time.
+- A level that lasts less than 1/1000 of the switching period is a spike and does not count.
+- The first 1% of the recording is the startup and has no check. A trace with less than 10 cycles fails.
+- The comparison does not check the phase, the duty ratio or the shape between the two levels. The row lists the traces in `cycle_traces`.
 
 ## Run a batch of pinned comparisons
 
