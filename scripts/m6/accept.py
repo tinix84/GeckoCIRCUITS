@@ -34,7 +34,7 @@ import numpy as np
 
 from ac_compare import FLOORS, compare_case_inputs
 from storage_guard import require_free_space
-from transient_compare import compare as compare_transient
+from transient_compare import compare as compare_transient, compare_cycles
 
 REPO = Path(__file__).resolve().parents[2]
 EVIDENCE = Path('/mnt/d/codex-evidence/gecko-m6-20261124')
@@ -53,6 +53,9 @@ LARGEST_STEP = 2.5e-6  # Seconds. A mains period of 20 ms gives 40 us, which is 
 # User decision on #228: LTspice records these circuits with points more than one switching period apart, so a second
 # LTspice run with a maximum step of Ts / 200 is their reference. The recording as authored stays in the case folder.
 FINE_REFERENCE = {'333', '346'}
+# User decision on #228: these circuits are free-running oscillators, where a small period error adds up. A trace that
+# fails the comparison of time points passes if the period and the amplitude of its cycles agree.
+OSCILLATORS = {'461', '462'}
 TIME_RTOL = 1e-12  # A first or last sample this close to a declared bound, relative to the stop time, is on it.
 
 
@@ -503,6 +506,8 @@ def on_bounds(times, start, stop):
 
 def metric_ratios(metrics):
     """(error / limit, metric name) for every check of one transient signal."""
+    if metrics.get('cycles', {}).get('checks'):
+        return [(item['error'] / item['limit'], f'cycle {name}') for name, item in metrics['cycles']['checks'].items()]
     checks = [('peak', metrics['peak'])] + [(f'full {name}', item) for name, item in metrics['full'].items()]
     checks += [(f'{row["duration"]:g} s window {name}', item)
                for row in metrics['sliding'] for name, item in row['worst'].items()]
@@ -512,12 +517,13 @@ def metric_ratios(metrics):
             for name, item in checks]
 
 
-def score_transient(times, reference, gecko_times, candidate, window, ts, tolerance):
+def score_transient(times, reference, gecko_times, candidate, window, ts, tolerance, oscillator=False):
     """Compare every reference node voltage that Gecko also recorded, on the declared window.
 
     Returns (score fields, files to keep, failure message or None). Gecko records no branch current in
     transient, so reference currents are listed and not compared (user decision on #228). A reference
-    voltage that Gecko lacks fails the case; LTspice-only subcircuit internals are listed and not compared."""
+    voltage that Gecko lacks fails the case; LTspice-only subcircuit internals are listed and not compared.
+    In an oscillator, a trace that fails at its time points is compared cycle by cycle."""
     start, stop = window
     times, gecko_times = on_bounds(times, start, stop), on_bounds(gecko_times, start, stop)
     voltages = [name for name in reference if unit(name) == 'V' and not is_internal(name)]
@@ -537,6 +543,11 @@ def score_transient(times, reference, gecko_times, candidate, window, ts, tolera
                                                start=start, stop=stop, ts=ts, atol=atol, policy=TRANSIENT_POLICY,
                                                edge_tolerance=tolerance)
                        for name in shared}
+            for name in shared if oscillator else ():
+                if not signals[name]['passed']:
+                    cycles = compare_cycles((times, np.asarray(reference[name])), (gecko_times, np.asarray(candidate[trace_key(name)])),
+                                            start=start, stop=stop, ts=ts, atol=atol)
+                    signals[name].update(cycles=cycles, passed=cycles['passed'])
         except ValueError as error:
             raise StageError('compare', str(error)) from None
         files['compare.json'] = json.dumps(dict(policy=TRANSIENT_POLICY, start=start, stop=stop, ts=ts,
@@ -546,6 +557,7 @@ def score_transient(times, reference, gecko_times, candidate, window, ts, tolera
         name = max(worst, key=worst.get)
         row.update(worst_trace=name, worst_ratio=worst[name][0], worst_metric=worst[name][1], absolute_tolerance=atol,
                    failing_traces=sorted(name for name, metrics in signals.items() if not metrics['passed']),
+                   cycle_traces=sorted(name for name, metrics in signals.items() if 'cycles' in metrics),
                    missing_edges={name: len(metrics['edges']['missing']) for name, metrics in signals.items()
                                   if metrics['edges']['missing']})
     failure = None
@@ -581,7 +593,8 @@ def run_transient(ctx, folder, model, directive, raw, net, row):
         raise StageError('gecko', (result.stderr.strip().splitlines() or [f'exit {result.returncode}'])[0])
     row['raw_sha256']['gecko_signals'] = digest(signals)
     gecko_times, candidate = read_gecko_signals(signals, label_nodes(json.loads(terminals.read_text()), netlist))
-    return score_transient(times, reference, gecko_times, candidate, window, ts, edge_tolerance(directive, ts))
+    return score_transient(times, reference, gecko_times, candidate, window, ts, edge_tolerance(directive, ts),
+                           oscillator=row['id'] in OSCILLATORS)
 
 
 # ---------------------------------------------------------------- one case, one row

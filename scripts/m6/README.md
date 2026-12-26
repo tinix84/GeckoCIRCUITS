@@ -25,7 +25,7 @@ A reference trace that Gecko lacks fails the case. LTspice-only subcircuit inter
 `--analysis tran` runs the Tier B `.tran` analyses with the edge-tolerance policy `transient-windowed-v3` (#206, #228).
 The stages are `import` (importer `Main` without the AC profile), `ltspice`, `declare`, `gecko` (`RunTransient.java`: prepare and run in the core, write every recorded signal) and `compare` (`transient_compare.py` on every root node voltage).
 A schematic with a device law runs with the sparse solver, which needs the EJML jars (`--ejml`, default: the local Maven repository). Some switching schematics need more than 15 minutes, so set `--timeout`.
-The comparison inputs come from the schematic only, with no per-case value except the reference step:
+The comparison inputs come from the schematic only, with no per-case value except the reference step and the cycle comparison of oscillators:
 
 | Input | Source |
 |---|---|
@@ -176,6 +176,24 @@ Policy `transient-windowed-v3` is policy v2 with an edge tolerance and a least w
 - The candidate must cross the middle of the two levels in the same direction, not more than one tolerance from the reference. A missing edge fails the trace.
 - The report does not time an edge at a bound of the recording.
 - The scale of a window is its reference RMS, but at least 50% of the signal scale (#228). The least limits are thus 0.5% (average) and 1.5% (RMS value and waveform RMSE) of the signal scale, and 1% for the full waveform RMSE. A signal that rings around zero has windows with almost no RMS, where two LTspice runs with different steps also differ by more than a strict limit (measured on circuit 076). An error below these limits in a quiet window does not fail the trace.
+
+### Cycle comparison of oscillators
+
+A small period error adds up in a free-running oscillator, so the time points of two simulators cannot agree.
+In circuit 462, two LTspice runs with different steps are 120 ns apart after 1 ms, where the edge tolerance is 100 ns.
+For circuits 461 and 462 (`OSCILLATORS` in `accept.py`, #228), a trace that fails policy v3 passes if its cycles agree:
+
+| Check | Limit |
+|---|---|
+| Number of cycles | 1% of the reference count, at least one cycle |
+| Period of each cycle | 1% of the reference period |
+| Low level and high level of each cycle | 3% of the reference peak |
+
+- A cycle starts when the trace rises through 75% of the reference range, after it was below 25%.
+- The candidate values are interpolated at the middle of each reference cycle, because a source can change the frequency with time.
+- A level that lasts less than 1/1000 of the switching period is a spike and does not count.
+- The first 1% of the recording is the startup and has no check. A trace with less than 10 cycles fails.
+- The comparison does not check the phase, the duty ratio or the shape between the two levels. The row lists the traces in `cycle_traces`.
 
 ## Run a batch of pinned comparisons
 

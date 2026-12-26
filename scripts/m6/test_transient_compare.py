@@ -6,7 +6,7 @@ import math
 from unittest import TestCase
 from unittest.mock import patch
 
-from transient_compare import compare, main
+from transient_compare import compare, compare_cycles, main
 
 
 class TransientComparatorTest(TestCase):
@@ -139,6 +139,36 @@ class TransientComparatorTest(TestCase):
         # A loud window keeps its own RMS.
         loud = self.edges([(0, 10.09), (10, 10.09)], [(0, 10), (10, 10)])
         self.assertAlmostEqual(loud['sliding'][0]['worst']['average']['limit'], .1)
+
+    def test_cycles_compare_period_and_amplitude_and_not_the_phase(self):
+        def wave(period, low=0, high=5, stop=100, spike=0):
+            points = [(0, -50), (.01, low)]
+            for n in range(int(stop / period) + 1):
+                at = n * period + .1
+                points += [(at, low), (at + .01, high), (at + .4, high), (at + .4002, high + spike), (at + .4004, high), (at + .41, low)]
+            return points
+        check = lambda candidate: compare_cycles(wave(1), candidate, start=0, stop=100, ts=1, atol=1e-6)
+        slow = check(wave(1.005))
+        self.assertTrue(slow['passed'])
+        self.assertAlmostEqual(slow['checks']['period']['error'], .005)
+        self.assertFalse(self.check(wave(1.005), wave(1), stop=100)['passed'])
+        self.assertTrue(check(wave(1, spike=3))['passed'])
+        for name, candidate in (('period', wave(1.02)), ('count', wave(1.02)), ('high_level', wave(1, high=5.2)),
+                                ('low_level', wave(1, low=.2))):
+            with self.subTest(name):
+                self.assertFalse(check(candidate)['checks'][name]['passed'])
+        self.assertFalse(check([(0, 0), (100, 0)])['passed'])
+
+    def test_cycles_follow_a_frequency_that_changes_with_time(self):
+        def wave(error):
+            at, points = 0, [(0, 0)]
+            while at < 101:
+                period = (1 + at / 50) * (1 + error)
+                points += [(at + .5 * period, 5), (at + period, 0)]
+                at += period
+            return points
+        self.assertTrue(compare_cycles(wave(0), wave(.004), start=0, stop=100, ts=1, atol=1e-6)['passed'])
+        self.assertFalse(compare_cycles(wave(0), wave(.03), start=0, stop=100, ts=1, atol=1e-6)['passed'])
 
     def test_only_policy_v3_takes_an_edge_tolerance(self):
         flat = [(0, 1), (10, 1)]

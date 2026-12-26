@@ -273,6 +273,75 @@ def compare(reference, candidate, *, start, stop, ts, atol, scale=None, policy='
                 window_protocol='union_knots_and_shifted_knots_plus_head_and_tail', **(dict(edges=timing) if timing else {}))
 
 
+def _held_level(values, widths, spike):
+    """The lowest and the highest level that the trace holds for longer than the spike time in seconds."""
+    order = np.argsort(values, kind='stable')
+    share = np.cumsum(widths[order])
+    last = len(values) - 1
+    first, final = (min(int(np.searchsorted(share, time)), last) for time in (spike, share[-1] - spike))
+    return values[order[first]], values[order[final]]
+
+
+def _cycles(trace, start, stop, low, high, spike):
+    """Start time, period, low level and high level of each complete cycle, one column per cycle.
+
+    A cycle starts when the trace rises to `high` after it was at or below `low`, so a ripple does not start a cycle.
+    A level that lasts less than the spike time does not count."""
+    times = np.concatenate(([start], trace[0][(trace[0] > start) & (trace[0] < stop)], [stop]))
+    values = _sample(trace, times)
+    marks = np.flatnonzero((values <= low) | (values >= high))
+    up = values[marks] >= high
+    rises = marks[1:][up[1:] & ~up[:-1]]
+    left, right = values[rises - 1], values[rises]
+    at = times[rises - 1] + (high - left) / (right - left) * (times[rises] - times[rises - 1])
+    widths = np.gradient(times)
+    levels = [_held_level(values[i:j], widths[i:j], spike) for i, j in zip(rises[:-1], rises[1:])]
+    return np.vstack([at[:-1], np.diff(at), np.array(levels).reshape(-1, 2).T])
+
+
+def compare_cycles(reference, candidate, *, start, stop, ts, atol):
+    """Compare the period and the amplitude of a free-running oscillator, cycle by cycle.
+
+    A small period error adds up in a free-running oscillator, so its time points cannot agree. Each cycle of the
+    reference is compared with the candidate cycles at the same time, because a source can change the frequency with
+    time. The number of cycles and each period can differ by 1%. The low and the high level of each cycle can differ
+    by 3% of the reference peak. A level that lasts less than Ts / 1000 is a spike of the solver and does not count.
+    The first 1% of the recording is the startup and has no check."""
+    reference, candidate = _trace(reference), _trace(candidate)
+    for name, (times, _) in (('reference', reference), ('candidate', candidate)):
+        if times[0] > start or times[-1] < stop:
+            raise ValueError(f'Supply full declared coverage in the {name} trace')
+    start = start + .01 * (stop - start)
+    values = _sample(reference, np.concatenate(([start], reference[0][(reference[0] > start) & (reference[0] < stop)], [stop])))
+    least, most = float(values.min()), float(values.max())
+    scale = max(abs(least), abs(most))
+    low, high = least + .25 * (most - least), least + .75 * (most - least)
+    if most - least > max(atol, .01 * scale):
+        ref, cand = (_cycles(trace, start, stop, low, high, ts / 1000) for trace in (reference, candidate))
+    else:
+        ref = cand = np.empty((4, 0))
+    counts = ref.shape[1], cand.shape[1]
+    result = dict(policy='oscillator-cycles-v1', start=start, stop=stop, cycles=list(counts), levels=[low, high], checks={})
+    if min(counts) < 10:
+        return dict(result, passed=False)
+    allowed = max(1, .01 * counts[0])
+    checks = {'count': dict(error=abs(counts[0] - counts[1]), limit=allowed)}
+    middle, at = ref[0] + ref[1] / 2, cand[0] + cand[1] / 2
+    # The count check finds a cycle that the candidate does not have at one end of the recording.
+    both = (middle >= at[0]) & (middle <= at[-1])
+    if not both.any():
+        return dict(result, passed=False)
+    ref, middle = ref[:, both], middle[both]
+    level = max(atol, .03 * scale)
+    for name, row, limit in (('period', 1, .01 * ref[1]), ('low_level', 2, level), ('high_level', 3, level)):
+        error, limit = abs(np.interp(middle, at, cand[row]) - ref[row]), np.broadcast_to(limit, middle.shape)
+        worst = int(np.argmax(error / limit))
+        checks[name] = dict(error=float(error[worst]), limit=float(limit[worst]), start=float(ref[0, worst]))
+    for check in checks.values():
+        check['passed'] = check['error'] <= check['limit']
+    return dict(result, checks=checks, passed=all(check['passed'] for check in checks.values()))
+
+
 def _unique_keys(pairs):
     result = {}
     for key, value in pairs:
