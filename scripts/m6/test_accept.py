@@ -247,6 +247,18 @@ class TransientScoreTest(TestCase):
         self.assertEqual(row['ltspice_only_internal'], ['V(x1:n001)'])
         self.assertEqual(set(files), {'compare.json'})
 
+    def test_an_oscillator_trace_can_pass_on_its_cycles(self):
+        square = lambda period: [5.0 * (i % period < period / 2) for i in range(20001)]
+        times = [i / 1e8 for i in range(20001)]  # 200 us, period about 10 us
+        run = lambda candidate, oscillator: score_transient(times, {'V(out)': square(1000)}, times, {'v(out)': candidate},
+                                                            (0.0, 2e-4), 1e-5, 1e-7, oscillator)
+        self.assertIsNotNone(run(square(1006), False)[2])
+        row, _, failure = run(square(1006), True)
+        self.assertEqual((failure, row['cycle_traces']), (None, ['V(out)']))
+        self.assertLessEqual(row['worst_ratio'], 1)
+        self.assertIsNotNone(run(square(1030), True)[2])
+        self.assertIsNotNone(run([0.0] * 20001, True)[2])
+
     def test_absolute_tolerance_is_one_millionth_of_the_largest_reference_voltage(self):
         noise = lambda level: {'v(out)': self.WAVE, 'v(quiet)': [level] * 101}
         row, _, failure = self.run_score(noise(1e-6))
