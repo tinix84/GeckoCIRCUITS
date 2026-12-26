@@ -148,8 +148,7 @@ final class ElectricalTimeStep {
         publicPotentials = new double[matrixSolver.getMatrixSize()];
         InitialConditionSolver initialConditions = new InitialConditionSolver(solverType);
         if (features.dcOperatingPoint() && nonlinearDevices != null) {
-            var rest = new ElectricalTimeStep(netlist, SolverType.SOLVER_BE, SolverFeatures.none(), false, nonlinearDevices);
-            rest.settle();
+            var rest = settled(false);
             initialConditions.seedHistories(matrixSolver, rest.matrixSolver.getPALT(), rest.matrixSolver.getIALT());
         } else if (features.dcOperatingPoint()) initialConditions.setDcOperatingPoint(matrixSolver, numericalNetlist);
         else if (uic) initialConditions.setConstrainedInitialConditions(matrixSolver, numericalNetlist);
@@ -249,10 +248,26 @@ final class ElectricalTimeStep {
     private static final double HOLD = 1e6;
 
     /**
+     * @param lenient whether a point on the path can be inexact. The last point, which is the DC start, is always exact.
+     * @return the circuit at its DC operating point
+     */
+    private ElectricalTimeStep settled(boolean lenient) {
+        var rest = new ElectricalTimeStep(netlist, SolverType.SOLVER_BE, SolverFeatures.none(), false, nonlinearDevices);
+        try {
+            rest.settle(lenient);
+            return rest;
+        } catch (IllegalArgumentException failure) {
+            // A law that divides by a source of 0 V has no exact point at rest, but the circuit can still have a DC start.
+            if (lenient) throw failure;
+            return settled(true);
+        }
+    }
+
+    /**
      * Holds the sources at time zero and follows the circuit from rest, with steps that increase (ADR-0045). At the
      * last step width, a capacitor carries no current and an inductor has no voltage, so the state is the DC solution.
      */
-    private void settle() {
+    private void settle(boolean lenient) {
         // Like LTspice, hold a capacitor or an inductor at its initial condition: its value increases with the step.
         // ponytail: an initial condition of 0 is not stored, so it does not hold. Store it if a circuit needs it.
         var saved = new java.util.HashMap<double[], double[]>();
@@ -264,13 +279,14 @@ final class ElectricalTimeStep {
             }
         }
         try {
-            settle(saved.keySet());
+            settle(saved.keySet(), lenient);
         } finally {
+            nonlinearDevices.setLenient(false);
             saved.forEach((parameters, values) -> System.arraycopy(values, 0, parameters, 0, values.length));
         }
     }
 
-    private void settle(java.util.Set<double[]> held) {
+    private void settle(java.util.Set<double[]> held, boolean lenient) {
         double width = SETTLE_FIRST;
         RuntimeException last = null;
         for (int step = 0; step < SETTLE_STEPS && width > 1e-18; step++) {
@@ -279,6 +295,7 @@ final class ElectricalTimeStep {
                 if (parameters.length > 6) parameters[6] = HOLD * width;
             }
             saveTrialState();
+            nonlinearDevices.setLenient(lenient && width < SETTLE_LAST);
             try {
                 solveFree(width, 0);
             } catch (RuntimeException failure) {

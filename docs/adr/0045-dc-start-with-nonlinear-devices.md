@@ -19,7 +19,7 @@ Without `uic`, LTspice starts a transient at the DC operating point. The average
 
 ## Decision and rationale
 
-The path is that of [ADR-0040](0040-dc-bias-continuation.md). It uses backward Euler with a first step of 10 µs. A good step makes the next one 4 times as wide, and a failed step makes it 8 times as narrow. At a width of 1000 s, a capacitor carries almost no current and an inductor has almost no voltage. The path stores no past for a delay, thus a delay gives its present value.
+The path is that of [ADR-0040](0040-dc-bias-continuation.md). It uses backward Euler with a first step of 10 µs. A good step makes the next one 4 times as wide, and a failed step makes it 8 times as narrow. At a width of 1000 s, a capacitor carries almost no current and an inductor has almost no voltage. If the path does not get to its end, it starts again and accepts inexact points at all widths below the last one. A law that divides by a source of 0 V has no exact point at rest (archive cases 248 and 249). The last point is always exact, because it is the DC start. The path stores no past for a delay, thus a delay gives its present value.
 
 A capacitor or an inductor with an initial condition other than zero keeps it, as in LTspice ([ADR-0041](0041-capacitor-initial-condition-in-ac-bias.md)). The model does not store an initial condition of zero, so that condition does not hold.
 

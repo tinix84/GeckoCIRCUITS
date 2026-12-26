@@ -443,12 +443,14 @@ class BehaviouralImportTest {
 
     /** The law has no solution at any step width: V(a) above 0.5 V asks for 0 V, and below for 1 V. */
     @ParameterizedTest
-    @CsvSource({"DC, does not settle to a DC operating point", "FIXED, did not converge", "ADAPTIVE, did not converge"})
-    void aLawWithoutASolutionStopsTheRun(String start, String message) throws Exception {
+    @CsvSource({"DC, 1, does not settle to a DC operating point", "FIXED, 1, did not converge", "ADAPTIVE, 1, did not converge",
+            "DC, 1T, does not settle to a DC operating point", "FIXED, 1T, did not converge"})
+    void aLawWithoutASolutionStopsTheRun(String start, String high, String message) throws Exception {
         // From 0.5 us, so that the run commits steps before it fails.
         String law = start.equals("DC") ? "if(V(a)>0.5,0,1)" : "if(time<0.5u,0,if(V(a)>0.5,0,1))";
         var none = SolverFeatures.none();
-        var result = run("B1 a 0 V=" + law + "\nR1 a 0 1k\n", switch (start) {
+        // A large voltage elsewhere must not make the residual look like a rounding error.
+        var result = run("B1 a 0 V=" + law + "\nR1 a 0 1k\nV1 high 0 " + high + "\nR2 high 0 1T\n", switch (start) {
             case "DC" -> none.withDcOperatingPoint(true);
             case "FIXED" -> none;
             default -> none.withAdaptiveStep(new AdaptiveStepSettings(1e-3));
