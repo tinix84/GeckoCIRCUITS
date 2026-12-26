@@ -9,7 +9,7 @@ from unittest import TestCase, main
 from unittest.mock import patch
 
 import accept
-from accept import (StageError, cause, edge_tolerance, gecko_step, gecko_traces, label_nodes, read_gecko_signals,
+from accept import (StageError, cause, edge_tolerance, fine_netlist, gecko_step, gecko_traces, label_nodes, read_gecko_signals,
                     read_transient_raw, score, score_transient, select, summarize, switching_period,
                     trace_key, transient_window)
 
@@ -212,6 +212,15 @@ class TransientDeclarationTest(TestCase):
     def test_a_schematic_without_a_declared_period_fails_at_the_declare_stage(self):
         net = '.param fsw={fclk/2}\nV1 a 0 PULSE(0 1 0 1n 1n {D*Ts} {Ts})\nR1 a 0 1\n'
         self.assertEqual(self.stage(switching_period, net), 'declare')
+
+    def test_a_finer_reference_changes_only_the_step_of_the_directive(self):
+        net = 'V1 a 0 1\n.tran 0 7.5m 5.5m uic\n.end\n'
+        text, directive = fine_netlist(net, 1e-5)
+        self.assertEqual(text, f'V1 a 0 1\n{directive}\n.end\n')
+        self.assertEqual(transient_window(directive), transient_window('.tran 0 7.5m 5.5m uic'))
+        self.assertTrue(directive.endswith(' uic'))
+        self.assertAlmostEqual(edge_tolerance(directive, 1e-5), 1e-7, places=15)
+        self.assertEqual(self.stage(lambda text: fine_netlist(text, 1e-5), net + net), 'ltspice')
 
     def test_a_mains_period_does_not_set_a_long_step(self):
         self.assertAlmostEqual(gecko_step(1e-5), 2e-8, places=15)
