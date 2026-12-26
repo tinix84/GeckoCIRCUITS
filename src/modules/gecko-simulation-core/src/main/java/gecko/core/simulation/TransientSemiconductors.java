@@ -42,6 +42,13 @@ final class TransientSemiconductors {
      * the largest voltage or source current above 1, because the rounding error does.
      */
     private static final double ROUNDING_RESIDUAL = 1e-10;
+    /**
+     * The largest value that increases the rounding limit. A law such as 1/v(x) near 0 V gives values above 1e50, and a
+     * limit in proportion to them accepts each trial as a solution (archive case 025).
+     */
+    private static final double LARGEST_ROUNDED = 1e5;
+    /** Whether the limit of {@link #LARGEST_ROUNDED} is off, for a point on the path to the DC start that is not a result. */
+    private boolean lenient;
 
     private record Device(int element, int gate, ShockleyDiode diode, MosfetModel mosfet) {
         double gateVoltage(double[] potential, int source) {
@@ -229,16 +236,20 @@ final class TransientSemiconductors {
             solver.solve();
             start = problem.evaluate(solver.getP().clone());
         }
-        var result = DampedNewton.solveInTurn(problem, start, TransientSemiconductors::atRoundingLimit);
+        var result = DampedNewton.solveInTurn(problem, start, this::atRoundingLimit);
         if (result.status() != DampedNewton.Status.CONVERGED) throw new Nonconvergence(time, width, result.last().error(), unsolved[0]);
         System.arraycopy(result.last().solution(), 0, solver.getP(), 0, rhs.length);
     }
 
+    void setLenient(boolean lenient) {
+        this.lenient = lenient;
+    }
+
     /** No smaller step reduces a residual at the rounding limit, as at a node with only the leakage of open diodes. */
-    private static boolean atRoundingLimit(DampedNewton.Trial<Laws> trial) {
+    private boolean atRoundingLimit(DampedNewton.Trial<Laws> trial) {
         double largest = 1;
         for (double value : trial.solution()) largest = Math.max(largest, Math.abs(value));
-        return trial.error() <= ROUNDING_RESIDUAL * largest;
+        return trial.error() <= ROUNDING_RESIDUAL * (lenient ? largest : Math.min(largest, LARGEST_ROUNDED));
     }
 
     /** Replaces the stamped linear model of one device with its tangent at the trial solution. */
