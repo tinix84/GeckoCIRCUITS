@@ -512,12 +512,16 @@ public class SimulationService {
                     publishTerminal(job);
                 }
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             synchronized (job) {
-                if (applyFailureResult(job.response, "Simulation error: " + e.getMessage())) {
+                // An Error often has no message, so report its type.
+                if (applyFailureResult(job.response, "Simulation error: " + (e instanceof Error ? e : e.getMessage()))) {
                     publishTerminal(job);
                     logger.error("Simulation {} failed", job.response.getSimulationId(), e);
                 }
+            }
+            if (e instanceof Error error) {
+                throw error;
             }
         } finally {
             synchronized (job) {
