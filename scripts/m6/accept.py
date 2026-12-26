@@ -119,9 +119,10 @@ def import_case(ctx, source, model):
              '--source-root', str(author / 'Tof' / 'Subcircuits'))
     diodes = ('--diode-library', str(ctx['stock'] / 'cmp' / 'standard.dio'), '--behavioural-sources', '--exponential-diodes')
     # The 26.1.1 profile admits AC input only, so a transient case takes the unprofiled route.
+    # The importer reads the law flags only at the end of the command.
     failure = attempt(*roots, *diodes) if ctx['analysis'] == 'tran' else attempt(
-        *roots, '--profile', PROFILE, *diodes,
-        '--bipolar-library', str(ctx['stock'] / 'cmp' / 'standard.bjt'), '--bipolar-transistors')
+        *roots, '--profile', PROFILE, '--bipolar-library', str(ctx['stock'] / 'cmp' / 'standard.bjt'),
+        *diodes, '--bipolar-transistors')
     if failure is None:
         return []
     raise StageError('import', failure)
