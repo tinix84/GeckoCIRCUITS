@@ -9,7 +9,7 @@ from unittest import TestCase, main
 from unittest.mock import patch
 
 import accept
-from accept import (StageError, cause, edge_tolerance, fine_netlist, gecko_step, gecko_traces, label_nodes, read_gecko_signals,
+from accept import (case_period, StageError, cause, edge_tolerance, fine_netlist, gecko_step, gecko_traces, label_nodes, read_gecko_signals,
                     read_transient_raw, score, score_transient, select, summarize, switching_period,
                     trace_key, transient_window)
 
@@ -212,6 +212,21 @@ class TransientDeclarationTest(TestCase):
     def test_a_schematic_without_a_declared_period_fails_at_the_declare_stage(self):
         net = '.param fsw={fclk/2}\nV1 a 0 PULSE(0 1 0 1n 1n {D*Ts} {Ts})\nR1 a 0 1\n'
         self.assertEqual(self.stage(switching_period, net), 'declare')
+
+    def test_an_averaged_model_uses_a_hundredth_of_the_recording(self):
+        self.assertAlmostEqual(case_period('025', '', (4.8e-3, 5.8e-3), None, None)[0], 1e-5)
+        self.assertEqual(self.stage(case_period, '001', 'R1 a 0 1\n', (0, 1), None, None), 'declare')
+
+    def test_a_variable_frequency_circuit_uses_the_median_recorded_cycle(self):
+        times = [i * 1e-7 for i in range(10001)]  # 1 ms
+        square = lambda period: [5.0 * (i % period >= period / 2) for i in range(10001)]
+        traces = {'V(sw)': square(40), 'V(gate)': square(40), 'V(slow)': square(3000), 'V(rare)': square(400),
+                  'V(dc)': [5.0] * 10001, 'V(x1:n1)': square(10), 'I(L1)': square(10)}
+        period, origin = case_period('027', '', (0.0, 1e-3), times, traces)
+        self.assertAlmostEqual(period, 4e-6)
+        self.assertIn('LTspice', origin)
+        flat = {'V(dc)': traces['V(dc)'], 'V(slow)': traces['V(slow)']}
+        self.assertEqual(self.stage(case_period, '027', '', (0.0, 1e-3), times, flat), 'declare')
 
     def test_a_finer_reference_changes_only_the_step_of_the_directive(self):
         net = 'V1 a 0 1\n.tran 0 7.5m 5.5m uic\n.end\n'

@@ -25,14 +25,16 @@ A reference trace that Gecko lacks fails the case. LTspice-only subcircuit inter
 `--analysis tran` runs the Tier B `.tran` analyses with the edge-tolerance policy `transient-windowed-v3` (#206, #228).
 The stages are `import` (importer `Main` without the AC profile), `ltspice`, `declare`, `gecko` (`RunTransient.java`: prepare and run in the core, write every recorded signal) and `compare` (`transient_compare.py` on every root node voltage).
 A schematic with a device law runs with the sparse solver, which needs the EJML jars (`--ejml`, default: the local Maven repository). Some switching schematics need more than 15 minutes, so set `--timeout`.
-The comparison inputs come from the schematic only, with no per-case value except the reference step and the cycle comparison of oscillators:
+The comparison inputs come from the schematic only, with no per-case value except the reference step, the cycle comparison of oscillators and the period of a circuit that declares none:
 
 | Input | Source |
 |---|---|
 | Window | `Tstart` and `Tstop` of the `.tran` directive. |
 | Largest step | The smallest of the switching period divided by 500, 2.5 us, and the step of the `.tran` directive. The limit of 2.5 us applies to a mains period. |
 | Reference step | As authored. Circuits 333 and 346 use a second LTspice run with a maximum step of 1/200 of the switching period, because their authored recording has points more than one period apart (#228). The row shows it in `reference_directive`, and `ltspice/` keeps the authored recording. |
-| Switching period | Root `.param ts` or `tsw`, else `1/fsw` or `1/fs`, else the smallest period of a root `PULSE` or `SINE` source. Literal numbers only. A schematic with none of these fails at `declare`. |
+| Switching period | Root `.param ts` or `tsw`, else `1/fsw` or `1/fs`, else the smallest period of a root `PULSE` or `SINE` source. Literal numbers only. A schematic with none of these fails at `declare`, except the circuits in the next two rows. |
+| Period of a circuit that does not switch | 1/100 of the recording window, for the circuits in `NOT_SWITCHING` (#228). These are averaged models, and 449, where the root voltages do not switch. |
+| Period of a variable frequency | The median cycle of the LTspice recording, for the circuits in `VARIABLE_FREQUENCY` (#228). Each root voltage with at least 3 cycles gives its median cycle, and the median of these values is the period. A cycle starts at a rise through 75% of the range, after a value below 25%. |
 | Signal scale | The peak of the reference trace in the window (the policy default). |
 | Edge tolerance | Two times `dTmax` of the `.tran` directive, and at most 1% of the switching period. Without `dTmax`, 1% of the switching period. |
 | Absolute tolerance | 1e-6 of the largest reference node voltage of the case. |

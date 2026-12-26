@@ -34,7 +34,7 @@ import numpy as np
 
 from ac_compare import FLOORS, compare_case_inputs
 from storage_guard import require_free_space
-from transient_compare import compare as compare_transient, compare_cycles
+from transient_compare import _cycles, compare as compare_transient, compare_cycles
 
 REPO = Path(__file__).resolve().parents[2]
 EVIDENCE = Path('/mnt/d/codex-evidence/gecko-m6-20261124')
@@ -56,6 +56,13 @@ FINE_REFERENCE = {'333', '346'}
 # User decision on #228: these circuits are free-running oscillators, where a small period error adds up. A trace that
 # fails the comparison of time points passes if the period and the amplitude of its cycles agree.
 OSCILLATORS = {'461', '462'}
+# User decision on #228: the root sheet of these circuits declares no switching period. An averaged model does not
+# switch, so its comparison period is 1/100 of the recording. The root voltages of 449 do not switch either.
+# A circuit that sets its own frequency uses the median cycle of its LTspice recording. Gecko never supplies the
+# period, so it cannot change its own limits.
+NOT_SWITCHING = {'025', '200', '248', '249', '252', '253', '256', '257', '290', '291', '309', '313', '449'}
+VARIABLE_FREQUENCY = {'027', '028', '029', '030', '225', '226', '227', '250', '447', '448'}
+LEAST_CYCLES = 3  # A trace with fewer cycles does not give a period.
 TIME_RTOL = 1e-12  # A first or last sample this close to a declared bound, relative to the stop time, is on it.
 
 
@@ -377,7 +384,7 @@ def switching_period(netlist):
     """Switching period in seconds that the root sheet declares, and where it comes from.
 
     A root parameter `ts` or `tsw`, else `1/fsw` or `1/fs`, else the smallest period of a root PULSE or SINE source.
-    Only literal numbers count. A schematic that declares none fails: the period is never taken from a waveform."""
+    Only literal numbers count. A schematic that declares none fails, except the circuits that `case_period` names."""
     parameters, periods = {}, []
     for line in root_lines(netlist):
         if line.split()[0].casefold() == '.param':
@@ -399,6 +406,39 @@ def switching_period(netlist):
     if periods:
         return min(periods)
     raise StageError('declare', 'the root sheet declares no switching period (ts, tsw, fsw, fs, or a PULSE or SINE period)')
+
+
+def recorded_period(times, reference, window):
+    """Median cycle in seconds of the LTspice recording: the median of the traces, each with its own median cycle.
+
+    A cycle starts when a root voltage rises through 75% of its range, after it was below 25%. The first 1% of the
+    recording is the startup and does not count."""
+    start, stop = window
+    times = on_bounds(times, start, stop)
+    keep = np.append(True, np.diff(times) > 0)
+    times, start, medians = times[keep], start + .01 * (stop - start), []
+    for name in reference:
+        if unit(name) != 'V' or is_internal(name):
+            continue
+        values = np.asarray(reference[name], float)[keep]
+        settled = values[times >= start]
+        least, most = settled.min(), settled.max()
+        if most - least > .01 * max(abs(least), abs(most)):
+            periods = _cycles((times, values), start, stop, least + .25 * (most - least), least + .75 * (most - least), 0)[1]
+            if len(periods) >= LEAST_CYCLES:
+                medians.append(float(np.median(periods)))
+    if not medians:
+        raise StageError('declare', f'no reference voltage has {LEAST_CYCLES} cycles, so the recording gives no switching period')
+    return float(np.median(medians))
+
+
+def case_period(case, netlist, window, times, reference):
+    """Switching period in seconds of one case, and where it comes from."""
+    if case in NOT_SWITCHING:
+        return (window[1] - window[0]) / 100, 'no switching: 1/100 of the recording'
+    if case in VARIABLE_FREQUENCY:
+        return recorded_period(times, reference, window), 'median cycle of the LTspice recording'
+    return switching_period(netlist)
 
 
 def edge_tolerance(directive, ts):
@@ -575,10 +615,10 @@ def run_transient(ctx, folder, model, directive, raw, net, row):
     """Stages declare, gecko and compare of one transient case."""
     netlist = net.read_text(encoding='utf-8', errors='replace')
     window = transient_window(directive)
-    ts, origin = switching_period(netlist)
+    times, reference = read_transient_raw(raw)
+    ts, origin = case_period(row['id'], netlist, window, times, reference)
     step = gecko_step(ts)
     row.update(switching_period=ts, switching_period_origin=origin, gecko_step=step)
-    times, reference = read_transient_raw(raw)
 
     signals, terminals = folder / 'gecko-tran.bin', folder / 'gecko-terminals.json'
     size = 4 * sum(unit(name) == 'V' for name in reference) * (window[1] - window[0]) / step
