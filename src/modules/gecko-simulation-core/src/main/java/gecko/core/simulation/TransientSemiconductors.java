@@ -26,13 +26,29 @@ final class TransientSemiconductors {
     static final class Nonconvergence extends IllegalArgumentException {
         private static final long serialVersionUID = 1L;
 
-        Nonconvergence(double time, double step, double residual) {
-            super("The transient semiconductor solve did not converge at " + time + " s with step " + step + " s and residual " + residual + ".");
+        Nonconvergence(String message) { super(message); }
+
+        Nonconvergence(double time, double step, double residual, RuntimeException unsolved) {
+            super("The transient semiconductor solve did not converge at " + time + " s with step " + step + " s and residual " + residual + "."
+                    + (unsolved == null ? "" : " A linear solve failed: " + unsolved.getMessage()), unsolved);
         }
     }
 
     /** What the netlist stamps for a selected device: an open branch, so the iteration owns the whole law. */
     private static final double[] DEVICE_PLACEHOLDER = AcComponent.openDeviceParameters();
+
+    /**
+     * The largest residual, in ampere or volt, of a solution that no further step improves. The limit increases with
+     * the largest voltage or source current above 1, because the rounding error does.
+     */
+    private static final double ROUNDING_RESIDUAL = 1e-10;
+    /**
+     * The largest value that increases the rounding limit. A law such as 1/v(x) near 0 V gives values above 1e50, and a
+     * limit in proportion to them accepts each trial as a solution (archive case 025).
+     */
+    private static final double LARGEST_ROUNDED = 1e5;
+    /** Whether the limit of {@link #LARGEST_ROUNDED} is off, for a point on the path to the DC start that is not a result. */
+    private boolean lenient;
 
     private record Device(int element, int gate, ShockleyDiode diode, MosfetModel mosfet) {
         double gateVoltage(double[] potential, int source) {
@@ -44,9 +60,9 @@ final class TransientSemiconductors {
      * A behavioural source. A voltage source owns the branch row {@code row}; a current source has row -1 and flows
      * from x to y through the source, as in SPICE.
      */
-    private record Source(int element, int row, SpiceValue.Behaviour law, BehaviouralProbes probes) {
+    private record Source(int element, int row, SpiceValue.Behaviour law, BehaviouralProbes probes, DelayHistory history) {
         SpiceValue.Behaviour.Point at(double[] potential) {
-            return law.at(probes.values(row -> potential[row]));
+            return law.at(probes.values(row -> potential[row]), history);
         }
 
         /** The stamped linear model {@code J u - offset} at a solution. */
@@ -92,7 +108,7 @@ final class TransientSemiconductors {
                 if (netlist.getType(index) != CircuitTypCore.LK_D) {
                     throw new IllegalArgumentException("The exponential diode law requires a diode element.");
                 }
-                devices.add(new Device(index, -1, diode.evaluate(model.rootParameterMap()), null));
+                devices.add(new Device(index, -1, diode.evaluate(model.lawScope(component)), null));
                 placeholders[index] = DEVICE_PLACEHOLDER;
             } else if (law instanceof AcComponent.Mosfet mosfet) {
                 int gate = netlist.getMosfetGateNode(index);
@@ -100,10 +116,10 @@ final class TransientSemiconductors {
                     throw new IllegalArgumentException("The Level 1 MOSFET law requires an electrical gate.");
                 }
                 devices.add(new Device(index, netlist.getNumericalNode(gate), null,
-                        mosfet.evaluate(model.rootParameterMap())));
+                        mosfet.evaluate(model.lawScope(component))));
                 placeholders[index] = DEVICE_PLACEHOLDER;
             } else if (law instanceof AcComponent.Behavioural behavioural) {
-                sources.add(source(model, netlist, component.getName(), index, behavioural));
+                sources.add(source(model, netlist, component, index, behavioural));
                 // A 0 V or 0 A DC source: the iteration stamps the whole law.
                 placeholders[index] = new double[21];
                 placeholders[index][0] = SourceType.QUELLE_DC;
@@ -112,14 +128,15 @@ final class TransientSemiconductors {
         return devices.isEmpty() && sources.isEmpty() ? null : new TransientSemiconductors(devices, sources, placeholders);
     }
 
-    private static Source source(CircuitModel model, CircuitNetlist netlist, String name, int element,
-            AcComponent.Behavioural law) {
+    private static Source source(CircuitModel model, CircuitNetlist netlist,
+            CircuitModel.ComponentData component, int element, AcComponent.Behavioural law) {
+        String name = component.getName();
         CircuitTypCore type = netlist.getType(element);
         if (type != (law.current() ? CircuitTypCore.LK_I : CircuitTypCore.LK_U)) {
             throw new IllegalArgumentException("The behavioural law of " + name + " requires a "
                     + (law.current() ? "current" : "voltage") + " source element.");
         }
-        var compiled = law.compile(model.rootParameterMap());
+        var compiled = law.compile(model.lawScope(component));
         var probes = BehaviouralProbes.resolve(name, compiled.probes(), new BehaviouralProbes.Rows() {
             @Override public int ground() { return netlist.getNumericalNode(0); }
 
@@ -131,10 +148,11 @@ final class TransientSemiconductors {
             @Override public OptionalInt current(String source) { return currentRow(netlist, source); }
         });
         int row = law.current() ? -1 : netlist.getNodeMax() + netlist.getVoltageSourceNumber(element);
-        return new Source(element, row, compiled, probes);
+        return new Source(element, row, compiled, probes,
+                compiled.transientOnly() ? new DelayHistory(compiled.delays(), model.isTransientUic()) : null);
     }
 
-    /** Finds the public node of a SPICE name, without regard to case, through the terminal labels of the flat circuit. */
+    /** Finds the public node of a SPICE name, without regard to case, through the terminal labels and aliases of the flat circuit. */
     private static OptionalInt node(CircuitModel model, CircuitNetlist netlist, String label) {
         for (var component : model.getCircuitComponents()) {
             int element = netlist.getElementIndexByName(component.getName());
@@ -145,6 +163,11 @@ final class TransientSemiconductors {
             for (String terminal : component.getTerminalYLabels()) {
                 if (label.equalsIgnoreCase(terminal)) return OptionalInt.of(netlist.getNodeY(element));
             }
+            // A part that the importer places by its drawing has the names of its nets only as aliases.
+            var aliases = component.getAcComponent() == null ? List.<String>of() : component.getAcComponent().aliases();
+            if (aliases.size() < 2) continue;
+            if (label.equalsIgnoreCase(aliases.get(0))) return OptionalInt.of(netlist.getNodeX(element));
+            if (label.equalsIgnoreCase(aliases.get(1))) return OptionalInt.of(netlist.getNodeY(element));
         }
         return OptionalInt.empty();
     }
@@ -168,6 +191,7 @@ final class TransientSemiconductors {
     }
 
     void solve(MatrixSolver solver, INetList netlist, double width, double time) {
+        for (var source : sources) if (source.history != null) source.history.solveAt(time);
         solver.buildMatrixA(netlist, width, time, false);
         solver.buildVectorB(netlist, width, time, false);
         double[] rhs = solver.getb().clone();
@@ -177,6 +201,7 @@ final class TransientSemiconductors {
             stamped.conductances[i] = 1 / netlist.getParameter(devices.get(i).element)[0];
         }
         for (int i = 0; i < sources.size(); i++) stamped.sourceSlopes[i] = new double[sources.get(i).probes.plus().length];
+        var unsolved = new RuntimeException[1];
         var problem = new DampedNewton.Problem<Laws>() {
             @Override public DampedNewton.Trial<Laws> evaluate(double[] potential) {
                 return TransientSemiconductors.this.evaluate(solver, netlist, width, rhs, stamped, potential);
@@ -187,12 +212,19 @@ final class TransientSemiconductors {
                 for (int i = 0; i < devices.size(); i++) stampDevice(solver, netlist, i, trial, stamped);
                 for (int i = 0; i < sources.size(); i++) stampSource(solver, netlist, i, trial, stamped);
                 solver.setMatrixChanged();
-                solver.solve();
+                try {
+                    solver.solve();
+                } catch (RuntimeException singular) {
+                    // The slopes at one trial can make the matrix singular. A smaller time step can avoid this trial.
+                    unsolved[0] = singular;
+                    return null;
+                }
                 return solver.getP();
             }
 
             @Override public boolean converged(DampedNewton.Trial<Laws> trial, double[] next) {
-                return trial.error() <= 1e-12 && solutionConverged(netlist.getNodeMax(), trial.solution(), next);
+                return (trial.error() <= 1e-12 || atRoundingLimit(trial))
+                        && solutionConverged(netlist.getNodeMax(), trial.solution(), next);
             }
         };
         DampedNewton.Trial<Laws> start;
@@ -204,9 +236,20 @@ final class TransientSemiconductors {
             solver.solve();
             start = problem.evaluate(solver.getP().clone());
         }
-        var result = DampedNewton.solve(problem, start, 50);
-        if (result.status() != DampedNewton.Status.CONVERGED) throw new Nonconvergence(time, width, result.last().error());
+        var result = DampedNewton.solveInTurn(problem, start, this::atRoundingLimit);
+        if (result.status() != DampedNewton.Status.CONVERGED) throw new Nonconvergence(time, width, result.last().error(), unsolved[0]);
         System.arraycopy(result.last().solution(), 0, solver.getP(), 0, rhs.length);
+    }
+
+    void setLenient(boolean lenient) {
+        this.lenient = lenient;
+    }
+
+    /** No smaller step reduces a residual at the rounding limit, as at a node with only the leakage of open diodes. */
+    private boolean atRoundingLimit(DampedNewton.Trial<Laws> trial) {
+        double largest = 1;
+        for (double value : trial.solution()) largest = Math.max(largest, Math.abs(value));
+        return trial.error() <= ROUNDING_RESIDUAL * (lenient ? largest : Math.min(largest, LARGEST_ROUNDED));
     }
 
     /** Replaces the stamped linear model of one device with its tangent at the trial solution. */
@@ -319,7 +362,17 @@ final class TransientSemiconductors {
         return new Point(point.current(), point.conductance(), 0, point.junctionVoltage(), point.charge(), point.chargeCurrent());
     }
 
-    void commit(MatrixSolver solver, INetList netlist, double width, double[] currents) {
+    void commit(MatrixSolver solver, INetList netlist, double width, double time, double[] currents) {
+        commitAtRest(solver, netlist, width, currents);
+        for (var source : sources) {
+            if (source.history == null) continue;
+            source.history.solveAt(time);
+            source.history.commit(time, source.law.kept(source.probes.values(row -> solver.getP()[row]), source.history));
+        }
+    }
+
+    /** Commits charges and currents without the past of a delay. A delay without a past gives its present argument. */
+    void commitAtRest(MatrixSolver solver, INetList netlist, double width, double[] currents) {
         for (int i = 0; i < devices.size(); i++) {
             int element = devices.get(i).element;
             int source = netlist.getNodeY(element);

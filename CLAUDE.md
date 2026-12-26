@@ -151,3 +151,12 @@ Never run `python -m venv`, `uv venv`, or `virtualenv`.
 | 2026-12-23 | [ADR-0034: Let each device law state its own facts](docs/adr/0034-device-law-states-its-facts.md) |
 | 2026-12-23 | [ADR-0035: Report a bad run setting in the core and refuse it on the desktop](docs/adr/0035-bad-run-settings.md) |
 | 2026-12-23 | [ADR-0036: Check the solver options once, in Circuit preparation](docs/adr/0036-solver-option-rules-one-owner.md) |
+| 2026-12-25 | [ADR-0037: Resolve block parameters with the scope rules of LTspice](docs/adr/0037-ltspice-parameter-scope.md) |
+| 2026-12-25 | [ADR-0038: Solve coupled inductors with branch currents in AC analysis](docs/adr/0038-inductor-coupling-ac.md) |
+| 2026-12-25 | [ADR-0039: Solve ideal and exponential diodes in one AC bias](docs/adr/0039-one-bias-solve-for-both-diode-laws.md) |
+| 2026-12-25 | [ADR-0040: Settle a difficult AC bias from rest](docs/adr/0040-dc-bias-continuation.md) |
+| 2026-12-25 | [ADR-0041: Hold a capacitor at its initial condition in the AC bias](docs/adr/0041-capacitor-initial-condition-in-ac-bias.md) |
+| 2026-12-25 | [ADR-0042: Solve a lossless transmission line with two current rows in AC analysis](docs/adr/0042-lossless-transmission-line-in-ac.md) |
+| 2026-12-25 | [ADR-0043: Flatten the detached execution copy for a transient run](docs/adr/0043-flat-transient-execution-copy.md) |
+| 2026-12-25 | [ADR-0044: Import the stock digital gates as behavioural sources](docs/adr/0044-digital-gates-as-behavioural-sources.md) |
+| 2026-12-25 | [ADR-0045: Settle a transient with nonlinear devices to its DC start](docs/adr/0045-dc-start-with-nonlinear-devices.md) |

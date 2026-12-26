@@ -147,7 +147,10 @@ final class ElectricalTimeStep {
         matrixInputs = new double[netlist.getElementCount()][4];
         publicPotentials = new double[matrixSolver.getMatrixSize()];
         InitialConditionSolver initialConditions = new InitialConditionSolver(solverType);
-        if (features.dcOperatingPoint()) initialConditions.setDcOperatingPoint(matrixSolver, numericalNetlist);
+        if (features.dcOperatingPoint() && nonlinearDevices != null) {
+            var rest = settled(false);
+            initialConditions.seedHistories(matrixSolver, rest.matrixSolver.getPALT(), rest.matrixSolver.getIALT());
+        } else if (features.dcOperatingPoint()) initialConditions.setDcOperatingPoint(matrixSolver, numericalNetlist);
         else if (uic) initialConditions.setConstrainedInitialConditions(matrixSolver, numericalNetlist);
         else initialConditions.setDialogInitialConditions(matrixSolver, numericalNetlist);
         initializationBackend = initialConditions.getLastSolverBackend();
@@ -208,13 +211,18 @@ final class ElectricalTimeStep {
         if (!Double.isFinite(dt) || dt <= 0 || !Double.isFinite(time) || time < 0) {
             throw new IllegalArgumentException("Time step must be finite and positive; time must be finite and non-negative");
         }
-        solveStartTopology(matrixSolver, dt, time);
-        doDiodeIteration(numericalNetlist, dt, time);
+        double width = dt;
+        if (nonlinearDevices == null) {
+            solveStartTopology(matrixSolver, dt, time);
+            doDiodeIteration(numericalNetlist, dt, time);
+        } else {
+            width = solveWithCuts(dt, time, dt * SMALLEST_CUT);
+        }
 
         // Compute against previous-step histories before committing the new state.
         componentCurrentCalculator.calculateComponentCurrents(
-                matrixSolver, numericalNetlist, computedCurrents, 0.0, dt, time, true);
-        commitNonlinearDevices(matrixSolver, dt);
+                matrixSolver, numericalNetlist, computedCurrents, 0.0, width, time, true);
+        commitNonlinearDevices(matrixSolver, width, time);
         matrixSolver.shiftHistory();
         double[] currents = matrixSolver.getIALT();
         System.arraycopy(computedCurrents, 0, currents, 0, computedCurrents.length);
@@ -225,11 +233,113 @@ final class ElectricalTimeStep {
             for (int node = 0; node < nodeOrder.length; node++) publicPotentials[node] = potentials[nodeOrder[node]] - reference;
         }
         netlist.storeResults(publicPotentials, currents);
-        rememberMatrixInputs(dt);
+        rememberMatrixInputs(width);
+        committedOnce = true;
 
         if (traceListener != null) {
             traceListener.onStep(time, publicPotentials, currents, netlist);
         }
+    }
+
+    /** The first and the last step width of the path to the DC operating point, in seconds. */
+    private static final double SETTLE_FIRST = 1e-5, SETTLE_LAST = 1e3;
+    private static final int SETTLE_STEPS = 500;
+    /** The conductance, in siemens, that holds an initial voltage, and the resistance that holds an initial current. */
+    private static final double HOLD = 1e6;
+
+    /**
+     * @param lenient whether a point on the path can be inexact. The last point, which is the DC start, is always exact.
+     * @return the circuit at its DC operating point
+     */
+    private ElectricalTimeStep settled(boolean lenient) {
+        var rest = new ElectricalTimeStep(netlist, SolverType.SOLVER_BE, SolverFeatures.none(), false, nonlinearDevices);
+        try {
+            rest.settle(lenient);
+            return rest;
+        } catch (IllegalArgumentException failure) {
+            // A law that divides by a source of 0 V has no exact point at rest, but the circuit can still have a DC start.
+            if (lenient) throw failure;
+            return settled(true);
+        }
+    }
+
+    /**
+     * Holds the sources at time zero and follows the circuit from rest, with steps that increase (ADR-0045). At the
+     * last step width, a capacitor carries no current and an inductor has no voltage, so the state is the DC solution.
+     */
+    private void settle(boolean lenient) {
+        // Like LTspice, hold a capacitor or an inductor at its initial condition: its value increases with the step.
+        // ponytail: an initial condition of 0 is not stored, so it does not hold. Store it if a circuit needs it.
+        var saved = new java.util.HashMap<double[], double[]>();
+        for (int element = 0; element < netlist.getElementCount(); element++) {
+            var type = netlist.getType(element);
+            double[] parameters = netlist.getParameter(element);
+            if ((type == CircuitTypCore.LK_C || type == CircuitTypCore.LK_L) && parameters[1] != 0) {
+                saved.put(parameters, parameters.clone());
+            }
+        }
+        try {
+            settle(saved.keySet(), lenient);
+        } finally {
+            nonlinearDevices.setLenient(false);
+            saved.forEach((parameters, values) -> System.arraycopy(values, 0, parameters, 0, values.length));
+        }
+    }
+
+    private void settle(java.util.Set<double[]> held, boolean lenient) {
+        double width = SETTLE_FIRST;
+        RuntimeException last = null;
+        for (int step = 0; step < SETTLE_STEPS && width > 1e-18; step++) {
+            for (double[] parameters : held) {
+                parameters[0] = HOLD * width;
+                if (parameters.length > 6) parameters[6] = HOLD * width;
+            }
+            saveTrialState();
+            nonlinearDevices.setLenient(lenient && width < SETTLE_LAST);
+            try {
+                solveFree(width, 0);
+            } catch (RuntimeException failure) {
+                restoreTrialState();
+                last = failure;
+                width /= 8;
+                continue;
+            }
+            componentCurrentCalculator.calculateComponentCurrents(
+                    matrixSolver, numericalNetlist, computedCurrents, 0.0, width, 0, true);
+            nonlinearDevices.commitAtRest(matrixSolver, numericalNetlist, width, computedCurrents);
+            matrixSolver.shiftHistory();
+            System.arraycopy(computedCurrents, 0, matrixSolver.getIALT(), 0, computedCurrents.length);
+            if (width >= SETTLE_LAST) return;
+            width *= 4;
+        }
+        throw new IllegalArgumentException("The circuit does not settle to a DC operating point."
+                + (last == null ? "" : " " + last.getMessage()), last);
+    }
+
+    /** The smallest part of a grid step that a failed nonlinear solve can select. */
+    private static final double SMALLEST_CUT = 1e-9;
+
+    /**
+     * Solves up to a time. A step where the nonlinear solve finds no solution becomes two half steps, because a
+     * comparator loop or a fast node can have a solution only near its previous state (ADR-0033).
+     *
+     * @return the width of the last part, which the caller commits
+     */
+    private double solveWithCuts(double width, double time, double smallest) {
+        saveTrialState();
+        try {
+            solveFree(width, time);
+            return width;
+        } catch (TransientSemiconductors.Nonconvergence failure) {
+            restoreTrialState();
+            if (width / 2 < smallest) throw failure;
+        }
+        // The first solution has no history. A smaller width moves it nearer to the initial conditions.
+        if (committedOnce) {
+            double middle = time - width / 2;
+            commitSubStep(solveWithCuts(width / 2, middle, smallest), middle);
+        }
+        return solveWithCuts(width / 2, time, smallest);
     }
 
     /**
@@ -425,7 +535,7 @@ final class ElectricalTimeStep {
     private void commitSubStep(double width, double time) {
         componentCurrentCalculator.calculateComponentCurrents(
                 matrixSolver, numericalNetlist, computedCurrents, 0.0, width, time, true);
-        commitNonlinearDevices(matrixSolver, width);
+        commitNonlinearDevices(matrixSolver, width, time);
         matrixSolver.shiftHistory();
         System.arraycopy(computedCurrents, 0, matrixSolver.getIALT(), 0, computedCurrents.length);
         rememberMatrixInputs(width);
@@ -806,7 +916,7 @@ final class ElectricalTimeStep {
     /** Commits the used trial. Its type decides the current formulas, so a restart commits Backward Euler. */
     private void commitUsed(MatrixSolver used, double width, double time) {
         componentCurrentCalculator.calculateComponentCurrents(used, numericalNetlist, computedCurrents, 0.0, width, time, true);
-        commitNonlinearDevices(used, width);
+        commitNonlinearDevices(used, width, time);
         if (used != matrixSolver) System.arraycopy(used.getP(), 0, matrixSolver.getP(), 0, matrixSolver.getMatrixSize());
         matrixSolver.shiftHistory();
         System.arraycopy(computedCurrents, 0, matrixSolver.getIALT(), 0, computedCurrents.length);
@@ -814,8 +924,8 @@ final class ElectricalTimeStep {
         committedOnce = true;
     }
 
-    private void commitNonlinearDevices(MatrixSolver solver, double width) {
-        if (nonlinearDevices != null) nonlinearDevices.commit(solver, numericalNetlist, width, computedCurrents);
+    private void commitNonlinearDevices(MatrixSolver solver, double width, double time) {
+        if (nonlinearDevices != null) nonlinearDevices.commit(solver, numericalNetlist, width, time, computedCurrents);
     }
 
     private boolean isNonlinearDevice(int element) {
@@ -1165,6 +1275,10 @@ final class ElectricalTimeStep {
                 if (iterCount > 2) {
                     stoergroesse *= 0.99; // Perturbation damping
                 }
+                // With nonlinear devices, a smaller step is better than many more iterations.
+                if (nonlinearDevices != null && iterCount > 100) {
+                    throw new TransientSemiconductors.Nonconvergence("The ideal diodes did not settle at " + time + " s with step " + dt + " s.");
+                }
                 if (iterCount > 10000) {
                     throw new RuntimeException(
                             "Diode iteration did not converge after 10000 iterations at t=" + time);
@@ -1178,6 +1292,7 @@ final class ElectricalTimeStep {
     private record NumericalNetlist(CircuitNetlist source, int[] order, TransientSemiconductors nonlinearDevices)
             implements INetList {
         @Override public boolean usesWireReference() { return order.length != 0; }
+        @Override public boolean joinsNodes(int index) { return source.joinsNodes(index); }
         @Override public int getNodeMax() { return source.getNodeMax(); }
         @Override public int getVoltageSourceMax() { return source.getVoltageSourceMax(); }
         @Override public int getElementCount() { return source.getElementCount(); }

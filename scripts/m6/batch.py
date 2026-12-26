@@ -55,7 +55,7 @@ def write(path, data):
         stream.write('\n')
 
 def storage(reserve=CASE_RESERVE):
-    drives = require_free_space(reserve)
+    drives = {str(root): require_free_space(root, reserve) for root in (RUN_ROOT, TEMP_ROOT)}
     if not OUT.resolve().is_relative_to(RUN_ROOT.resolve()) or not TEMP.resolve().is_relative_to(TEMP_ROOT.resolve()):
         raise RuntimeError('Mode directories must stay within the aggregate run and temporary roots')
     if TEMP_ROOT.resolve().is_relative_to(BASE.resolve()) or TEMP_ROOT.resolve().is_relative_to(RUN_ROOT.resolve()):

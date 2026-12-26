@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Creates native circuit data from a grid drawing with explicit terminal connections. */
 public final class SchematicDraft {
@@ -120,7 +121,7 @@ public final class SchematicDraft {
 
         Map<String, String> probeNodes = new LinkedHashMap<>();
         nodes.values().forEach(node -> probeNodes.put(node, node));
-        SpiceImporter.addScope(model, probeNodes);
+        SpiceImporter.addScope(model, probeNodes, Set.of());
         model.setDataContainerSignals(probeNodes.keySet().stream().filter(node -> !node.equals("0"))
                 .map(node -> "V_" + node).toArray(String[]::new));
         return model;

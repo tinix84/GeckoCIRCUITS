@@ -115,6 +115,11 @@ public interface INetList {
      */
     double getSimulationTime();
 
+    /** @return true if the element fixes a voltage between its nodes or conducts. An ideal current source does not. */
+    default boolean joinsNodes(int element) {
+        return getType(element) != CircuitTypCore.LK_I && getType(element) != CircuitTypCore.TH_FLOW;
+    }
+
     /** Returns the controlling element index, or -1 when no target is configured. */
     default int getControlElementIndex(int sourceIndex) {
         return -1;

@@ -104,16 +104,13 @@ class NativeMosfetTransientTest {
     }
 
     @Test
-    void preparationRejectsUnsupportedSolverAndInitialConditionsWithAMosfet() throws Exception {
+    void preparationRejectsAnUnsupportedSolverWithAMosfet() throws Exception {
         String deck = DECK.formatted("5", "2", "NMOS", "1");
-        assertSolverRejected(deck, SolverType.SOLVER_GS, SolverFeatures.none(), false);
-        assertSolverRejected(deck, SolverType.SOLVER_BE, SolverFeatures.none().withDcOperatingPoint(true), false);
-        assertSolverRejected(deck, SolverType.SOLVER_BE, SolverFeatures.none(), true);
+        assertSolverRejected(deck, SolverType.SOLVER_GS, SolverFeatures.none());
     }
 
-    private static void assertSolverRejected(String deck, SolverType type, SolverFeatures features, boolean uic) throws Exception {
+    private static void assertSolverRejected(String deck, SolverType type, SolverFeatures features) throws Exception {
         var model = prepare(deck, SolverType.SOLVER_BE).execution().newRunModel();
-        model.setTransientUic(uic);
         var preparation = new CircuitPreparation();
         var result = preparation.prepare(preparation.capture(model),
                 new PreparationRequest(new SolverOverrides(type, null, null, features), Map.of()));

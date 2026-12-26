@@ -42,6 +42,32 @@ class SpiceValueBehaviourTest {
         }
     }
 
+    /** Values of LTspice 26.1.1. */
+    @Test
+    void roundsATieAwayFromZeroWithoutASlope() {
+        var law = SpiceValue.behaviour("round(v(a)*100)", Map.of());
+        assertArrayEquals(new double[]{0}, law.at(new double[]{0.4}).gradient());
+        assertEquals(3, law.at(new double[]{0.025}).value());
+        assertEquals(-3, law.at(new double[]{-0.025}).value());
+        assertEquals(2, law.at(new double[]{0.0249}).value());
+    }
+
+    @Test
+    void readsAnUnbracedFunctionInAParameterAssignment() {
+        var model = new SpiceImporter().convert("""
+                * parameters
+                .param k=round(3.5) S1=If(k>=4, (round(.4)+7)*1k, 0) n=2k
+                R1 a 0 {S1}
+                V1 a 0 {n}
+                .tran 1u 1m
+                .end
+                """, "parameters.cir");
+        assertTrue(model.getImportIssues().isEmpty(), model.getImportIssues().toString());
+        var values = model.getCircuitComponents().stream().filter(component -> component.getName().equals("R1")).findFirst().orElseThrow();
+        assertEquals(7000, values.getNumericParameters()[0]);
+        assertThrows(IllegalArgumentException.class, () -> SpiceImporter.parameterAssignments("a=If(1,2"));
+    }
+
     @Test
     void ifSelectsOneBranchAndRecordsTheComparisonOutcome() {
         var law = SpiceValue.behaviour("IF(I(V5)>28u,28u,IF(I(V5)<-28u,-28u,I(V5)))", Map.of());
@@ -81,6 +107,12 @@ class SpiceValueBehaviourTest {
         var ratio = SpiceValue.behaviour("V(nDC)/(V(nDC)+V(nDPC))*I(VSense)", Map.of()).at(new double[]{0, 0, 0});
         assertEquals(0, ratio.value());
         assertArrayEquals(new double[]{0, 0, 0}, ratio.gradient());
+        // LTspice 26.1.1 gives 0 here. An angle nearer than 1 pV to the origin is rounding noise.
+        for (double noise : new double[]{0, 1e-19}) {
+            var angle = SpiceValue.behaviour("atan2(V(a),V(b))", Map.of()).at(new double[]{noise, -noise});
+            assertEquals(0, angle.value());
+            assertArrayEquals(new double[]{0, 0}, angle.gradient());
+        }
         assertThrows(IllegalArgumentException.class, () -> SpiceValue.behaviour("1/v(a)", Map.of()).at(new double[]{0}));
     }
 

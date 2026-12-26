@@ -59,6 +59,19 @@ class DampedNewtonTest {
         assertArrayEquals(new double[]{1, 3}, result.last().solution());
     }
 
+    /** Only the full step leaves the start, and rounding keeps the error of the solution above 1e-12. */
+    @Test
+    void aLaterMethodDoesNotDiscardASolutionAtTheRoundingLimit() {
+        var problem = new Scalar(x -> x == 0 ? 1 : x < 1 ? 3 : 1e-11, x -> 1) {
+            @Override public double[] step(DampedNewton.Trial<Void> trial) { return new double[]{1}; }
+        };
+        var start = problem.evaluate(new double[]{0});
+        var result = DampedNewton.solveInTurn(problem, start, trial -> trial.error() <= 1e-10);
+        assertEquals(DampedNewton.Status.CONVERGED, result.status());
+        assertEquals(1, result.last().solution()[0]);
+        assertNotEquals(DampedNewton.Status.CONVERGED, DampedNewton.solveInTurn(problem, start, trial -> false).status());
+    }
+
     @Test
     void halvesAStepThatDoesNotReduceTheError() {
         // The full Newton step for atan(x) from 2 goes to -3.54, where the error is larger. Half the step goes to -0.77.
@@ -111,6 +124,51 @@ class DampedNewtonTest {
         assertEquals(List.of(0.0, 2.0, 20.0), flip.trials);
         assertNotEquals(DampedNewton.Status.CONVERGED, new Scalar(law, x -> 1).solve(0, 50).status());
     }
+
+    @Test
+    void descendsToTheLinearRangeOfALimiterInAHighGainLoop() {
+        // The full steps jump between the limits 0.1 and 10. The solution is in the linear range, 9.9 mV wide.
+        var limiter = new Scalar(x -> Math.clamp(1000 * (5 - x), 0.1, 10) - x, x -> limit(x) == 0 ? -1001 : -1) {
+            @Override long[] outcomes(double x) { return new long[]{limit(x)}; }
+        };
+        assertEquals(DampedNewton.Status.LIMIT, limiter.solve(0, 50).status());
+        var result = DampedNewton.solve(limiter, limiter.evaluate(new double[]{0}), 50, true);
+        assertEquals(DampedNewton.Status.CONVERGED, result.status());
+        assertEquals(5000.0 / 1001, result.last().solution()[0], 1e-12);
+    }
+
+    @Test
+    void undampedStepsSettleAChainWhileTheErrorIncreases() {
+        // a = 10 and b = a^2 from 0. The first full step gives a = 10, b = 0, so the error increases from 10 to 100.
+        var errors = new ArrayList<Double>();
+        var chain = new DampedNewton.Problem<Void>() {
+            @Override public DampedNewton.Trial<Void> evaluate(double[] x) {
+                errors.add(Math.max(Math.abs(x[0] - 10), Math.abs(x[1] - x[0] * x[0])));
+                return new DampedNewton.Trial<>(x, errors.getLast(), new long[0], null);
+            }
+            @Override public double[] step(DampedNewton.Trial<Void> trial) {
+                double a = trial.solution()[0];
+                return new double[]{10, a * a + 2 * a * (10 - a)};
+            }
+            @Override public boolean converged(DampedNewton.Trial<Void> trial, double[] next) { return trial.error() == 0; }
+        };
+        var result = DampedNewton.solveUndamped(chain, chain.evaluate(new double[2]), 50);
+        assertEquals(DampedNewton.Status.CONVERGED, result.status());
+        assertArrayEquals(new double[]{10, 100}, result.last().solution());
+        assertEquals(List.of(10.0, 100.0, 0.0), errors);
+    }
+
+    @Test
+    void stallsWhenTheLinearSystemHasNoSolution() {
+        var singular = new Scalar(x -> x - 1, x -> 1) {
+            @Override public double[] step(DampedNewton.Trial<Void> trial) { return null; }
+        };
+        assertEquals(DampedNewton.Status.STALLED, singular.solve(0, 50).status());
+        var start = singular.evaluate(new double[1]);
+        assertEquals(DampedNewton.Status.STALLED, DampedNewton.solveUndamped(singular, start, 50).status());
+    }
+
+    private static int limit(double x) { return Double.compare(1000 * (5 - x), Math.clamp(1000 * (5 - x), 0.1, 10)); }
 
     @Test
     void refusesAHalvedStepThatOnlyChangesAComparison() {

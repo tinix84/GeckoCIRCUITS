@@ -1,6 +1,7 @@
 """Storage admission tests; no files or simulation processes are created."""
 
 from collections import namedtuple
+from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 from unittest.mock import Mock, patch
 from pathlib import Path
@@ -12,27 +13,25 @@ Usage = namedtuple('Usage', 'total used free')
 
 
 class StorageAdmissionTest(TestCase):
-    def test_either_drive_below_floor_refuses(self):
-        for low_drive in ('C:/', 'D:/'):
-            with self.subTest(drive=low_drive):
-                with patch('storage_guard.shutil.disk_usage', side_effect=lambda drive:
-                           Usage(100 * FLOOR, 0, FLOOR - 1 if drive == low_drive else FLOOR)):
-                    with self.assertRaisesRegex(RuntimeError, 'both C: and D:'):
-                        require_free_space()
-
-    def test_exact_floor_is_admitted(self):
-        with patch('storage_guard.shutil.disk_usage', return_value=Usage(100 * FLOOR, 0, FLOOR)):
-            self.assertEqual(require_free_space(), {'C:/': FLOOR, 'D:/': FLOOR})
+    def test_floor_applies_to_the_drive_of_the_run_only(self):
+        with TemporaryDirectory() as folder:
+            run = Path(folder).resolve() / 'new' / 'run'
+            with patch('storage_guard.shutil.disk_usage', return_value=Usage(100 * FLOOR, 0, FLOOR)) as usage:
+                self.assertEqual(require_free_space(run), FLOOR)
+            usage.assert_called_once_with(Path(folder).resolve())
+            with patch('storage_guard.shutil.disk_usage', return_value=Usage(100 * FLOOR, 0, FLOOR - 1)):
+                with self.assertRaisesRegex(RuntimeError, 'Storage guard'):
+                    require_free_space(run)
 
     def test_unreadable_drive_fails_closed(self):
         with patch('storage_guard.shutil.disk_usage', side_effect=OSError('drive unavailable')):
             with self.assertRaises(OSError):
-                require_free_space()
+                require_free_space('.')
 
     def test_launch_reserve_is_required_above_floor(self):
         with patch('storage_guard.shutil.disk_usage', return_value=Usage(100 * FLOOR, 0, FLOOR + CASE_RESERVE - 1)):
             with self.assertRaisesRegex(RuntimeError, 'reserve'):
-                require_free_space(CASE_RESERVE)
+                require_free_space('.', CASE_RESERVE)
 
     def test_low_disk_prevents_case_directory_and_process(self):
         with patch('storage_guard.shutil.disk_usage', return_value=Usage(100 * FLOOR, 0, FLOOR - 1)):
@@ -94,7 +93,7 @@ class StorageAdmissionTest(TestCase):
         run_root, temp_root = Path(r'D:\unused-run-root'), Path(r'D:\unused-temp-root')
         with patch.multiple(batch, RUN_ROOT=run_root, OUT=run_root / 'unselected',
                             TEMP_ROOT=temp_root, TEMP=temp_root / 'unselected'):
-            with patch('batch.require_free_space', return_value={'C:/': 10 * FLOOR, 'D:/': 10 * FLOOR}):
+            with patch('batch.require_free_space', return_value=10 * FLOOR):
                 with patch('batch.directory_bytes', side_effect=lambda path: batch.BUDGET if path == run_root else 0):
                     with self.assertRaisesRegex(RuntimeError, 'Storage guard'):
                         batch.storage()

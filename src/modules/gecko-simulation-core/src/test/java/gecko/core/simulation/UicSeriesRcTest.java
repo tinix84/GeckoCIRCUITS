@@ -77,12 +77,8 @@ class UicSeriesRcTest {
     }
 
     @Test
-    void rejectsIncompatibleTopologyAndExplicitOperatingPointBeforeExecution() {
+    void rejectsAnExplicitOperatingPointBeforeExecution() {
         var prep = new CircuitPreparation();
-        var conflicting = new SpiceImporter().convert(
-                "V1 supply 0 1\nR1 supply 0 1k\nC1 supply 0 1u\n.tran 1u 2u uic", "conflict.cir");
-        assertInstanceOf(PreparationResult.Rejected.class,
-                prep.prepare(prep.capture(conflicting), PreparationRequest.defaults()));
         var source = new SpiceImporter().convert(deck(0) + "\n.tran 1u 2u uic", "uic.cir");
         var dc = new PreparationRequest(new SolverOverrides(null, null, null,
                 SolverFeatures.none().withDcOperatingPoint(true)), Map.of());
@@ -97,13 +93,8 @@ class UicSeriesRcTest {
         var prep = new CircuitPreparation();
         var snapshot = prep.capture(model);
         var requests = java.util.List.of(
-                new PreparationRequest(new SolverOverrides(gecko.core.allg.SolverType.SOLVER_TRZ, null, null), Map.of()),
-                new PreparationRequest(new SolverOverrides(null, null, null, SolverFeatures.none().withZeroCrossing(true)), Map.of()),
                 new PreparationRequest(new SolverOverrides(null, null, null,
-                        SolverFeatures.none().withPeriodicSteadyState(new gecko.core.allg.PeriodicSteadyStateSettings(1e-6))), Map.of()),
-                new PreparationRequest(new SolverOverrides(null, null, null,
-                        SolverFeatures.none().withAdaptiveStep(new gecko.core.allg.AdaptiveStepSettings())), Map.of()),
-                new PreparationRequest(SolverOverrides.none(), Map.of("R1.resistance", 0.0)));
+                        SolverFeatures.none().withPeriodicSteadyState(new gecko.core.allg.PeriodicSteadyStateSettings(2e-6))), Map.of()));
         for (var request : requests) {
             var rejected = assertInstanceOf(PreparationResult.Rejected.class, prep.prepare(snapshot, request));
             assertTrue(rejected.report().diagnostics().stream().anyMatch(d -> "transientUic".equals(d.parameterPath())),
@@ -125,25 +116,36 @@ class UicSeriesRcTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "V1 supply 0 PULSE(0 1 0 1n 1n 1m 2m)\nR1 supply out 1k\nC1 out 0 1u",
-            "I1 supply 0 1m\nR1 supply out 1k\nC1 out 0 1u",
-            "V1 supply 0 1\nI1 supply out 1m\nC1 out 0 1u",
+            "V1 supply 0 PULSE(0 1 0 1n 1n 1m 2m)\nR1 supply out 1k\nC1 out 0 1u IC=.25",
+            "I1 0 supply 1m\nR1 supply out 1k\nC1 out 0 1u",
             "V1 supply 0 1\nR1 supply out 1k\nR2 out 0 1k",
-            "V1 supply 0 1\nC1 out 0 1u",
+            "V1 supply 0 1\nR1 supply out 1k\nL1 out 0 1m IC=1m",
             "V1 0 supply 1\nR1 supply out 1k\nC1 out 0 1u",
-            "V1 supply 0 1\nR1 supply out 1k\nC1 0 out 1u",
-            "V1 supply out 1\nR1 supply out 1k\nC1 out 0 1u",
-            "V1 supply 0 1\nR1 supply out 1k\nC1 out supply 1u",
-            "V1 supply 0 1\nR1 out supply 1k\nC1 out 0 1u",
-            "V1 supply 0 1\nR1 supply 0 1k\nC1 out 0 1u"
+            "V1 supply 0 1\nR1 out supply 1k\nC1 out 0 1u"
     })
-    void rejectsSourcesOrSignedTopologiesOutsideThePreparedRcContract(String circuit) {
-        var model = new SpiceImporter().convert(circuit + "\n.tran 1u 2u uic", "unsupported.cir");
+    void startsAnotherUicCircuitLikeARunWithoutUic(String circuit) {
         var prep = new CircuitPreparation();
-        var rejected = assertInstanceOf(PreparationResult.Rejected.class,
-                prep.prepare(prep.capture(model), PreparationRequest.defaults()));
-        assertTrue(rejected.report().diagnostics().stream().anyMatch(d -> "transientUic".equals(d.parameterPath())),
-                rejected.report().diagnostics().toString());
+        var runs = new ArrayList<ArrayList<double[]>>();
+        for (String option : java.util.List.of("", " uic")) {
+            var model = new SpiceImporter().convert(circuit + "\n.tran 1u 4u" + option, "other.cir");
+            assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+            var trace = new ArrayList<double[]>();
+            var engine = new HeadlessSimulationEngine();
+            engine.setStepTraceListener((time, volts, currents, netlist) -> {
+                var row = new double[1 + volts.length + currents.length];
+                row[0] = time;
+                System.arraycopy(volts, 0, row, 1, volts.length);
+                System.arraycopy(currents, 0, row, 1 + volts.length, currents.length);
+                trace.add(row);
+            });
+            var ready = assertInstanceOf(PreparationResult.Ready.class,
+                    prep.prepare(prep.capture(model), PreparationRequest.defaults()));
+            var result = engine.runSimulation(ready.execution(), ExecutionOptions.defaults(), () -> false);
+            assertTrue(result.isSuccess(), result.getErrorMessage());
+            runs.add(trace);
+        }
+        assertEquals(runs.getFirst().size(), runs.getLast().size());
+        for (int i = 0; i < runs.getFirst().size(); i++) assertArrayEquals(runs.getFirst().get(i), runs.getLast().get(i));
     }
 
     @Test
