@@ -17,12 +17,14 @@ public final class RateLimitFilter extends OncePerRequestFilter {
     private final RateLimitProperties properties;
     private final Clock clock;
     private final RateLimitStore store;
+    private final ApiKeyProperties apiKeys;
 
-    public RateLimitFilter(RateLimitProperties properties, Clock clock) {
-        this(properties, clock, new RateLimitStore.InMemory());
+    public RateLimitFilter(RateLimitProperties properties, Clock clock, ApiKeyProperties apiKeys) {
+        this(properties, clock, new RateLimitStore.InMemory(), apiKeys);
     }
 
-    RateLimitFilter(RateLimitProperties properties, Clock clock, RateLimitStore store) {
+    RateLimitFilter(RateLimitProperties properties, Clock clock, RateLimitStore store, ApiKeyProperties apiKeys) {
+        this.apiKeys = apiKeys;
         this.store = store;
         this.properties = properties;
         this.clock = clock;
@@ -38,7 +40,10 @@ public final class RateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String key = request.getHeader(ApiKeyAuthFilter.API_KEY_HEADER);
-        String client = key == null || key.isBlank() ? "ip:" + request.getRemoteAddr() : "key:" + ApiIdentity.keyId(key);
+        // This filter runs before authentication, so only a configured key selects its own budget.
+        // isValidKey() is not usable here because it accepts every key when authentication is off.
+        String client = key != null && apiKeys.getKeys().contains(key)
+                ? "key:" + ApiIdentity.keyId(key) : "ip:" + request.getRemoteAddr();
         String path = ApiKeyAuthFilter.requestPath(request);
         boolean submission = request.getMethod().equals("POST")
                 && (path.equals("/api/v1/simulations") || path.equals("/api/v1/simulations/batch"));
