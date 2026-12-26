@@ -57,8 +57,9 @@ FINE_REFERENCE = {'333', '346'}
 # fails the comparison of time points passes if the period and the amplitude of its cycles agree.
 OSCILLATORS = {'461', '462'}
 # User decision on #228: the root sheet of these circuits declares no switching period. An averaged model does not
-# switch, so its comparison period is 1/100 of the recording. The root voltages of 449 do not switch either. A circuit that sets its own frequency uses the median
-# cycle of its LTspice recording. Gecko never supplies the period, so it cannot change its own limits.
+# switch, so its comparison period is 1/100 of the recording. The root voltages of 449 do not switch either.
+# A circuit that sets its own frequency uses the median cycle of its LTspice recording. Gecko never supplies the
+# period, so it cannot change its own limits.
 NOT_SWITCHING = {'025', '200', '248', '249', '252', '253', '256', '257', '290', '291', '309', '313', '449'}
 VARIABLE_FREQUENCY = {'027', '028', '029', '030', '225', '226', '227', '250', '447', '448'}
 LEAST_CYCLES = 3  # A trace with fewer cycles does not give a period.
