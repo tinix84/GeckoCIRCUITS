@@ -103,7 +103,9 @@ public final class SubcircuitBlock extends AbstractSpecialBlock {
             @Override
             public void actionPerformed(final ActionEvent event) {
                 for (SubCircuitTerminable terminal : _myTerminals) {
-                    if (terminal instanceof AbstractCircuitTerminal imported && imported.importedBlockOffset() != null) continue;
+                    if (terminal instanceof AbstractCircuitTerminal imported && imported.importedBlockOffset() != null) {
+                        continue;
+                    }
                     if (terminal.getTerminalLocation() == EnumTerminalLocation.RIGHT) {
                         final TerminalSubCircuitBlock term = terminal.getBlockTerminal();
                         term.setRelativePosition(_blockSizeX.getValue(), term.getRelativeY());
@@ -116,7 +118,9 @@ public final class SubcircuitBlock extends AbstractSpecialBlock {
             @Override
             public void actionPerformed(final ActionEvent event) {
                 for (SubCircuitTerminable terminal : _myTerminals) {
-                    if (terminal instanceof AbstractCircuitTerminal imported && imported.importedBlockOffset() != null) continue;
+                    if (terminal instanceof AbstractCircuitTerminal imported && imported.importedBlockOffset() != null) {
+                        continue;
+                    }
                     if (terminal.getTerminalLocation() == EnumTerminalLocation.BOTTOM) {
                         final TerminalSubCircuitBlock term = terminal.getBlockTerminal();
                         term.setRelativePosition(term.getRelativeX(), _blockSizeY.getValue());
@@ -125,19 +129,20 @@ public final class SubcircuitBlock extends AbstractSpecialBlock {
             }
         });
 
-        _myCircuitSheet._worksheetSize._worksheetDimension.addModelListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                int newX = _myCircuitSheet._worksheetSize._worksheetDimension.getValue().x;
-                if(newX != _sheetSizeX.getValue()) {
-                    _sheetSizeX.setUserValue(newX);
-                }
-                int newY = _myCircuitSheet._worksheetSize._worksheetDimension.getValue().y;
-                if(newY != _sheetSizeY.getValue()) {
-                    _sheetSizeY.setUserValue(newY);
-                }
-            }
-        });
+        _myCircuitSheet._worksheetSize._worksheetDimension.addModelListener(
+                new ActionListener() {
+                    @Override
+                    public void actionPerformed(ActionEvent e) {
+                        int newX = _myCircuitSheet._worksheetSize._worksheetDimension.getValue().x;
+                        if (newX != _sheetSizeX.getValue()) {
+                            _sheetSizeX.setUserValue(newX);
+                        }
+                        int newY = _myCircuitSheet._worksheetSize._worksheetDimension.getValue().y;
+                        if (newY != _sheetSizeY.getValue()) {
+                            _sheetSizeY.setUserValue(newY);
+                        }
+                    }
+                });
 
         _sheetSizeX.addActionListener(new ActionListener() {
             @Override
@@ -167,7 +172,9 @@ public final class SubcircuitBlock extends AbstractSpecialBlock {
 
     public boolean areTerminalPositionsOK() {
         System.err.println("Warning: Terminal position check disabled!");
-        if(1>0) { return true; }
+        if (1 > 0) {
+            return true;
+        }
         for (SubCircuitTerminable terminal1 : _myTerminals) {
             for (SubCircuitTerminable terminal2 : _myTerminals) {
                 if (!terminal1.equals(terminal2) && TerminalToWrap.sameBlockPosition(terminal1, terminal2)) {
@@ -436,7 +443,7 @@ public final class SubcircuitBlock extends AbstractSpecialBlock {
                     HierarchyMetadataCodec.decodeOccurrence(tokenMap.readDataLine(HierarchyMetadataCodec.OCCURRENCE, ""))));
         }
 
-        if(tokenMap.containsToken("sheetSizeX")) {
+        if (tokenMap.containsToken("sheetSizeX")) {
             _sheetSizeX.setValueWithoutUndo(tokenMap.readDataLine("sheetSizeX", _sheetSizeX.getValue()));
             _sheetSizeY.setValueWithoutUndo(tokenMap.readDataLine("sheetSizeY", _sheetSizeY.getValue()));
         }
@@ -449,7 +456,9 @@ public final class SubcircuitBlock extends AbstractSpecialBlock {
     protected void exportAsciiIndividual(StringBuffer ascii) {
         super.exportAsciiIndividual(ascii);
         var call = getHierarchyCall();
-        if (call != null) ascii.append('\n').append(HierarchyMetadataCodec.OCCURRENCE).append(' ')
-                .append(HierarchyMetadataCodec.encode(call));
+        if (call != null) {
+            ascii.append('\n').append(HierarchyMetadataCodec.OCCURRENCE).append(' ')
+                    .append(HierarchyMetadataCodec.encode(call));
+        }
     }
 }

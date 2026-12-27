@@ -53,6 +53,15 @@ public final class CircuitPreparation {
      * @return the effective circuit and readiness report, or a rejection report
      */
     public PreparationResult prepare(CircuitSnapshot base, PreparationRequest request) {
+        return prepare(base, request, false);
+    }
+
+    /** Applies edits to the saved configuration of the circuit. */
+    public PreparationResult prepareForSave(CircuitSnapshot base, PreparationRequest request) {
+        return prepare(base, request, true);
+    }
+
+    private PreparationResult prepare(CircuitSnapshot base, PreparationRequest request, boolean saveEdits) {
         var model = base.toModel();
         if (model.getAcSettings() != null) {
             if (model.isTransientUic()) {
@@ -79,7 +88,7 @@ public final class CircuitPreparation {
         List<Diagnostic> diagnostics = new ArrayList<>();
         List<Diagnostic> overrideDiagnostics;
         try {
-            overrideDiagnostics = CircuitConfiguration.apply(model, request.parameters());
+            overrideDiagnostics = CircuitConfiguration.apply(model, request.parameters(), saveEdits);
         } catch (IllegalArgumentException error) {
             if (!hierarchy) throw error;
             return new PreparationResult.Rejected(new ReadinessReport(ReadinessReport.Outcome.INVALID,
@@ -191,6 +200,12 @@ public final class CircuitPreparation {
         }
         var diagnostics = new ArrayList<Diagnostic>();
         AcExecutionPlan plan = null;
+        // Before the plan: a hierarchy document reaches the same rejection.
+        for (var component : model.getThermalComponents()) {
+            diagnostics.add(new Diagnostic("UNSUPPORTED_DOMAIN", Diagnostic.Category.CAPABILITY, Diagnostic.Severity.ERROR,
+                    "AC analysis does not support THERMAL elements.", "THERMAL", component.getName(), null,
+                    component.getSourceLocation()));
+        }
         try {
             if (model.getHierarchy() == null) model = snapshot.executionModel();
             plan = new AcExecutionPlan(model);

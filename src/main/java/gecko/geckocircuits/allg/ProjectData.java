@@ -46,17 +46,25 @@ import java.io.StringReader;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.*;
+import java.util.stream.Collectors;
 import javax.swing.JOptionPane;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 // Helper class: Format for project data storage
-@SuppressFBWarnings(value = {"MS_CANNOT_BE_FINAL", "EI_EXPOSE_REP2", "PA_PUBLIC_PRIMITIVE_ATTRIBUTE", "SE_TRANSIENT_FIELD_NOT_RESTORED"},
-        justification = "readFileVersion is intentionally mutable; constructor stores external references; public fields for file format serialization compatibility; transient fields are repopulated during project load")
+@SuppressFBWarnings(
+        value = {
+            "MS_CANNOT_BE_FINAL",
+            "EI_EXPOSE_REP2",
+            "PA_PUBLIC_PRIMITIVE_ATTRIBUTE",
+            "SE_TRANSIENT_FIELD_NOT_RESTORED"
+        },
+        justification =
+                "readFileVersion is intentionally mutable; constructor stores external references; public fields for file format serialization compatibility; transient fields are repopulated during project load")
 public final class ProjectData implements Serializable {
     private transient AcDocumentSettings acSettings;
     private transient List<ParameterDefinition> rootParameterDefinitions = List.of();
     private transient gecko.core.io.CircuitHierarchy hierarchy;
-    private transient java.util.Map<Long, java.util.Map<String, String>> hierarchyScopes = java.util.Map.of();
+    private transient Map<Long, Map<String, String>> hierarchyScopes = Map.of();
 
     public gecko.core.io.CircuitHierarchy getHierarchy() { return hierarchy; }
     private transient AcProvenance acProvenance;
@@ -101,7 +109,8 @@ public final class ProjectData implements Serializable {
     public int sizeX = 30;
     public int sizeY = 30;
     public static final String SEPARATOR_ASCII_STRINGARRAY = "/";
-    // NULL-Symbol ("") fuer Labels --> notwendig, weil " " als Separator bei der ASCII-Speicherung genutzt wird, und "" schwer zum Wiederherstellen ist
+    // NULL-Symbol ("") fuer Labels --> notwendig, weil " " als Separator bei der ASCII-Speicherung
+    // genutzt wird, und "" schwer zum Wiederherstellen ist
     public static final String NIX = "NIX_NIX_NIX";
     public List<String> _optimizerNames = new ArrayList<String>();
     public List<Double> _optimizerData = new ArrayList<Double>();
@@ -116,7 +125,9 @@ public final class ProjectData implements Serializable {
         this.acSettings = se.getAcSettings();
         this.rootParameterDefinitions = se.getRootParameterDefinitions();
         this.hierarchy = se.getHierarchy();
-        if (hierarchy != null) this.hierarchyScopes = se.inspectHierarchy().parameterScopes(se.rootParameterMap());
+        if (hierarchy != null) {
+            this.hierarchyScopes = se.inspectHierarchy().parameterScopes(se.rootParameterMap());
+        }
         this.acProvenance = se.getAcProvenance();
         this.conversionIssues = se.getConversionIssues();
         this.runSettings = solverSettings.toRunSettings().requireOutputStart();
@@ -162,14 +173,16 @@ public final class ProjectData implements Serializable {
         if (!reading.invalid().isEmpty()) {
             throw new IllegalArgumentException(reading.invalid().stream()
                     .map(bad -> "The saved run setting " + bad.key() + " on line " + bad.line() + " is not valid or is repeated.")
-                    .collect(java.util.stream.Collectors.joining("\n")));
+                    .collect(Collectors.joining("\n")));
         }
         reading.settings().requireOutputStart();
     }
 
     static Map<Long, double[]> preflightRequiredAc(String[] ascii, String modelFileName) {
         var tokens = new TokenMap(ascii, true);
-        if (!tokens.containsToken(AcMetadataCodec.SETTINGS)) return Map.of();
+        if (!tokens.containsToken(AcMetadataCodec.SETTINGS)) {
+            return Map.of();
+        }
         boolean validate = false;
         if (tokens.containsToken(HierarchyMetadataCodec.DOCUMENT)) {
             var hierarchy = HierarchyMetadataCodec.decodeDocument(tokens.readDataLine(HierarchyMetadataCodec.DOCUMENT, ""));
@@ -182,7 +195,9 @@ public final class ProjectData implements Serializable {
                     && AcMetadataCodec.decodeComponent(block.readDataLine(AcMetadataCodec.COMPONENT, ""))
                             .law() instanceof gecko.core.ac.AcComponent.IdealDiode;
         }
-        if (!validate) return Map.of();
+        if (!validate) {
+            return Map.of();
+        }
         try (var reader = new BufferedReader(new StringReader(String.join("\n", ascii)))) {
             var sourceName = modelFileName == null ? "native circuit" : modelFileName;
             var model = new CircuitFileParser().parse(reader, sourceName);
@@ -227,10 +242,10 @@ public final class ProjectData implements Serializable {
                 tokens.readDataLine(AcMetadataCodec.PROVENANCE, "")).origin().tested()) {
             throw new IllegalArgumentException("Open the profiled ASC as a separate circuit document.");
         }
-        if (tokens.containsToken(gecko.core.io.HierarchyMetadataCodec.DOCUMENT)
-                || tokens.containsToken(gecko.core.io.HierarchyMetadataCodec.MEMBER)
-                || tokens.containsToken(gecko.core.io.HierarchyMetadataCodec.OCCURRENCE)
-                || tokens.containsToken(gecko.core.io.HierarchyMetadataCodec.BOUNDARY_LOCATION)) {
+        if (tokens.containsToken(HierarchyMetadataCodec.DOCUMENT)
+                || tokens.containsToken(HierarchyMetadataCodec.MEMBER)
+                || tokens.containsToken(HierarchyMetadataCodec.OCCURRENCE)
+                || tokens.containsToken(HierarchyMetadataCodec.BOUNDARY_LOCATION)) {
             throw new IllegalArgumentException("Open the imported hierarchy as a separate circuit document.");
         }
     }
@@ -259,10 +274,14 @@ public final class ProjectData implements Serializable {
             if (elem instanceof AbstractBlockInterface block) {
                 long sheet = block.getParentCircuitSheet() instanceof gecko.geckocircuits.control.SubCircuitSheet child
                         ? child._subBlock.getUniqueObjectIdentifier() : 0;
-                if (hierarchy == null) block.exportASCII(asc, acSettings);
-                else block.exportScopedAcASCII(asc, hierarchyScopes.get(sheet), acSettings != null);
+                if (hierarchy == null) {
+                    block.exportASCII(asc, acSettings);
+                } else {
+                    block.exportScopedAcASCII(asc, hierarchyScopes.get(sheet), acSettings != null);
+                }
+            } else {
+                elem.exportASCII(asc);
             }
-            else elem.exportASCII(asc);
             elementCounter++;
         }
 
@@ -284,14 +303,22 @@ public final class ProjectData implements Serializable {
         //------------------
         // Simulations-Einstellungen:
         runSettings.appendTo(asc);
-        if (acSettings != null) asc.append('\n').append(AcMetadataCodec.SETTINGS).append(' ')
-                .append(AcMetadataCodec.encode(acSettings));
-        if (!rootParameterDefinitions.isEmpty()) asc.append('\n').append(HierarchyMetadataCodec.ROOT_PARAMETERS).append(' ')
-                .append(HierarchyMetadataCodec.encodeRootParameters(rootParameterDefinitions));
-        if (hierarchy != null) asc.append('\n').append(gecko.core.io.HierarchyMetadataCodec.DOCUMENT).append(' ')
-                .append(gecko.core.io.HierarchyMetadataCodec.encode(hierarchy));
-        if (acProvenance != null) asc.append('\n').append(AcMetadataCodec.PROVENANCE).append(' ')
-                .append(AcMetadataCodec.encode(acProvenance));
+        if (acSettings != null) {
+            asc.append('\n').append(AcMetadataCodec.SETTINGS).append(' ')
+                    .append(AcMetadataCodec.encode(acSettings));
+        }
+        if (!rootParameterDefinitions.isEmpty()) {
+            asc.append('\n').append(HierarchyMetadataCodec.ROOT_PARAMETERS).append(' ')
+                    .append(HierarchyMetadataCodec.encodeRootParameters(rootParameterDefinitions));
+        }
+        if (hierarchy != null) {
+            asc.append('\n').append(HierarchyMetadataCodec.DOCUMENT).append(' ')
+                    .append(HierarchyMetadataCodec.encode(hierarchy));
+        }
+        if (acProvenance != null) {
+            asc.append('\n').append(AcMetadataCodec.PROVENANCE).append(' ')
+                    .append(AcMetadataCodec.encode(acProvenance));
+        }
         asc.append("\npath ").append(modelPath);
         //
         asc.append("\n\ndpix ").append(dpix);
@@ -352,14 +379,16 @@ public final class ProjectData implements Serializable {
             acSettings = AcMetadataCodec.decodeSettings(tokenMap.readDataLine(AcMetadataCodec.SETTINGS, ""));
         }
         if (tokenMap.containsToken(HierarchyMetadataCodec.ROOT_PARAMETERS)) {
-            if (acSettings != null) throw new IllegalArgumentException("Use one root parameter definition field.");
+            if (acSettings != null) {
+                throw new IllegalArgumentException("Use one root parameter definition field.");
+            }
             rootParameterDefinitions = HierarchyMetadataCodec.decodeRootParameters(
                     tokenMap.readDataLine(HierarchyMetadataCodec.ROOT_PARAMETERS, ""));
             gecko.core.io.CircuitHierarchy.parameters(rootParameterDefinitions);
         }
-        String hierarchyToken = gecko.core.io.HierarchyMetadataCodec.DOCUMENT;
+        String hierarchyToken = HierarchyMetadataCodec.DOCUMENT;
         if (tokenMap.containsToken(hierarchyToken)) {
-            hierarchy = gecko.core.io.HierarchyMetadataCodec.decodeDocument(tokenMap.readDataLine(hierarchyToken, ""));
+            hierarchy = HierarchyMetadataCodec.decodeDocument(tokenMap.readDataLine(hierarchyToken, ""));
         }
         if (tokenMap.containsToken(AcMetadataCodec.PROVENANCE)) {
             acProvenance = AcMetadataCodec.decodeProvenance(tokenMap.readDataLine(AcMetadataCodec.PROVENANCE, ""));
@@ -454,7 +483,7 @@ public final class ProjectData implements Serializable {
             _optimizerData = tokenMap.readDataLineDoubleArray("optimizerValue[]");
         }
 
-        if(_optimizer != null) {
+        if (_optimizer != null) {
             _optimizer.clearAndInitializeWithoutUndo(_optimizerNames, _optimizerData);
         }
 
@@ -462,7 +491,7 @@ public final class ProjectData implements Serializable {
             _scripterCode = tokenMap.createSubBlock("<scripterCode>", "<\\scripterCode>");
             _scripterImports = tokenMap.createSubBlock("<scripterImports>", "<\\scripterImports>");
             _scripterDeclarations = tokenMap.createSubBlock("<scripterDeclarations>", "<\\scripterDeclarations>");
-            if(tokenMap.containsToken("<extraScriptSourceFiles>")) {
+            if (tokenMap.containsToken("<extraScriptSourceFiles>")) {
                 _scripterExtraFiles = tokenMap.createSubBlock("<extraScriptSourceFiles>", "<\\extraScriptSourceFiles>");
             }
         }
@@ -520,13 +549,17 @@ public final class ProjectData implements Serializable {
             int typ = elementLKMap.readDataLine("typ", -1);
             var savedPwl = SavedPwlResources.source(elementLKMap.getLines(),
                     typ == CircuitTyp.LK_U.getTypeNumber() || typ == CircuitTyp.LK_I.getTypeNumber());
-            if (savedPwl != null) savedPwlSources.add(savedPwl);
+            if (savedPwl != null) {
+                savedPwlSources.add(savedPwl);
+            }
             AbstractBlockInterface newBlock = AbstractTypeInfo.fabricFromFile(CircuitTyp.getFromIntNumber(typ), elementLKMap);
             var values = validatedAcValues.get(newBlock.getUniqueObjectIdentifier());
             var ac = newBlock.getAcComponent();
             if (values != null && ac != null) {
                 double[] staged = newBlock.getParameter().clone();
-                for (int slot : ac.law().nativeSlots()) staged[slot] = values[slot];
+                for (int slot : ac.law().nativeSlots()) {
+                    staged[slot] = values[slot];
+                }
                 newBlock.setParameterWithoutUnDo(staged);
             }
             _allSheetComponents.add(newBlock);
@@ -716,7 +749,7 @@ public final class ProjectData implements Serializable {
 
     @SuppressWarnings("unchecked")
     public static void appendAsString(StringBuffer ascii, List<? extends Object> wert) {
-        if(!wert.isEmpty() && wert.get(0) instanceof String) {
+        if (!wert.isEmpty() && wert.get(0) instanceof String) {
             appendStringArray(ascii, (List<String>)wert);
             return;
         }

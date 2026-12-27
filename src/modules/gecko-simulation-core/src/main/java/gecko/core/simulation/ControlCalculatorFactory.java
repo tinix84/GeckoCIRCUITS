@@ -283,6 +283,15 @@ public class ControlCalculatorFactory {
         // Step 4: Build probe/gate/scope mappings
         for (CalculatorEntry entry : entries) {
             int type = entry.component.getType();
+            if (type == ProbeReference.TYPE) {
+                var references = ProbeReference.parse(entry.component.getParameterStrings());
+                for (int port = 0; port < references.size(); port++) {
+                    var reference = references.get(port);
+                    int element = reference.resolve(electricalNetlist);
+                    mapping.addComponentProbe(entry.calculator, port, element, reference.quantity());
+                }
+                continue;
+            }
             if (type == TEMP_TYPE) {
                 addTemperatureProbe(model, topology, thermalNetlist, entry, mapping);
                 continue;
@@ -516,19 +525,22 @@ public class ControlCalculatorFactory {
         }
     }
 
+    /** The one thermal component whose saved identifier equals the saved reference, or null when none or several match. */
     private static CircuitModel.ComponentData coupledThermal(CircuitModel model, CircuitModel.ComponentData control) {
         String reference = control.getImportTokens().get("coupledReferenceID[]");
         if (reference != null && !reference.isBlank()) {
-            try {
-                long identifier = Long.parseLong(reference.trim().split("\\s+")[0]);
-                for (var thermal : model.getThermalComponents()) {
-                    if (thermal.getParameters().get("uniqueObjectIdentifier") instanceof Number number
-                            && number.longValue() == identifier) return thermal;
+            long identifier;
+            try { identifier = Long.parseLong(reference.trim().split("\\s+")[0]); }
+            catch (NumberFormatException ignored) { return null; }
+            CircuitModel.ComponentData match = null;
+            for (var thermal : model.getThermalComponents()) {
+                if (thermal.getParameters().get("uniqueObjectIdentifier") instanceof Number number
+                        && number.longValue() == identifier) {
+                    if (match != null) return null;
+                    match = thermal;
                 }
-            } catch (NumberFormatException ignored) {
-                return null;
             }
-            return null;
+            return match;
         }
         String[] names = control.getParameterStrings();
         if (names.length > 0) {

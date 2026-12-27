@@ -232,8 +232,9 @@ public class DomainCoupler {
                     params[PARAM_GATE] = (gateValue > 0.5) ? 1.0 : 0.0;
                     break;
                 default:
-                    break;
+                    continue;
             }
+            circuitNetlist.recordConsumedGateCommand(switchIndex, gateValue > 0.5);
 
             if (params[0] != oldR) {
                 anyChanged = true;
@@ -268,6 +269,16 @@ public class DomainCoupler {
             double vA = (nodeA > 0 && nodeA < nodeVoltages.length) ? nodeVoltages[nodeA] : 0.0;
             double vB = (nodeB > 0 && nodeB < nodeVoltages.length) ? nodeVoltages[nodeB] : 0.0;
             probe.getCalculator()._outputSignal[0][0] = vA - vB;
+        }
+
+        for (var probe : controlBlockMapping.componentProbes()) {
+            int element = probe.element();
+            probe.calculator()._outputSignal[probe.output()][0] = switch (probe.quantity()) {
+                case CURRENT -> componentCurrents[element];
+                case VOLTAGE -> nodeVoltages[circuitNetlist.getNodeX(element)]
+                        - nodeVoltages[circuitNetlist.getNodeY(element)];
+                case STATE -> ProbeReference.diodeState(circuitNetlist.getParameter(element));
+            };
         }
 
         // AMP probes: I = iALT[elementIndex]

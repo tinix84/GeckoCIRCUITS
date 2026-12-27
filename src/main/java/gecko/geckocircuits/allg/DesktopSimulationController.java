@@ -113,19 +113,27 @@ public final class DesktopSimulationController {
         currentHost = null;
     }
 
-    boolean hasCoreExecution() { return coreExecution; }
+    boolean hasCoreExecution() {
+        return coreExecution;
+    }
 
     double getCurrentTime() {
         SessionHost host = currentHost;
-        if (host == null) return completedTime;
+        if (host == null) {
+            return completedTime;
+        }
         SimulationSession.Status status = host.status();
         return scriptExecution == null ? status.time() : status.nextTime();
     }
 
-    boolean hasAsyncExecution() { return asyncExecution != null; }
+    boolean hasAsyncExecution() {
+        return asyncExecution != null;
+    }
 
     void requireExplicitLegacySourceSupport() {
-        if (selectedBackend() == Backend.LEGACY) NetListContainer.requireLegacySourceSupport(editor);
+        if (selectedBackend() == Backend.LEGACY) {
+            NetListContainer.requireLegacySourceSupport(editor);
+        }
     }
 
     private static Backend selectedBackend() {
@@ -135,10 +143,14 @@ public final class DesktopSimulationController {
     /** Initializes a script-owned core session without advancing its first step. */
     boolean initializeScript(SolverSettings settings, double dt, double end) throws Exception {
         Backend backend = selectedBackend();
-        if (backend == Backend.LEGACY) return false;
+        if (backend == Backend.LEGACY) {
+            return false;
+        }
         Route route = route(editor, settings);
         String circuit = route.circuit();
-        if (!route.core()) return fallback(backend, circuit, route);
+        if (!route.core()) {
+            return fallback(backend, circuit, route);
+        }
         if (SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException("Script simulation initialization must run outside the Swing event thread");
         }
@@ -151,7 +163,9 @@ public final class DesktopSimulationController {
             Consumer<ContainerStatus> origin = NetzlisteCONTROL.globalData.captureStatusUpdater();
             int[] rows = new int[NetzlisteCONTROL.globalData.getRowLength()];
             String missingSignal = unmappedSignal(coreRows(host, true), rows);
-            if (missingSignal != null) return fallback(backend, circuit, "SIGNAL_MAP:" + missingSignal);
+            if (missingSignal != null) {
+                return fallback(backend, circuit, "SIGNAL_MAP:" + missingSignal);
+            }
             netlist._nlControl.doMemorInits(dt);
             LegacySimulationFrontend presentation = new LegacySimulationFrontend(() -> true);
             presentation.prepare(netlist, () -> true, true).run();
@@ -167,7 +181,9 @@ public final class DesktopSimulationController {
         } finally {
             if (!published) {
                 host.close();
-                if (netlist != null) cancelExporters(netlist);
+                if (netlist != null) {
+                    cancelExporters(netlist);
+                }
             }
         }
     }
@@ -183,14 +199,18 @@ public final class DesktopSimulationController {
 
     double externalStepWidth() {
         CoreScriptExecution execution = scriptExecution;
-        if (execution == null) throw new IllegalStateException("No core external simulation is active");
+        if (execution == null) {
+            throw new IllegalStateException("No core external simulation is active");
+        }
         return execution.dt;
     }
 
     void externalStep(double time) throws Exception {
         requireOffEventThread();
         CoreScriptExecution execution = scriptExecution;
-        if (execution == null) throw new IllegalStateException("No core external simulation is active");
+        if (execution == null) {
+            throw new IllegalStateException("No core external simulation is active");
+        }
         SessionHost host = execution.host;
         if (!execution.warnedExternalTime && Math.abs(time - host.status().nextTime()) > execution.dt / 2) {
             execution.warnedExternalTime = true;
@@ -241,7 +261,9 @@ public final class DesktopSimulationController {
     void scriptStep(double dt, double end) throws Exception {
         requireOffEventThread();
         CoreScriptExecution execution = scriptExecution;
-        if (execution == null) throw new IllegalStateException("No core script simulation is active");
+        if (execution == null) {
+            throw new IllegalStateException("No core script simulation is active");
+        }
         double current = execution.host.status().nextTime();
         if (current + dt > end) {
             throw new Exception("Specified end of simulation reached! Cannot simulate another step.");
@@ -253,7 +275,9 @@ public final class DesktopSimulationController {
     void scriptRunUntil(double target) throws Exception {
         requireOffEventThread();
         CoreScriptExecution execution = scriptExecution;
-        if (execution == null) throw new IllegalStateException("No core script simulation is active");
+        if (execution == null) {
+            throw new IllegalStateException("No core script simulation is active");
+        }
         SimulationSession.Status status = execution.host.status();
         while (status.nextTime() <= target && status.state() != SimulationSession.State.COMPLETED) {
             if (status.state() == SimulationSession.State.FAILED) {
@@ -289,8 +313,12 @@ public final class DesktopSimulationController {
             throw new IllegalStateException("Timed out waiting for the core script simulation command", timeout);
         } catch (ExecutionException failure) {
             Throwable cause = failure.getCause();
-            if (cause instanceof Exception exception) throw exception;
-            if (cause instanceof Error error) throw error;
+            if (cause instanceof Exception exception) {
+                throw exception;
+            }
+            if (cause instanceof Error error) {
+                throw error;
+            }
             throw new IllegalStateException("Core script simulation command failed", cause);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -304,7 +332,9 @@ public final class DesktopSimulationController {
 
     private void retireScriptForReplacement() {
         CoreScriptExecution execution = scriptExecution;
-        if (execution == null) return;
+        if (execution == null) {
+            return;
+        }
         scriptExecution = null;
         execution.host.close();
         drainScriptSamples(execution);
@@ -319,7 +349,9 @@ public final class DesktopSimulationController {
 
     SimulationSession.Status getCoreStatus() {
         CoreAsyncExecution run = asyncExecution;
-        if (run != null) return run.host.status();
+        if (run != null) {
+            return run.host.status();
+        }
         CoreScriptExecution script = scriptExecution;
         return script == null ? null : script.host.status();
     }
@@ -327,10 +359,14 @@ public final class DesktopSimulationController {
     /** Returns false when GUI execution must use the legacy backend. */
     boolean startAsync(SolverSettings settings) throws Exception {
         Backend backend = selectedBackend();
-        if (backend == Backend.LEGACY) return false;
+        if (backend == Backend.LEGACY) {
+            return false;
+        }
         Route route = route(editor, settings);
         String circuit = route.circuit();
-        if (!route.core()) return fallback(backend, circuit, route);
+        if (!route.core()) {
+            return fallback(backend, circuit, route);
+        }
 
         SessionHost host = SessionHost.open(route.ready().execution(), ExecutionOptions.defaults());
         NetListContainer netlist = null;
@@ -372,8 +408,12 @@ public final class DesktopSimulationController {
             return true;
         } finally {
             if (!published) {
-                if (host.status().state() != SimulationSession.State.CLOSED) host.close();
-                if (netlist != null) cancelExporters(netlist);
+                if (host.status().state() != SimulationSession.State.CLOSED) {
+                    host.close();
+                }
+                if (netlist != null) {
+                    cancelExporters(netlist);
+                }
                 if (statusStarted && origin != null) {
                     Consumer<ContainerStatus> capturedOrigin = origin;
                     LegacySimulationFrontend.onEventThread(() -> capturedOrigin.accept(ContainerStatus.DELETED));
@@ -387,26 +427,36 @@ public final class DesktopSimulationController {
 
     boolean pauseAsync() {
         CoreAsyncExecution run = asyncExecution;
-        if (run == null) return false;
+        if (run == null) {
+            return false;
+        }
         SimulationSession.State state = run.host.status().state();
-        if (state == SimulationSession.State.RUNNING || state == SimulationSession.State.READY) run.host.pause();
+        if (state == SimulationSession.State.RUNNING || state == SimulationSession.State.READY) {
+            run.host.pause();
+        }
         return true;
     }
 
     boolean continueAsync(SolverSettings settings) {
         CoreAsyncExecution run = asyncExecution;
-        if (run == null) return false;
+        if (run == null) {
+            return false;
+        }
         LegacySimulationFrontend.onEventThread(() -> continuePublishedRun(run, settings));
         return true;
     }
 
     private void continuePublishedRun(CoreAsyncExecution run, SolverSettings settings) {
-        if (asyncExecution != run || run.ending || !run.terminalPublished) return;
+        if (asyncExecution != run || run.ending || !run.terminalPublished) {
+            return;
+        }
         SimulationSession.Status status = run.host.status();
         if (status.state() == SimulationSession.State.CLOSED || status.state() == SimulationSession.State.FAILED) {
             return;
         }
-        if (status.state() == SimulationSession.State.RUNNING) return;
+        if (status.state() == SimulationSession.State.RUNNING) {
+            return;
+        }
 
         double end = status.endTime();
         boolean reachedEnd = status.state() == SimulationSession.State.COMPLETED || status.time() >= end;
@@ -424,7 +474,9 @@ public final class DesktopSimulationController {
         run.origin.accept(ContainerStatus.RUNNING);
         run.presentation.accept(true);
         window.setMenuDuringSimulation(true, false);
-        if (!run.timer.isRunning()) run.timer.start();
+        if (!run.timer.isRunning()) {
+            run.timer.start();
+        }
     }
 
     boolean endAsync() {
@@ -443,33 +495,52 @@ public final class DesktopSimulationController {
             return true;
         }
         CoreAsyncExecution run = asyncExecution;
-        if (run == null) return false;
+        if (run == null) {
+            return false;
+        }
         run.ending = true;
-        if (run.runFuture != null && !run.runFuture.isDone()) run.host.pause();
-        LegacySimulationFrontend.onEventThread(() -> {
-            if (run.runFuture == null || run.runFuture.isDone()) finishEnd(run);
-            else if (run.timer != null && !run.timer.isRunning()) run.timer.start();
-        });
+        if (run.runFuture != null && !run.runFuture.isDone()) {
+            run.host.pause();
+        }
+        LegacySimulationFrontend.onEventThread(
+                () -> {
+                    if (run.runFuture == null || run.runFuture.isDone()) {
+                        finishEnd(run);
+                    } else if (run.timer != null && !run.timer.isRunning()) {
+                        run.timer.start();
+                    }
+                });
         return true;
     }
 
     private void retireAsyncForReplacement() {
         CoreAsyncExecution run = asyncExecution;
-        if (run == null) return;
+        if (run == null) {
+            return;
+        }
         asyncExecution = null;
         run.host.close();
-        LegacySimulationFrontend.onEventThread(() -> {
-            if (run.timer != null) run.timer.stop();
-            cancelExporters(run.netlist);
-            run.origin.accept(ContainerStatus.DELETED);
-            run.presentation.accept(false);
-        });
+        LegacySimulationFrontend.onEventThread(
+                () -> {
+                    if (run.timer != null) {
+                        run.timer.stop();
+                    }
+                    cancelExporters(run.netlist);
+                    run.origin.accept(ContainerStatus.DELETED);
+                    run.presentation.accept(false);
+                });
     }
 
     private void finishEnd(CoreAsyncExecution run) {
-        if (asyncExecution != run) return;
-        if (run.runFuture != null && !run.runFuture.isDone()) return;
-        if (run.timer != null) run.timer.stop();
+        if (asyncExecution != run) {
+            return;
+        }
+        if (run.runFuture != null && !run.runFuture.isDone()) {
+            return;
+        }
+        if (run.timer != null) {
+            run.timer.stop();
+        }
         SimulationSession.Status terminalStatus = run.host.status();
         double finalTime = terminalStatus.time();
         run.host.close();
@@ -497,7 +568,9 @@ public final class DesktopSimulationController {
             return;
         }
         if (run.ending) {
-            if (run.runFuture == null || run.runFuture.isDone()) finishEnd(run);
+            if (run.runFuture == null || run.runFuture.isDone()) {
+                finishEnd(run);
+            }
             return;
         }
         var command = run.runFuture;
@@ -519,8 +592,11 @@ public final class DesktopSimulationController {
         SimulationSession.Status status = run.host.status();
         drainSamples(run);
         SimulationSession.State state = status.state();
-        if (state != SimulationSession.State.PAUSED && state != SimulationSession.State.COMPLETED
-                && state != SimulationSession.State.FAILED) return;
+        if (state != SimulationSession.State.PAUSED
+                && state != SimulationSession.State.COMPLETED
+                && state != SimulationSession.State.FAILED) {
+            return;
+        }
 
         run.timer.stop();
         completedTime = status.time();
@@ -548,10 +624,14 @@ public final class DesktopSimulationController {
     }
 
     private static void recordSample(int[] rows, SimulationSession.Sample sample) {
-        if (!sample.inRecordingWindow()) return;
+        if (!sample.inRecordingWindow()) {
+            return;
+        }
         float[] sourceValues = sample.values();
         float[] values = new float[rows.length];
-        for (int row = 0; row < rows.length; row++) values[row] = sourceValues[rows[row]];
+        for (int row = 0; row < rows.length; row++) {
+            values[row] = sourceValues[rows[row]];
+        }
         NetzlisteCONTROL.globalData.insertValuesAtEnd(values, sample.time());
     }
 
@@ -560,28 +640,38 @@ public final class DesktopSimulationController {
     }
 
     private static void setScopeBoundaries(NetListContainer netlist, double start, double end) {
-        LegacySimulationFrontend.onEventThread(() -> {
-            for (var block : netlist._nlControl._orderedControlBlocks) {
-                if (block instanceof ReglerOSZI scope) scope.setSimulationTimeBoundaries(start, end);
-            }
-        });
+        LegacySimulationFrontend.onEventThread(
+                () -> {
+                    for (var block : netlist._nlControl._orderedControlBlocks) {
+                        if (block instanceof ReglerOSZI scope) {
+                            scope.setSimulationTimeBoundaries(start, end);
+                        }
+                    }
+                });
     }
 
     private static void cancelExporters(NetListContainer netlist) {
-        LegacySimulationFrontend.onEventThread(() -> {
-            for (var block : netlist._nlControl._orderedControlBlocks) {
-                if (block instanceof ReglerSaveData exporter) exporter.cancelSimulationExport();
-            }
-        });
+        LegacySimulationFrontend.onEventThread(
+                () -> {
+                    for (var block : netlist._nlControl._orderedControlBlocks) {
+                        if (block instanceof ReglerSaveData exporter) {
+                            exporter.cancelSimulationExport();
+                        }
+                    }
+                });
     }
 
     /** Returns false when the caller must use the existing legacy start path. */
     boolean start(SolverSettings settings) throws Exception {
         Backend backend = selectedBackend();
-        if (backend == Backend.LEGACY) return false;
+        if (backend == Backend.LEGACY) {
+            return false;
+        }
         Route route = route(editor, settings);
         String circuit = route.circuit();
-        if (!route.core()) return fallback(backend, circuit, route);
+        if (!route.core()) {
+            return fallback(backend, circuit, route);
+        }
         if (SwingUtilities.isEventDispatchThread()) {
             throw new IllegalStateException("Run synchronous core calculations outside the Swing event thread");
         }
@@ -593,18 +683,24 @@ public final class DesktopSimulationController {
             int[] rows = new int[NetzlisteCONTROL.globalData.getRowLength()];
             String missingSignal = unmappedSignal(coreRows(host, false), rows);
             if (missingSignal != null && backend == Backend.AUTO) {
-                // Retire unused preparation resources before the legacy factory creates their replacements.
-                LegacySimulationFrontend.onEventThread(() -> {
-                    for (var block : netlist._nlControl._orderedControlBlocks) {
-                        if (block instanceof ReglerSaveData exporter) exporter.cancelSimulationExport();
-                    }
-                });
+                // Retire unused preparation resources before the legacy factory creates their
+                // replacements.
+                LegacySimulationFrontend.onEventThread(
+                        () -> {
+                            for (var block : netlist._nlControl._orderedControlBlocks) {
+                                if (block instanceof ReglerSaveData exporter) {
+                                    exporter.cancelSimulationExport();
+                                }
+                            }
+                        });
                 return fallback(backend, circuit, "SIGNAL_MAP:" + missingSignal);
             }
             boolean completed = false;
             Throwable failure = null;
             try {
-                if (missingSignal != null) return fallback(backend, circuit, "SIGNAL_MAP:" + missingSignal);
+                if (missingSignal != null) {
+                    return fallback(backend, circuit, "SIGNAL_MAP:" + missingSignal);
+                }
                 netlist._nlControl.doMemorInits(settings.dt.getValue());
                 presentation.prepare(netlist, () -> true, true).run();
                 LegacySimulationFrontend.onEventThread(() -> {
@@ -620,8 +716,12 @@ public final class DesktopSimulationController {
                 try {
                     host.run().get();
                 } catch (ExecutionException error) {
-                    if (error.getCause() instanceof Error cause) throw cause;
-                    if (error.getCause() instanceof RuntimeException cause) throw cause;
+                    if (error.getCause() instanceof Error cause) {
+                        throw cause;
+                    }
+                    if (error.getCause() instanceof RuntimeException cause) {
+                        throw cause;
+                    }
                     throw new IllegalStateException("Core calculation failed", error.getCause());
                 } catch (InterruptedException error) {
                     Thread.currentThread().interrupt();
@@ -642,22 +742,33 @@ public final class DesktopSimulationController {
                     } else {
                         coreExecution = false;
                         host.close();
-                        LegacySimulationFrontend.onEventThread(() -> {
-                            for (var block : netlist._nlControl._orderedControlBlocks) {
-                                if (block instanceof ReglerSaveData exporter) exporter.cancelSimulationExport();
-                            }
-                            origin.accept(ContainerStatus.DELETED);
-                        });
+                        LegacySimulationFrontend.onEventThread(
+                                () -> {
+                                    for (var block : netlist._nlControl._orderedControlBlocks) {
+                                        if (block instanceof ReglerSaveData exporter) {
+                                            exporter.cancelSimulationExport();
+                                        }
+                                    }
+                                    origin.accept(ContainerStatus.DELETED);
+                                });
                     }
                     presentation.accept(false);
                     boolean successful = completed;
-                    LegacySimulationFrontend.onEventThread(() -> {
-                        if (successful) window.setMenuDuringSimulation(false, true);
-                        else window.setMenusAfterSimulationFailure();
-                    });
+                    LegacySimulationFrontend.onEventThread(
+                            () -> {
+                                if (successful) {
+                                    window.setMenuDuringSimulation(false, true);
+                                } else {
+                                    window.setMenusAfterSimulationFailure();
+                                }
+                            });
                 } catch (RuntimeException | Error cleanupError) {
-                    if (failure == null) throw cleanupError;
-                    if (failure != cleanupError) failure.addSuppressed(cleanupError);
+                    if (failure == null) {
+                        throw cleanupError;
+                    }
+                    if (failure != cleanupError) {
+                        failure.addSuppressed(cleanupError);
+                    }
                 }
             }
         }
@@ -668,9 +779,13 @@ public final class DesktopSimulationController {
      * the codes and {@code detail} also holds the messages for the user.
      */
     public record Route(String circuit, PreparationResult.Ready ready, String fallback, String detail) {
-        private Route(String circuit, PreparationResult.Ready ready, String fallback) { this(circuit, ready, fallback, fallback); }
+        private Route(String circuit, PreparationResult.Ready ready, String fallback) {
+            this(circuit, ready, fallback, fallback);
+        }
 
-        public boolean core() { return ready != null; }
+        public boolean core() {
+            return ready != null;
+        }
     }
 
     /**
@@ -680,8 +795,12 @@ public final class DesktopSimulationController {
     public static Route route(SchematicEditor2 editor, SolverSettings settings) throws Exception {
         String source = MainWindow.getOpenFileName();
         String circuit = new File(source).getName().replaceFirst("\\.ipes$", "");
-        if (settings._T_pre.getValue() > 0) return new Route(circuit, null, "PRECALC");
-        if (settings._tPAUSE.getValue() >= 0) return new Route(circuit, null, "PAUSE_TIME");
+        if (settings._T_pre.getValue() > 0) {
+            return new Route(circuit, null, "PRECALC");
+        }
+        if (settings._tPAUSE.getValue() >= 0) {
+            return new Route(circuit, null, "PAUSE_TIME");
+        }
         var scripts = MainWindow._scripter;
         var sources = new EditorCircuitCapture.ScriptSources(scripts.getScriptCode(), scripts.getImportCode(),
                 scripts.getDeclarationCode(), scripts.getExtraFilesHashes());
@@ -690,7 +809,9 @@ public final class DesktopSimulationController {
                 editor.getAcSettings(), editor.getAcProvenance(), editor.getConversionIssues(), editor.getHierarchy(),
                 editor.getRootParameterDefinitions());
         var preparation = new CircuitPreparation().prepare(snapshot, PreparationRequest.defaults());
-        if (preparation instanceof PreparationResult.Ready ready) return new Route(circuit, ready, null);
+        if (preparation instanceof PreparationResult.Ready ready) {
+            return new Route(circuit, ready, null);
+        }
         return new Route(circuit, null, preparation.report().diagnostics().stream()
                 .map(diagnostic -> diagnostic.code().toString()).distinct().collect(Collectors.joining(",")),
                 preparation.report().diagnostics().stream().map(diagnostic -> diagnostic.code() + ": " + diagnostic.message())
@@ -701,9 +822,13 @@ public final class DesktopSimulationController {
     public static Map<String, Integer> coreRows(SessionHost host, boolean withScopeChannels) {
         Map<String, Integer> rowBySignal = new HashMap<>();
         String[] names = host.signalNames();
-        for (int row = 0; row < names.length; row++) rowBySignal.putIfAbsent(names[row], row);
+        for (int row = 0; row < names.length; row++) {
+            rowBySignal.putIfAbsent(names[row], row);
+        }
         if (withScopeChannels) {
-            for (var channel : host.scopeChannels()) rowBySignal.putIfAbsent(channel.signalName(), channel.row());
+            for (var channel : host.scopeChannels()) {
+                rowBySignal.putIfAbsent(channel.signalName(), channel.row());
+            }
         }
         return rowBySignal;
     }
@@ -713,7 +838,9 @@ public final class DesktopSimulationController {
         for (int row = 0; row < rows.length; row++) {
             String name = NetzlisteCONTROL.globalData.getSignalName(row);
             rows[row] = coreRows.getOrDefault(name, -1);
-            if (rows[row] < 0) return name;
+            if (rows[row] < 0) {
+                return name;
+            }
         }
         return null;
     }
@@ -723,7 +850,9 @@ public final class DesktopSimulationController {
     }
 
     private boolean fallback(Backend backend, String circuit, String reason) {
-        if (backend == Backend.CORE) throw new IllegalStateException("Core cannot run " + circuit + ": " + reason);
+        if (backend == Backend.CORE) {
+            throw new IllegalStateException("Core cannot run " + circuit + ": " + reason);
+        }
         NetListContainer.requireLegacySourceSupport(editor);
         FALLBACK.info(circuit + ": " + reason);
         return false;

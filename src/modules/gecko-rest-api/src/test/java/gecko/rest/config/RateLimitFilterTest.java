@@ -20,7 +20,9 @@ class RateLimitFilterTest {
         when(clock.instant()).thenReturn(Instant.parse("2026-11-23T12:00:00Z"));
         properties.setRateLimit(3);
         properties.setRateLimitSimulation(2);
-        filter = new RateLimitFilter(properties, clock);
+        ApiKeyProperties apiKeys = new ApiKeyProperties();
+        apiKeys.setKeys("a,b");
+        filter = new RateLimitFilter(properties, clock, apiKeys);
     }
 
     private MockHttpServletResponse request(String method, String path, String key) throws Exception {
@@ -60,6 +62,12 @@ class RateLimitFilterTest {
         }
         for (int i = 0; i < 3; i++) assertEquals(200, request("GET", "/api/v1/circuits", null).getStatus());
         assertEquals(429, request("GET", "/api/v1/circuits", null).getStatus());
+    }
+
+    @Test void unknownKeysShareTheAddressBudget() throws Exception {
+        for (int i = 0; i < 3; i++) assertEquals(200, request("GET", "/api/v1/lti/login", "random-" + i).getStatus());
+        assertEquals(429, request("GET", "/api/v1/lti/login", "random-3").getStatus());
+        assertEquals(429, request("GET", "/api/v1/lti/login", null).getStatus());
     }
 
     @Test void concurrentRequestsCannotExceedTheBudget() throws Exception {

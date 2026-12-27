@@ -68,9 +68,12 @@ public final class SpiceImporter {
             + "|(?:[^\\s,=(){}]|" + PARENTHESES + ")++(?![^\\s,])|[^\\s,=]+)");
 
     public CircuitModel convert(String source, String sourceName) {
-        var model = convert(sourceName, source.hashCode(), lines(source), new LinkedHashMap<>(), Map.of(),
+        CircuitModel model = convert(sourceName, source.hashCode(), lines(source), new LinkedHashMap<>(), Map.of(),
                 AcInputOrigin.PORTABLE_CIR, null, List.of(), Set.of()).model();
         choices.requireUse(model);
+        if (model.getCircuitComponents().isEmpty() && model.getConversionIssues().isEmpty()) {
+            issue(model, new Line(1, ""), "EMPTY_NETLIST", null, "The SPICE netlist has no circuit components.");
+        }
         return model;
     }
 

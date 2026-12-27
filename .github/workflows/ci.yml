@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main, dev ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, dev ]
 
 jobs:
   build:
@@ -25,13 +25,27 @@ jobs:
           mvn -f pom-reactor.xml clean install -DskipTests --no-transfer-progress
           mvn package assembly:single -DskipTests --no-transfer-progress
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Verify web application
+        working-directory: web
+        run: npm ci && npm run build && npm test
+
+      - name: Verify web browser flows
+        working-directory: web
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test
+
       - name: SpotBugs (zero bugs)
         run: mvn spotbugs:check --no-transfer-progress
 
-      - name: Install test dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb build-essential python3-numpy
+      - name: Install test dependencies and start native persistence services
+        run: bash scripts/start-native-persistence-ci.sh xvfb build-essential python3-numpy
 
       - name: Build native test libraries
         run: |
@@ -42,6 +56,7 @@ jobs:
       - name: Verify tests and coverage (all modules)
         run: |
           python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
+          python3 -m unittest discover -s tools/reference-capture -p 'test_analyze.py' -v
           python3 -B -m unittest discover -s scripts/m6 -p 'test_*.py' -v
           bash scripts/verify-ci.sh
 
@@ -116,6 +131,23 @@ jobs:
             src/modules/gecko-simulation-core/target/surefire-reports/
             src/modules/gecko-rest-api/target/surefire-reports/
           retention-days: 90
+
+  persistence-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: maven
+      - name: Start native PostgreSQL and Redis
+        run: bash scripts/start-native-persistence-ci.sh
+      - name: Verify optional persistence profiles
+        run: |
+          mvn -f pom-reactor.xml -pl :gecko-rest-api -am test --no-transfer-progress \
+            -Dtest=NativePersistenceTest -Dsurefire.failIfNoSpecifiedTests=false
 
   regression-tests:
     runs-on: ubuntu-latest

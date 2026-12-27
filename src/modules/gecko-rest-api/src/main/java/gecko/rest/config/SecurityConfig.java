@@ -63,8 +63,10 @@ public class SecurityConfig {
     }
 
     @Bean
-    public RateLimitFilter rateLimitFilter(RateLimitProperties properties, Clock clock) {
-        return new RateLimitFilter(properties, clock);
+    public RateLimitFilter rateLimitFilter(RateLimitProperties properties, Clock clock,
+                                           org.springframework.beans.factory.ObjectProvider<RateLimitStore> stores) {
+        return new RateLimitFilter(properties, clock, stores.getIfAvailable(RateLimitStore.InMemory::new),
+                apiKeyProperties);
     }
 
     @Bean
@@ -86,6 +88,11 @@ public class SecurityConfig {
             ApiKeyAuthFilter authenticationFilter) throws Exception {
         http
             .csrf(AbstractHttpConfigurer::disable)
+            .headers(headers -> headers.frameOptions(frame -> frame.disable())
+                    .addHeaderWriter(new org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter(
+                            new org.springframework.security.web.util.matcher.NegatedRequestMatcher(
+                                    new org.springframework.security.web.util.matcher.AntPathRequestMatcher("/api/v1/lti/**")),
+                            new org.springframework.security.web.header.writers.frameoptions.XFrameOptionsHeaderWriter())))
             .sessionManagement(session ->
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth

@@ -43,9 +43,12 @@ import java.util.zip.GZIPInputStream;
 import java.util.zip.InflaterInputStream;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
-@SuppressFBWarnings(value = {"EI_EXPOSE_REP2", "PA_PUBLIC_PRIMITIVE_ATTRIBUTE"},
-        justification = "Loss calculation must share references to parent block for circuit integration; public fields for file access and curve data")
-public final class VerlustBerechnungDetailed implements GeckoFileable, AbstractLossCalculatorFabric {
+@SuppressFBWarnings(
+        value = {"EI_EXPOSE_REP2", "PA_PUBLIC_PRIMITIVE_ATTRIBUTE"},
+        justification =
+                "Loss calculation must share references to parent block for circuit integration; public fields for file access and curve data")
+public final class VerlustBerechnungDetailed
+        implements GeckoFileable, AbstractLossCalculatorFabric {
 
     final AbstractCircuitBlockInterface _parent;
     private final LossProperties _lossParent;
@@ -245,7 +248,7 @@ public final class VerlustBerechnungDetailed implements GeckoFileable, AbstractL
         for (TokenMap lossBlock = tokenMap.getBlockTokenMap("<SchaltverlusteMesskurve>"); lossBlock != null;
                 lossBlock = tokenMap.getBlockTokenMap("<SchaltverlusteMesskurve>")) {
             SwitchingLossCurve newCurve = new SwitchingLossCurve(-1, -1);
-            if(needClearSwitchCurves) {
+            if (needClearSwitchCurves) {
                 _messkurvePvSWITCH.clear();
                 needClearSwitchCurves = false;
             }
@@ -303,7 +306,7 @@ public final class VerlustBerechnungDetailed implements GeckoFileable, AbstractL
             _lossParent._lossType.setValueWithoutUndo(LossCalculationDetail.DETAILED);
         } catch (FileNotFoundException e) { //if not, see if it is a relative path to the .ipes file location
             String modelFilePath = _fileAccessor.getOpenFileName();
-            if(!modelFilePath.equals("Untitled")) {
+            if (!modelFilePath.equals("Untitled")) {
                 modelFilePath = modelFilePath.substring(0, modelFilePath.lastIndexOf(File.separator));
             String newPath = modelFilePath + File.separator + fyomu;
             try {
@@ -318,22 +321,39 @@ public final class VerlustBerechnungDetailed implements GeckoFileable, AbstractL
         }
     }
 
+    static String lossFileContents(List<SwitchingLossCurve> switching, List<LeitverlusteMesskurve> conduction) {
+        StringBuffer ascii = new StringBuffer();
+        ProjectData.appendAsString(ascii.append("\nanzMesskurvenPvSWITCH"), switching.size());
+        switching.forEach(curve -> curve.exportASCII(ascii));
+        ProjectData.appendAsString(ascii.append("\nanzMesskurvenPvCOND"), conduction.size());
+        conduction.forEach(curve -> curve.exportASCII(ascii));
+        return ascii.toString();
+    }
+
+    /** Imports the CSV as an embedded loss file for this component. */
+    public void importVendorLosses(java.nio.file.Path csv) throws java.io.IOException {
+        java.nio.file.Path filename = csv.getFileName();
+        if (filename == null) {
+            throw new java.io.IOException("Select a loss CSV file.");
+        }
+        byte[] contents;
+        try (var reader = java.nio.file.Files.newBufferedReader(csv)) {
+            contents = VendorLossCsv.toDetailedLossFile(reader);
+        }
+        String name = filename.toString().replaceFirst("(?i)\\.csv$", "");
+        GeckoFile imported = new GeckoFile(new File(name + ".scl"), _fileAccessor.getOpenFileName(), contents);
+        if (!leseDetailVerlusteVonDatei(imported)) {
+            throw new java.io.IOException("Cannot read the converted detailed loss file.");
+        }
+        _lossParent.setLossType(LossCalculationDetail.DETAILED);
+    }
+
     public boolean schreibeDetailVerlusteAufDatei(final String fkaku, final List<SwitchingLossCurve> messkurvePvSWITCH,
             final List<LeitverlusteMesskurve> messkurvePvCOND, final GeckoFile.StorageType storageType) {
         //added boolean flag "external" - true if losses always looked up from external file,
         // false if loss file is to be saved with .ipes file
 
-        StringBuffer ascii = new StringBuffer();
-        ProjectData.appendAsString(ascii.append("\nanzMesskurvenPvSWITCH"), messkurvePvSWITCH.size());
-
-        for (SwitchingLossCurve curve : messkurvePvSWITCH) {
-            curve.exportASCII(ascii);
-        }
-
-        ProjectData.appendAsString(ascii.append("\nanzMesskurvenPvCOND"), messkurvePvCOND.size());
-        for (LeitverlusteMesskurve curve : messkurvePvCOND) {
-            curve.exportASCII(ascii);
-        }
+        String contents = lossFileContents(messkurvePvSWITCH, messkurvePvCOND);
         GeckoFile newLossFile = null;
 
         //
@@ -353,7 +373,7 @@ public final class VerlustBerechnungDetailed implements GeckoFileable, AbstractL
                  OutputStreamWriter streamWriter = new OutputStreamWriter(fileOut, StandardCharsets.UTF_8);
                  BufferedWriter out = new BufferedWriter(streamWriter)) {
                 //
-                out.write(ascii.toString());
+                out.write(contents);
                 out.flush();
             }
             //blocks using this loss file can also see the changes

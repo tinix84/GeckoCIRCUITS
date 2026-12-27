@@ -52,9 +52,12 @@ import gecko.modelviewcontrol.AbstractUndoGenericModel;
 import gecko.modelviewcontrol.ModelMVC;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
-    @SuppressWarnings("rawtypes")
-    @SuppressFBWarnings(value = "EI_EXPOSE_REP", justification = "Block interface exposes terminals and parameters for circuit connectivity and configuration")
-    public abstract class AbstractBlockInterface extends AbstractCircuitSheetComponent
+@SuppressWarnings("rawtypes")
+@SuppressFBWarnings(
+        value = "EI_EXPOSE_REP",
+        justification =
+                "Block interface exposes terminals and parameters for circuit connectivity and configuration")
+public abstract class AbstractBlockInterface extends AbstractCircuitSheetComponent
         implements ComponentTerminable, ComponentIdentifiable {
 
     public List<UserParameter<? extends Object>> registeredParameters = new ArrayList<UserParameter<? extends Object>>();
@@ -73,7 +76,9 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
     public final Stack<AbstractTerminal> XIN = new Stack<AbstractTerminal>();
     public final Stack<AbstractTerminal> YOUT = new Stack<AbstractTerminal>();
     private AffineTransform _origTransform;
-    private ModelMVC<ComponentDirection> _componentDirection = new ModelMVC<ComponentDirection>(ComponentDirection.NORTH_SOUTH, "Rotation/orientation of sheet component");
+    private ModelMVC<ComponentDirection> _componentDirection =
+            new ModelMVC<ComponentDirection>(
+                    ComponentDirection.NORTH_SOUTH, "Rotation/orientation of sheet component");
     public final String[] nameOpt = new String[40]; // GeckoOPTIMIZER --> names of variable parameters
     public final SchematicTextInfo _textInfo = new SchematicTextInfo(this);
     public final Set<ComponentCoupling> _isReferencedBy = new HashSet<ComponentCoupling>() {
@@ -135,18 +140,18 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
             }
         }
 
-        if(paramname.equalsIgnoreCase("enabled")) { // this is only for forward compatibility.
+        if (paramname.equalsIgnoreCase("enabled")) { // this is only for forward compatibility.
             // the next release > 1.70 will have the same command, but implemented in a clean way!
             int intValue = (int) paramValue;
-            if(intValue == 0) {
+            if (intValue == 0) {
                 setCircuitEnabled(Enabled.DISABLED);
                 return;
             }
-            if(intValue == 1) {
+            if (intValue == 1) {
                 setCircuitEnabled(Enabled.ENABLED);
                 return;
             }
-            if(intValue == 2) {
+            if (intValue == 2) {
                 setCircuitEnabled(Enabled.DISABLED_SHORT);
                 return;
             }
@@ -267,11 +272,11 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
     }
 
-    private java.util.Map<Integer, String> scalarBindings = java.util.Map.of();
+    private Map<Integer, String> scalarBindings = Map.of();
 
-    final java.util.Map<Integer, String> scalarBindings() { return scalarBindings; }
+    final Map<Integer, String> scalarBindings() { return scalarBindings; }
 
-    final double[] scopedScalarValues(java.util.Map<String, String> scope) {
+    final double[] scopedScalarValues(Map<String, String> scope) {
         return ScalarParameterBindings.values(getTypeEnum().getTypeNumber(), getParameter(), scalarBindings, scope);
     }
 
@@ -394,6 +399,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
         // no-op
     }
 
+    @Override
     public final String getStringID() {
         return getIDStringDialog().toString();
     }
@@ -447,11 +453,13 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
     public final void exportASCII(StringBuffer ascii, AcDocumentSettings settings) {
         AcComponent owned = settings == null || !scalarBindings.isEmpty() ? getAcComponent() : getAcComponentOrLiteral();
         double[] values = owned == null ? parameter : AcMetadataCodec.compatibilityValues(owned, getParameter(), settings);
-        if (settings != null && !scalarBindings.isEmpty()) values = scopedScalarValues(settings.parameterMap());
+        if (settings != null && !scalarBindings.isEmpty()) {
+            values = scopedScalarValues(settings.parameterMap());
+        }
         writeASCII(ascii, owned, values);
     }
 
-    public final void exportScopedAcASCII(StringBuffer ascii, java.util.Map<String, String> scope, boolean ac) {
+    public final void exportScopedAcASCII(StringBuffer ascii, Map<String, String> scope, boolean ac) {
         AcComponent owned = ac && scalarBindings.isEmpty() ? getAcComponentOrLiteral() : getAcComponent();
         double[] values = owned == null ? scopedScalarValues(scope)
                 : AcMetadataCodec.compatibilityValues(owned, getParameter(), scope);
@@ -474,14 +482,22 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
     }
 
     /** Adds any additional graphical terminals owned by an imported semiconductor law. */
-    protected void onAcComponentInstalled(AcComponent owned) { }
+    protected void onAcComponentInstalled(AcComponent owned) {
+        // no-op: only semiconductor laws with extra terminals override this.
+    }
 
     public final AcComponent getAcComponentOrLiteral() {
         var owned = getAcComponent();
-        if (owned != null) return owned;
-        if (getSimulationDomain() != ConnectorType.LK) return null;
+        if (owned != null) {
+            return owned;
+        }
+        if (getSimulationDomain() != ConnectorType.LK) {
+            return null;
+        }
         var descriptor = SpicePorts.find("LK", getTypeEnum().getTypeNumber());
-        if (descriptor == null) return null;
+        if (descriptor == null) {
+            return null;
+        }
         double[] values = getParameter();
         AcComponent.Law law = switch (descriptor) {
             case RES, CAP -> new AcComponent.Passive(Double.toString(values[0]));
@@ -504,7 +520,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
             }
             if (editor == null || editor.getHierarchy() == null || getHierarchyMember() == null) {
                 inductor.evaluate(editor == null || editor.getAcSettings() == null
-                        ? java.util.Map.of() : editor.getAcSettings().parameterMap());
+                        ? Map.of() : editor.getAcSettings().parameterMap());
             }
         }
         if (editor != null && (law instanceof AcComponent.IdealDiode
@@ -517,7 +533,9 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
     final void setAcLawLocal(AcComponent.Law law) {
         var current = Objects.requireNonNull(getAcComponentOrLiteral(), "The component has no AC law.");
-        if (current.law().getClass() != law.getClass()) throw new IllegalArgumentException("Invalid AC component law.");
+        if (current.law().getClass() != law.getClass()) {
+            throw new IllegalArgumentException("Invalid AC component law.");
+        }
         acComponent.setValueWithoutUndo(Optional.of(current));
         acComponent.setValue(Optional.of(new AcComponent(current.instance(), current.spiceOrders(), current.aliases(),
                 current.mirrored(), law)));
@@ -548,9 +566,13 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
         ProjectData.appendAsString(ascii.append("\nx"), getSheetPosition().x);
         ProjectData.appendAsString(ascii.append("\ny"), getSheetPosition().y);
         ProjectData.appendAsString(ascii.append("\nparameter"), values);
-        if (owned != null) ascii.append('\n').append(AcMetadataCodec.COMPONENT).append(' ').append(AcMetadataCodec.encode(owned));
-        if (!scalarBindings.isEmpty()) ascii.append('\n').append(HierarchyMetadataCodec.SCALAR_BINDINGS).append(' ')
-                .append(HierarchyMetadataCodec.encodeScalarBindings(scalarBindings));
+        if (owned != null) {
+            ascii.append('\n').append(AcMetadataCodec.COMPONENT).append(' ').append(AcMetadataCodec.encode(owned));
+        }
+        if (!scalarBindings.isEmpty()) {
+            ascii.append('\n').append(HierarchyMetadataCodec.SCALAR_BINDINGS).append(' ')
+                    .append(HierarchyMetadataCodec.encodeScalarBindings(scalarBindings));
+        }
 
         ProjectData.appendAsString(ascii.append("\nparameterString"), parameterString);
         updateNameOptArray();
@@ -564,10 +586,14 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
         }
 
         for (UserParameter par : getRegisteredParameters()) {
-            if (scalarBindings.containsKey(par.getParameterIndex())) continue;
+            if (scalarBindings.containsKey(par.getParameterIndex())) {
+                continue;
+            }
             if (owned != null && ((owned.law() instanceof AcComponent.Passive || owned.law() instanceof AcComponent.Inductance)
                     && par.getParameterIndex() == 0 || (owned.law() instanceof AcComponent.Voltage
-                    || owned.law() instanceof AcComponent.Current) && par.getParameterIndex() == 1)) continue;
+                    || owned.law() instanceof AcComponent.Current) && par.getParameterIndex() == 1)) {
+                continue;
+            }
             par.writeXMLToFile(ascii);
         }
 
@@ -853,7 +879,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
         graphics.setColor(getForeGroundColor());
 
         for (AbstractTerminal term : XIN) {
-            if (java.util.Objects.equals(term.getCircuitSheet(), _parentCircuitSheet)) {
+            if (Objects.equals(term.getCircuitSheet(), _parentCircuitSheet)) {
                 term.paintLabelString(graphics);
                 //if(term instanceof TerminalControl) {
                 //    ((TerminalControl) term).paintControlState(graphics);
@@ -862,7 +888,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
         }
 
         for (AbstractTerminal term : YOUT) {
-            if (java.util.Objects.equals(term.getCircuitSheet(), _parentCircuitSheet)) {
+            if (Objects.equals(term.getCircuitSheet(), _parentCircuitSheet)) {
                 term.paintLabelString(graphics);
                 //if(term instanceof TerminalControl) {
                 //    ((TerminalControl) term).paintControlState(graphics);
@@ -893,7 +919,9 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
         var settings = editor == null ? null : editor.getAcSettings();
         var owned = getAcComponent();
         if (settings != null && owned != null) {
-            if (getDisplayProperties().showParameter) addAcDisplayParameters(owned, settings);
+            if (getDisplayProperties().showParameter) {
+                addAcDisplayParameters(owned, settings);
+            }
         } else {
             this.addTextInfoParameters();
             _textInfo.addParameters(getRegisteredParameters(), getDisplayProperties());
@@ -902,7 +930,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
         _textInfo.zeichneLinie(graphics, getDisplayProperties().showTextLine);
 
         for (TerminalInterface term : getAllTerminals()) {
-            if (java.util.Objects.equals(term.getCircuitSheet(), _parentCircuitSheet)) {
+            if (Objects.equals(term.getCircuitSheet(), _parentCircuitSheet)) {
                 term.paintComponent(graphics);
             }
         }
@@ -1112,13 +1140,14 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
     @Override
     public void doDoubleClickAction(final Point clickedPoint) {
         final TerminalInterface clickedTerm = clickedTerminal(clickedPoint);
-        if (clickedTerm != null && java.util.Objects.equals(clickedTerm.getCircuitSheet(), SchematicEditor2.Singleton._visibleCircuitSheet)) {
+        if (clickedTerm != null && Objects.equals(clickedTerm.getCircuitSheet(), SchematicEditor2.Singleton._visibleCircuitSheet)) {
             final DialogLabelEingeben labelDialog = new DialogLabelEingeben(clickedTerm);
             labelDialog.setVisible(true);
             return;
         }
         final Window dialog = (getAcComponent() != null || SchematicEditor2.Singleton.getAcSettings() != null)
                 && getAcComponentOrLiteral() != null ? AcEditorDialogs.componentDialog(this) : openDialogWindow();
+        DialogCircuitComponent.installHelp(dialog, this);
         dialog.setVisible(true);
         if (dialog instanceof Frame) {
             Frame frame = (Frame) dialog;

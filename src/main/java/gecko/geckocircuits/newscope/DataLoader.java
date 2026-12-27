@@ -22,39 +22,39 @@ import java.util.List;
  * a full load.
  * @author andy
  */
-public final class DataLoader{
+public final class DataLoader {
   private final AbstractCurvePainter _curvePaintable;
   private int _maxDataIndex;
   private long _oldAxisHash = -1;
   private int _maxLoadedPixel = -1;
 
-  DataLoader(final AbstractCurvePainter curvePaintable){
+    DataLoader(final AbstractCurvePainter curvePaintable) {
     _curvePaintable = curvePaintable;
   }
 
-  private long calculateAxisHash(final List<Axis> sensitiveAxis){
+    private long calculateAxisHash(final List<Axis> sensitiveAxis) {
     long returnValue = 0;
-    for(Axis axis : sensitiveAxis){
+        for (Axis axis : sensitiveAxis) {
       returnValue += axis.getAxisHash();
     }
     return returnValue;
   }
 
-  void loadRequiredData(final AbstractDataContainer newData, boolean forceLoad){
-    // The scope updater and the event thread both load data. The lock keeps their loads apart.
-    synchronized(_curvePaintable){
-      final long axisHash = calculateAxisHash(_curvePaintable.getSensitiveAxis());
-      loadForAxis(newData, forceLoad, axisHash);
-      // Another thread can change an axis during the load. The loaded pixels are then wrong for each axis range.
-      if(calculateAxisHash(_curvePaintable.getSensitiveAxis()) != axisHash){
-        _oldAxisHash = -1;
-      }
+    void loadRequiredData(final AbstractDataContainer newData, boolean forceLoad) {
+        // The scope updater and the event thread both load data. The lock keeps their loads apart.
+        synchronized (_curvePaintable) {
+            final long axisHash = calculateAxisHash(_curvePaintable.getSensitiveAxis());
+            loadForAxis(newData, forceLoad, axisHash);
+            // Another thread can change an axis during the load. The loaded pixels are then wrong for each axis range.
+            if (calculateAxisHash(_curvePaintable.getSensitiveAxis()) != axisHash) {
+                _oldAxisHash = -1;
+            }
+        }
     }
-  }
 
-  private void loadForAxis(final AbstractDataContainer newData, final boolean forceLoad, final long newAxisHash){
+    private void loadForAxis(final AbstractDataContainer newData, final boolean forceLoad, final long newAxisHash) {
 
-    if(_curvePaintable.getRamData() == null || !newData.equals(_curvePaintable.getRamData())){
+        if (_curvePaintable.getRamData() == null || !newData.equals(_curvePaintable.getRamData())) {
       // do a full load when new dataContainer is given.
       _curvePaintable.setRamData(newData);
       final int maxExtendedPixel = getMaximumExtendedPixel(newData.getMaximumTimeIndex(_curvePaintable._curve.getValueDataIndex()));
@@ -66,7 +66,7 @@ public final class DataLoader{
     }
 
     final int maxExtendedPixel = getMaximumExtendedPixel(newData.getMaximumTimeIndex(_curvePaintable._curve.getValueDataIndex()));
-    if(_oldAxisHash != newAxisHash || forceLoad){ // do full load when axis properties changed
+        if (_oldAxisHash != newAxisHash || forceLoad) { // do full load when axis properties changed
       _oldAxisHash = newAxisHash;
       final int minExtendedPixel = getMinimumExtendedPixel();
       _curvePaintable.reLoadData(minExtendedPixel, maxExtendedPixel);
@@ -76,27 +76,27 @@ public final class DataLoader{
 
     final int newMaximumIndex = _curvePaintable.getRamData().getMaximumTimeIndex(_curvePaintable._curve.getValueDataIndex());
     final Axis xAxis = _curvePaintable.getXAxis();
-    if(_maxDataIndex != newMaximumIndex && _maxDataIndex >= 0
-            || _maxLoadedPixel < xAxis._axisOriginPixel.x + xAxis.getAxisLengthPixel()){
+        if (_maxDataIndex != newMaximumIndex && _maxDataIndex >= 0
+                || _maxLoadedPixel < xAxis._axisOriginPixel.x + xAxis.getAxisLengthPixel()) {
       _maxDataIndex = newMaximumIndex;
       _curvePaintable.loadDataRange(Math.max(_maxLoadedPixel, xAxis._axisOriginPixel.x), maxExtendedPixel);
       _maxLoadedPixel = maxExtendedPixel;
     }
   }
 
-  /**
-   * calculate the maximum pixel value (in the scope) for which the data should
-   * be loaded. Careful: we are searching for the Next data point pixel, since,
-   * when we zoom into the scope, the drawn signal lines should reach to the end
-   * of the scope window. Extended means, we search the pixel value for the next
-   * bigger data point outside the scope.
-   * @param maximumDataContainerIndex
-   * @return
-   */
-  private int getMaximumExtendedPixel(final int maximumDataContainerIndex){
+    /**
+     * calculate the maximum pixel value (in the scope) for which the data should
+     * be loaded. Careful: we are searching for the Next data point pixel, since,
+     * when we zoom into the scope, the drawn signal lines should reach to the end
+     * of the scope window. Extended means, we search the pixel value for the next
+     * bigger data point outside the scope.
+     * @param maximumDataContainerIndex
+     * @return
+     */
+    private int getMaximumExtendedPixel(final int maximumDataContainerIndex) {
 
     final Axis xAxis = _curvePaintable.getXAxis();
-    if(maximumDataContainerIndex < 0){
+        if (maximumDataContainerIndex < 0) {
       return Integer.MIN_VALUE;
     }
     final double maxTimeValue = _curvePaintable.getRamData().getTimeValue(maximumDataContainerIndex, _curvePaintable._curve.getValueDataIndex());
@@ -106,21 +106,21 @@ public final class DataLoader{
     final AbstractTimeSerie timeSerie = _curvePaintable.getRamData().getTimeSeries(_curvePaintable._curve.getValueDataIndex());
     final int maxAxisIndex = timeSerie.findTimeIndex(xAxis.getValueFromPixel(maxAxisPixel));
 
-    if(maxAxisIndex + 1 < maximumDataContainerIndex){
+        if (maxAxisIndex + 1 < maximumDataContainerIndex) {
         return Math.min(maxDataPixel, (int)xAxis.getPixelFromValue(timeSerie.getValue(maxAxisIndex + 2)));
     } else {
-        return Math.min(maxDataPixel+1, maxAxisPixel);
+            return Math.min(maxDataPixel + 1, maxAxisPixel);
     }
 
 
   }
 
-  /**
-   *
-   * @return the x-Axis pixel value of the data point, that is just outside
-   * (left) the diagram.
-   */
-  private int getMinimumExtendedPixel(){
+    /**
+     *
+     * @return the x-Axis pixel value of the data point, that is just outside
+     * (left) the diagram.
+     */
+    private int getMinimumExtendedPixel() {
     final Axis xAxis = _curvePaintable.getXAxis();
     final double axisOriginValue = xAxis.getValueFromPixel(xAxis._axisOriginPixel.x);
     final AbstractTimeSerie timeSerie = _curvePaintable.getRamData().getTimeSeries(0);

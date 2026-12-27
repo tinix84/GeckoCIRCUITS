@@ -2,6 +2,14 @@ package gecko.rest.service;
 
 import gecko.core.allg.PeriodicSteadyStateSettings;
 import gecko.core.allg.SolverFeatures;
+import gecko.core.io.CircuitFileParser;
+import gecko.core.io.CircuitFileWriter;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.TimeoutException;
 import gecko.core.allg.SolverType;
 import gecko.core.preparation.*;
 import gecko.core.simulation.HeadlessSimulationEngine;
@@ -9,6 +17,8 @@ import gecko.core.simulation.SimulationProgress;
 import gecko.core.simulation.SimulationResult;
 import gecko.core.simulation.SteadyStateReport;
 import gecko.core.signal.TimedSignal;
+import gecko.rest.config.ApiIdentity;
+import gecko.rest.config.ApiKeyProperties;
 import gecko.rest.config.SimulationJobLimits;
 import gecko.rest.model.BatchJobStatus;
 import gecko.rest.model.BatchSimulationRequest;
@@ -16,10 +26,16 @@ import gecko.rest.model.BatchSimulationResponse;
 import gecko.rest.model.SimulationRequest;
 import gecko.rest.model.SimulationResponse;
 import gecko.rest.model.SimulationResponse.SimulationStatus;
+import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import gecko.rest.persistence.PostgresPersistence;
+import gecko.rest.persistence.SimulationMetadata;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -40,6 +56,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.LongFunction;
@@ -53,10 +71,12 @@ import java.util.function.Supplier;
 public class SimulationService {
     private static final Logger logger = LoggerFactory.getLogger(SimulationService.class);
     static final String CANCELLED_BY_USER = "Cancelled by user";
+    private static final String OWNERSHIP_FAILURE = "Simulation ownership could not be confirmed.";
     private static final int DEFAULT_BATCH_CONCURRENCY = 4;
 
     private final Map<String, SimulationJob> jobs = new ConcurrentHashMap<>();
     private final Map<String, BatchJob> batches = new ConcurrentHashMap<>();
+    private final Map<String, Integer> embeddedByTenant = new ConcurrentHashMap<>();
     private final ExecutorService executorService;
     private final Supplier<HeadlessSimulationEngine> engineFactory;
     private final LongFunction<SseEmitter> emitterFactory;
@@ -64,6 +84,10 @@ public class SimulationService {
     private final Executor deliveryExecutor;
     private final Object admissionMonitor = new Object();
     private final CircuitFileService circuitFiles;
+    private PostgresPersistence persistence;
+    private ScheduledExecutorService ownershipMonitor;
+    private SimulationMetrics metrics;
+    private ApiKeyProperties keys = new ApiKeyProperties();
     private final CircuitPreparation preparation = new CircuitPreparation();
 
     @Autowired(required = false)
@@ -82,6 +106,28 @@ public class SimulationService {
      * @param circuitFiles the source adapter used to capture input before job publication.
      */
     @Autowired
+    public SimulationService(SimulationJobLimits limits, CircuitFileService circuitFiles,
+                             ObjectProvider<PostgresPersistence> persistence, ApiKeyProperties keys) {
+        this(limits, circuitFiles);
+        this.persistence = persistence.getIfAvailable();
+        this.keys = keys;
+    }
+
+    @Autowired(required = false)
+    void configureMetrics(SimulationMetrics metrics) {
+        this.metrics = metrics;
+        if (executorService instanceof ThreadPoolExecutor pool) metrics.bind(pool);
+    }
+
+    @PostConstruct
+    private void startOwnershipMonitor() {
+        if (persistence != null) {
+            ownershipMonitor = Executors.newSingleThreadScheduledExecutor(
+                    Thread.ofPlatform().daemon().name("gecko-replica-ownership").factory());
+            ownershipMonitor.scheduleWithFixedDelay(this::checkReplicaOwnership, 1, 1, TimeUnit.SECONDS);
+        }
+    }
+
     public SimulationService(SimulationJobLimits limits, CircuitFileService circuitFiles) {
         this(new ThreadPoolExecutor(limits.getWorkers(), limits.getWorkers(), 0, TimeUnit.MILLISECONDS,
                         new ArrayBlockingQueue<>(limits.getQueued())), HeadlessSimulationEngine::new,
@@ -130,17 +176,133 @@ public class SimulationService {
      * @throws ResponseStatusException when capacity prevents admission.
      */
     public SimulationResponse submitSimulation(SimulationRequest request) {
-        PreparedCircuit circuit = prepare(request, circuitFiles.resolveSource(request.getCircuitId(), request.getCircuitFile()));
+        requireOwnership();
+        request = new SimulationRequest(request);
+        var source = circuitFiles.resolveSource(request.getCircuitId(), request.getCircuitFile());
+        PreparedCircuit circuit = prepare(request, source);
+        var bundleInput = new BundleInput(source.snapshot(), request);
         synchronized (admissionMonitor) {
             requireCapacity(1, false);
-            SimulationJob job = createJob(circuit, null);
+            SimulationJob job = createJob(circuit, null, bundleInput, source.stored());
+            admitTenantJobs(List.of(job), job.tenant);
+            jobs.put(job.response.getSimulationId(), job);
             if (!dispatch(job) && !executorService.isShutdown()) {
                 jobs.remove(job.response.getSimulationId(), job);
+                if (persistence != null) persistence.rejectSimulation(metadata(job));
                 throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Simulation queue is full");
             }
             return snapshot(job);
         }
     }
+
+    BundleData bundleData(String simulationId, String owner, boolean administrator) throws IOException {
+        SimulationJob job = visibleJob(simulationId);
+        if (job == null || (!administrator && (owner == null || !owner.equals(job.owner)))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Simulation not found");
+        }
+        SimulationResponse result = snapshot(job);
+        if (result.getStatus() != SimulationStatus.COMPLETED) {
+            throw new ResponseStatusException(HttpStatus.TOO_EARLY, "Simulation is not complete");
+        }
+        byte[] ipes = new CircuitFileWriter().write(job.bundleInput.source().toModel());
+        return new BundleData(ipes, job.bundleInput.request(), result.getResults());
+    }
+
+    Map<String, double[]> runEmbeddedCircuit(byte[] circuit, SimulationRequest request) {
+        return runEmbeddedCircuit(circuit, request, currentTenant());
+    }
+
+    Map<String, double[]> runEmbeddedCircuit(byte[] circuit, SimulationRequest request, String tenant) {
+        requireOwnership();
+        var parser = new CircuitFileParser();
+        CircuitSnapshot source;
+        try {
+            source = preparation.capture(parser.parse(new ByteArrayInputStream(circuit), "circuit.ipes"));
+        } catch (CircuitFileParser.CircuitParseException | IOException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot parse the submitted circuit", e);
+        }
+        PreparedCircuit prepared = prepare(request, new CircuitFileService.ResolvedSource(source, true));
+        Runnable release = admitEmbeddedSimulation(keys.isTenantEnabled() ? tenant : null);
+        var started = new AtomicBoolean();
+        var released = new AtomicBoolean();
+        Runnable finish = () -> {
+            if (released.compareAndSet(false, true)) release.run();
+        };
+        var replay = new FutureTask<SimulationResult>(() -> {
+            try {
+                requireOwnership();
+                return engineFactory.get().runSimulation(prepared, ExecutionOptions.defaults(),
+                        () -> !hasOwnership() || Thread.currentThread().isInterrupted());
+            } finally {
+                finish.run();
+            }
+        }) {
+            @Override
+            public void run() {
+                if (!started.compareAndSet(false, true)) return;
+                try {
+                    super.run();
+                } finally {
+                    // A cancelled FutureTask can skip the callable.
+                    finish.run();
+                }
+            }
+        };
+        try {
+            executorService.execute(replay);
+            SimulationResult result = replay.get(60, TimeUnit.SECONDS);
+            requireOwnership();
+            if (!result.isSuccess()) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Submitted circuit simulation failed");
+            }
+            SimulationResponse response = new SimulationResponse("replay");
+            applySuccessfulResult(response, result);
+            return response.getResults();
+        } catch (RejectedExecutionException e) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Simulation queue is full", e);
+        } catch (TimeoutException e) {
+            throw new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "Submitted circuit simulation timed out", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Submitted circuit simulation was interrupted", e);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof ResponseStatusException status) throw status;
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Submitted circuit simulation failed", e);
+        } finally {
+            if (replay.cancel(true)) {
+                if (started.compareAndSet(false, true)) finish.run();
+                if (executorService instanceof ThreadPoolExecutor pool) pool.remove(replay);
+            }
+        }
+    }
+
+    private Runnable admitEmbeddedSimulation(String tenant) {
+        if (tenant == null) return () -> { };
+        int limit = keys.quotaFor(tenant).getMaxConcurrent();
+        if (persistence != null) {
+            UUID id = UUID.randomUUID();
+            persistence.admitEmbeddedSimulation(id, tenant, limit);
+            return () -> {
+                boolean interrupted = Thread.interrupted();
+                try {
+                    persistence.releaseEmbeddedSimulation(id);
+                } catch (DataAccessException | TransactionException e) {
+                    logger.error("Could not release the embedded simulation lease {}", id, e);
+                    persistence.relinquishOwnership();
+                } finally {
+                    if (interrupted) Thread.currentThread().interrupt();
+                }
+            };
+        }
+        synchronized (admissionMonitor) {
+            SimulationJobLimits.requireTenantCapacity(activeJobs(tenant), 1, limit);
+            embeddedByTenant.merge(tenant, 1, Integer::sum);
+        }
+        return () -> embeddedByTenant.computeIfPresent(tenant, (key, count) -> count == 1 ? null : count - 1);
+    }
+
+    record BundleData(byte[] circuit, SimulationRequest request, Map<String, double[]> results) {}
+    private record BundleInput(CircuitSnapshot source, SimulationRequest request) {}
 
     private void requireCapacity(int requestedJobs, boolean batch) {
         if (requestedJobs > limits.getRetained() - jobs.size()
@@ -179,18 +341,124 @@ public class SimulationService {
                 Double.isFinite(report.residual()) ? report.residual() : null, report.startTime());
     }
 
-    private SimulationJob createJob(PreparedCircuit circuit, BatchJob batch) {
+    private SimulationJob createJob(PreparedCircuit circuit, BatchJob batch, BundleInput bundleInput, boolean stored) {
         var principal = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        SimulationJob job = new SimulationJob(circuit, batch, deliveryExecutor,
-                principal == null || !principal.isAuthenticated() ? null : principal.getName());
-        jobs.put(job.response.getSimulationId(), job);
-        return job;
+        return new SimulationJob(circuit, batch, bundleInput, deliveryExecutor,
+                principal == null || !principal.isAuthenticated() ? null : principal.getName(), currentTenant(), stored);
     }
 
-    /** Checks the immutable owner captured before publication of a single or batch job. */
+    private static SimulationMetadata metadata(SimulationJob job) {
+        return new SimulationMetadata(job.circuitId, job.owner, job.tenant, job.response);
+    }
+
+    private boolean persistTransition(SimulationJob job) {
+        if (persistence == null) return true;
+        try {
+            return persistence.saveSimulation(metadata(job));
+        } catch (DataAccessException | TransactionException e) {
+            logger.error("Could not persist {} state of simulation {}", job.response.getStatus(),
+                    job.response.getSimulationId(), e);
+            persistence.relinquishOwnership();
+            return false;
+        }
+    }
+
+    private boolean hasOwnership() {
+        return persistence == null || persistence.hasOwnership();
+    }
+
+    private boolean checkOwnership() {
+        return persistence == null || persistence.checkOwnership();
+    }
+
+    private void requireOwnership() {
+        if (!checkOwnership()) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Simulation ownership lost. Restart the API.");
+        }
+    }
+
+    private void checkReplicaOwnership() {
+        if (checkOwnership()) return;
+        synchronized (admissionMonitor) {
+            for (BatchJob batch : batches.values()) {
+                synchronized (batch) {
+                    batch.cancelled = true;
+                }
+            }
+            for (SimulationJob job : jobs.values()) {
+                synchronized (job) {
+                    if (!job.terminalPublished) {
+                        failUnconfirmedJob(job);
+                        notifyTerminal(job);
+                    }
+                }
+            }
+        }
+        ownershipMonitor.shutdown();
+    }
+
+    private static void failUnconfirmedJob(SimulationJob job) {
+        job.response.setStatus(SimulationStatus.FAILED);
+        job.response.setErrorMessage(OWNERSHIP_FAILURE);
+        job.response.setEndTime(Instant.now());
+        job.response.setResults(Map.of());
+        job.response.setProgressDetails(null);
+        job.response.setSteadyState(null);
+        if (job.engine != null) job.engine.cancel();
+    }
+
+    private SimulationResponse loadMetadata(String id) {
+        if (persistence == null) return null;
+        return persistence.simulation(id, currentTenant()).map(SimulationMetadata::response).orElse(null);
+    }
+
+    private String currentTenant() {
+        return ApiIdentity.requireTenant(keys.isTenantEnabled());
+    }
+
+    private static boolean visible(String ownerTenant, String currentTenant) {
+        return currentTenant == null || currentTenant.equals(ownerTenant);
+    }
+
+    private SimulationJob visibleJob(String id) {
+        String tenant = currentTenant();
+        SimulationJob job = jobs.get(id);
+        return job != null && visible(job.tenant, tenant) && (job.durableTerminal || checkOwnership()) ? job : null;
+    }
+
+    private BatchJob visibleBatch(String id) {
+        String tenant = currentTenant();
+        BatchJob batch = batches.get(id);
+        if (batch == null || !visible(batch.tenant, tenant)) return null;
+        return checkOwnership() || batch.response.getSimulationIds().stream()
+                .map(jobs::get).allMatch(job -> job != null && job.durableTerminal) ? batch : null;
+    }
+
+    /** Checks both credential owner and tenant for live progress subscriptions. */
     public boolean isOwnedBy(String simulationId, String owner) {
+        return isOwnedBy(simulationId, owner, null);
+    }
+
+    public boolean isOwnedBy(String simulationId, String owner, String tenant) {
+        if (owner == null || (keys.isTenantEnabled() && tenant == null)) return false;
         SimulationJob job = jobs.get(simulationId);
-        return job != null && owner != null && owner.equals(job.owner);
+        return job != null && visible(job.tenant, tenant) && owner.equals(job.owner) && checkOwnership();
+    }
+
+    private void admitTenantJobs(java.util.Collection<SimulationJob> admissions, String tenant) {
+        int limit = tenant == null ? Integer.MAX_VALUE : keys.quotaFor(tenant).getMaxConcurrent();
+        if (persistence != null) {
+            persistence.admitSimulations(admissions.stream().map(SimulationService::metadata).toList(), tenant, limit);
+        } else if (tenant != null) {
+            SimulationJobLimits.requireTenantCapacity(activeJobs(tenant), admissions.size(), limit);
+        }
+    }
+
+    public long activeJobs(String tenant) {
+        if (persistence != null) return persistence.activeJobs(tenant);
+        return embeddedByTenant.getOrDefault(tenant, 0) + jobs.values().stream()
+                .filter(job -> tenant.equals(job.tenant) && !isTerminal(job.response))
+                .count();
     }
 
     private boolean dispatch(SimulationJob job) {
@@ -225,10 +493,15 @@ public class SimulationService {
                     return;
                 }
                 job.engine = engine;
-                markRunning(job.response);
+                if (markRunning(job.response) && !persistTransition(job)) {
+                    failUnconfirmedJob(job);
+                    notifyTerminal(job);
+                    return;
+                }
             }
             // The durable signal also covers cancellation before the engine starts.
-            SimulationResult result = engine.runSimulation(job.circuit, job.options, job::isCancelled);
+            SimulationResult result = engine.runSimulation(job.circuit, job.options,
+                    () -> !hasOwnership() || job.isCancelled());
             synchronized (job) {
                 boolean committed = result.isSuccess()
                         ? applySuccessfulResult(job.response, result)
@@ -239,12 +512,16 @@ public class SimulationService {
                     publishTerminal(job);
                 }
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             synchronized (job) {
-                if (applyFailureResult(job.response, "Simulation error: " + e.getMessage())) {
+                // An Error often has no message, so report its type.
+                if (applyFailureResult(job.response, "Simulation error: " + (e instanceof Error ? e : e.getMessage()))) {
                     publishTerminal(job);
                     logger.error("Simulation {} failed", job.response.getSimulationId(), e);
                 }
+            }
+            if (e instanceof Error error) {
+                throw error;
             }
         } finally {
             synchronized (job) {
@@ -255,8 +532,8 @@ public class SimulationService {
     }
 
     public SimulationResponse getSimulation(String simulationId) {
-        SimulationJob job = jobs.get(simulationId);
-        return job == null ? null : snapshot(job);
+        SimulationJob job = visibleJob(simulationId);
+        return job == null ? loadMetadata(simulationId) : snapshot(job);
     }
 
     /**
@@ -266,8 +543,8 @@ public class SimulationService {
      * @return metadata with empty results, or null when the job is absent.
      */
     public SimulationResponse getSimulationStatus(String simulationId) {
-        SimulationJob job = jobs.get(simulationId);
-        return job == null ? null : snapshot(job, false);
+        SimulationJob job = visibleJob(simulationId);
+        return job == null ? loadMetadata(simulationId) : snapshot(job, false);
     }
 
     private SimulationResponse snapshot(SimulationJob job) {
@@ -302,17 +579,40 @@ public class SimulationService {
         }
     }
 
+    /** Returns detached job metadata without copying any retained waveforms. */
+    public List<SimulationResponse> getSimulationStatuses() {
+        return List.copyOf(simulationSnapshots(false).values());
+    }
+
     public Map<String, SimulationResponse> getAllSimulations() {
+        return simulationSnapshots(true);
+    }
+
+    private Map<String, SimulationResponse> simulationSnapshots(boolean includeResults) {
         Map<String, SimulationResponse> result = new HashMap<>();
-        jobs.forEach((id, job) -> result.put(id, snapshot(job)));
+        String tenant = currentTenant();
+        boolean useLocal = checkOwnership();
+        if (persistence != null) {
+            persistence.simulations(tenant).forEach(row -> result.put(row.id(), row.response()));
+        }
+        jobs.forEach((id, job) -> {
+            if (visible(job.tenant, tenant) && (job.durableTerminal || useLocal && hasOwnership())) {
+                result.put(id, snapshot(job, includeResults));
+            }
+        });
         return result;
     }
 
     public SimulationResponse cancelSimulation(String simulationId) {
-        SimulationJob job = jobs.get(simulationId);
+        SimulationJob job = visibleJob(simulationId);
         if (job == null) {
-            return null;
+            SimulationResponse stored = loadMetadata(simulationId);
+            return stored != null && isTerminal(stored) ? stored : null;
         }
+        return cancelLiveJob(job);
+    }
+
+    private SimulationResponse cancelLiveJob(SimulationJob job) {
         synchronized (job) {
             if (markCancelled(job.response)) {
                 if (job.engine != null) {
@@ -325,7 +625,7 @@ public class SimulationService {
     }
 
     public double getSimulationProgress(String simulationId) {
-        SimulationJob job = jobs.get(simulationId);
+        SimulationJob job = visibleJob(simulationId);
         if (job == null) {
             return -1;
         }
@@ -341,7 +641,7 @@ public class SimulationService {
     }
 
     public double[] getSignalData(String simulationId, String signalName) {
-        SimulationJob job = jobs.get(simulationId);
+        SimulationJob job = visibleJob(simulationId);
         if (job == null) {
             return null;
         }
@@ -359,7 +659,7 @@ public class SimulationService {
      * @throws IllegalArgumentException if the retained signal has no valid matching clock.
      */
     public TimedSignal getTimedSignalData(String simulationId, String signalName) {
-        SimulationJob job = jobs.get(simulationId);
+        SimulationJob job = visibleJob(simulationId);
         if (job == null) return null;
         synchronized (job) {
             double[] values = job.response.getResult(signalName);
@@ -370,7 +670,7 @@ public class SimulationService {
 
     /** Updates a nonterminal job through the existing controller-facing interface. */
     public void updateStatus(String simulationId, SimulationStatus status) {
-        SimulationJob job = jobs.get(simulationId);
+        SimulationJob job = visibleJob(simulationId);
         if (job != null) {
             synchronized (job) {
                 if (!isTerminal(job.response)) {
@@ -378,6 +678,9 @@ public class SimulationService {
                     if (isTerminal(job.response)) {
                         job.response.setEndTime(Instant.now());
                         publishTerminal(job);
+                    } else if (!persistTransition(job)) {
+                        failUnconfirmedJob(job);
+                        notifyTerminal(job);
                     }
                 }
             }
@@ -385,7 +688,7 @@ public class SimulationService {
     }
 
     public void addResults(String simulationId, String signalName, double[] signalData) {
-        SimulationJob job = jobs.get(simulationId);
+        SimulationJob job = visibleJob(simulationId);
         if (job != null) {
             synchronized (job) {
                 job.response.addResult(signalName, signalData);
@@ -398,16 +701,19 @@ public class SimulationService {
         for (SimulationStatus status : SimulationStatus.values()) {
             result.put(status, 0L);
         }
-        for (SimulationJob job : jobs.values()) {
-            synchronized (job) {
-                result.merge(job.response.getStatus(), 1L, Long::sum);
-            }
+        String tenant = currentTenant();
+        if (persistence == null) {
+            jobs.values().forEach(job -> {
+                if (visible(job.tenant, tenant)) result.merge(job.response.getStatus(), 1L, Long::sum);
+            });
+        } else {
+            getSimulationStatuses().forEach(job -> result.merge(job.getStatus(), 1L, Long::sum));
         }
         return result;
     }
 
     public boolean isRunning(String simulationId) {
-        SimulationJob job = jobs.get(simulationId);
+        SimulationJob job = visibleJob(simulationId);
         if (job == null) {
             return false;
         }
@@ -417,7 +723,7 @@ public class SimulationService {
     }
 
     public SseEmitter registerProgressStream(String simulationId, long timeoutMs) {
-        SimulationJob job = jobs.get(simulationId);
+        SimulationJob job = visibleJob(simulationId);
         if (job == null) {
             return null;
         }
@@ -481,6 +787,7 @@ public class SimulationService {
             List<SseEmitter> emitters = new ArrayList<>(job.emitters);
             SimulationResponse.ProgressDetails details = job.response.getProgressDetails();
             job.mailbox.progress(() -> {
+                if (!hasOwnership()) return;
                 for (SseEmitter emitter : emitters) {
                     try {
                         emitter.send(SseEmitter.event().name("progress").data(data));
@@ -515,7 +822,14 @@ public class SimulationService {
         if (!isTerminal(job.response) || job.terminalPublished) {
             return;
         }
+        job.durableTerminal = persistTransition(job);
+        if (!job.durableTerminal) failUnconfirmedJob(job);
+        notifyTerminal(job);
+    }
+
+    private void notifyTerminal(SimulationJob job) {
         job.terminalPublished = true;
+        if (metrics != null) metrics.recordTerminal(job.response);
         boolean success = job.response.getStatus() == SimulationStatus.COMPLETED;
         String simulationId = job.response.getSimulationId();
         List<SseEmitter> emitters = new ArrayList<>(job.emitters);
@@ -557,9 +871,7 @@ public class SimulationService {
                     batch.cancelled = true;
                 }
             }
-            for (String simulationId : jobs.keySet()) {
-                cancelSimulation(simulationId);
-            }
+            jobs.values().forEach(this::cancelLiveJob);
             jobs.clear();
             batches.clear();
         }
@@ -567,6 +879,7 @@ public class SimulationService {
 
     @PreDestroy
     public void shutdown() {
+        if (ownershipMonitor != null) ownershipMonitor.shutdownNow();
         clearAll();
         executorService.shutdownNow();
         if (deliveryExecutor instanceof ExecutorService pool) {
@@ -651,6 +964,7 @@ public class SimulationService {
      * @throws ResponseStatusException when retained capacity prevents admission.
      */
     public BatchSimulationResponse submitBatch(BatchSimulationRequest request) {
+        requireOwnership();
         int requestedLimit = request.getMaxConcurrent() == null
                 ? DEFAULT_BATCH_CONCURRENCY : request.getMaxConcurrent();
         if (requestedLimit < 0 || requestedLimit > 100) throw invalidBatch("Batch concurrency must be between zero and 100");
@@ -664,22 +978,26 @@ public class SimulationService {
         }
         List<Map<String, Double>> parameterSets = expandParameterSets(request);
         List<PreparedCircuit> prepared = new ArrayList<>();
+        List<BundleInput> bundleInputs = new ArrayList<>();
         for (Map<String, Double> parameters : parameterSets) {
             SimulationRequest child = new SimulationRequest(request.getCircuitFile(), duration, dt);
             child.setCircuitId(request.getCircuitId());
             child.setParameters(parameters);
             child.setSolverType(settings == null ? null : settings.getSolverType());
             prepared.add(prepare(child, source));
+            bundleInputs.add(new BundleInput(source.snapshot(), child));
         }
-        BatchJob batch = new BatchJob(requestedLimit);
+        BatchJob batch = new BatchJob(requestedLimit, currentTenant());
         synchronized (admissionMonitor) {
             requireCapacity(prepared.size(), true);
             List<String> ids = new ArrayList<>();
-            for (PreparedCircuit circuit : prepared) {
-                SimulationJob job = createJob(circuit, batch);
+            for (int index = 0; index < prepared.size(); index++) {
+                SimulationJob job = createJob(prepared.get(index), batch, bundleInputs.get(index), source.stored());
                 batch.pending.add(job);
                 ids.add(job.response.getSimulationId());
             }
+            admitTenantJobs(batch.pending, batch.tenant);
+            batch.pending.forEach(job -> jobs.put(job.response.getSimulationId(), job));
             batch.response = new BatchSimulationResponse(UUID.randomUUID().toString(), List.copyOf(ids), requestedLimit);
             batches.put(batch.response.getBatchId(), batch);
         }
@@ -722,7 +1040,7 @@ public class SimulationService {
     }
 
     public BatchJobStatus getBatchStatus(String batchId) {
-        BatchJob batch = batches.get(batchId);
+        BatchJob batch = visibleBatch(batchId);
         if (batch == null) {
             return null;
         }
@@ -765,7 +1083,7 @@ public class SimulationService {
     }
 
     public BatchSimulationResponse getBatch(String batchId) {
-        BatchJob batch = batches.get(batchId);
+        BatchJob batch = visibleBatch(batchId);
         return batch == null ? null : batchSnapshot(batch);
     }
 
@@ -782,7 +1100,7 @@ public class SimulationService {
     }
 
     public boolean cancelBatch(String batchId) {
-        BatchJob batch = batches.get(batchId);
+        BatchJob batch = visibleBatch(batchId);
         if (batch == null) {
             return false;
         }
@@ -795,17 +1113,27 @@ public class SimulationService {
 
     private static final class SimulationJob {
         private final String owner;
+        private final String tenant;
+        private final String circuitId;
         private final PreparedCircuit circuit;
+        private final BundleInput bundleInput;
         private final ExecutionOptions options = ExecutionOptions.defaults();
         private final BatchJob batch;
         private final SimulationResponse response;
         private final List<SseEmitter> emitters = new ArrayList<>();
         private HeadlessSimulationEngine engine;
         private boolean terminalPublished;
+        private volatile boolean durableTerminal;
         private final ProgressMailbox mailbox;
 
-        private SimulationJob(PreparedCircuit circuit, BatchJob batch, Executor deliveryExecutor, String owner) {
+        private SimulationJob(PreparedCircuit circuit, BatchJob batch, BundleInput bundleInput,
+                              Executor deliveryExecutor, String owner, String tenant, boolean stored) {
             this.owner = owner;
+            this.tenant = tenant;
+            var request = bundleInput.request();
+            this.circuitId = !stored ? null
+                    : request.getCircuitId() == null ? request.getCircuitFile() : request.getCircuitId();
+            this.bundleInput = bundleInput;
             mailbox = new ProgressMailbox(deliveryExecutor);
             this.circuit = circuit;
             this.batch = batch;
@@ -821,12 +1149,14 @@ public class SimulationService {
 
     private static final class BatchJob {
         private final int limit;
+        private final String tenant;
         private final Queue<SimulationJob> pending = new ArrayDeque<>();
         private BatchSimulationResponse response;
         private int active;
         private boolean cancelled;
 
-        private BatchJob(int requestedLimit) {
+        private BatchJob(int requestedLimit, String tenant) {
+            this.tenant = tenant;
             limit = requestedLimit == 0 ? DEFAULT_BATCH_CONCURRENCY : Math.max(1, requestedLimit);
         }
     }

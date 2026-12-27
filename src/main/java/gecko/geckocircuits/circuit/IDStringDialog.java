@@ -19,6 +19,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.undo.CannotRedoException;
 import javax.swing.undo.CannotUndoException;
+import javax.swing.undo.CompoundEdit;
 import javax.swing.undo.UndoableEdit;
 import gecko.modelviewcontrol.AbstractUndoGenericModel;
 
@@ -30,7 +31,7 @@ public final class IDStringDialog {
 
     private final AbstractBlockInterface _parent;
     private String _idString;
-    private static Map<String, ArrayList<AbstractBlockInterface>> _allIDStrings = new HashMap<String, ArrayList<AbstractBlockInterface>>();
+    private static Map<String, List<AbstractBlockInterface>> _allIDStrings = new HashMap<String, List<AbstractBlockInterface>>();
     public static final Random rand = new Random(System.currentTimeMillis());
     public static final int MAX_SEARCH_NUMBER = 10000;
     final List<ActionListener> actionListeners = new ArrayList<ActionListener>();
@@ -72,7 +73,7 @@ public final class IDStringDialog {
             returnValue = new IDStringDialog(parent, newName);
         }
 
-        final ArrayList<AbstractBlockInterface> newList = new ArrayList<AbstractBlockInterface>();
+        final List<AbstractBlockInterface> newList = new ArrayList<AbstractBlockInterface>();
         newList.add(parent);
         _allIDStrings.put(returnValue.toString(), newList);
         return returnValue;
@@ -97,14 +98,14 @@ public final class IDStringDialog {
         if (oldName.equals(newName)) {
             return;
         }
-        setNewNameChecked(newName);
+        var probeEdits = renameWithProbeReferences(newName);
 
         AbstractUndoGenericModel.undoManager.addEdit(new UndoableEdit() {
             @Override
             public void undo() throws CannotUndoException {
-                deleteIDString();
                 try {
                     setNewNameChecked(oldName);
+                    probeEdits.undo();
                 } catch (NameAlreadyExistsException ex) {
                     Logger.getLogger(IDStringDialog.class.getName()).log(Level.SEVERE, null, ex);
                 }
@@ -118,9 +119,9 @@ public final class IDStringDialog {
 
             @Override
             public void redo() throws CannotRedoException {
-                deleteIDString();
                 try {
                     setNewNameChecked(newName);
+                    probeEdits.redo();
                 } catch (NameAlreadyExistsException ex) {
                     Logger.getLogger(IDStringDialog.class.getName()).log(Level.SEVERE, null, ex);
                 }
@@ -170,13 +171,32 @@ public final class IDStringDialog {
 
     }
 
+    /** Renames an existing component and updates its Probe references. */
+    public void setNewNameInCircuit(String newName) throws NameAlreadyExistsException {
+        if (!_idString.equals(newName)) {
+            renameWithProbeReferences(newName);
+        }
+    }
+
+    private CompoundEdit renameWithProbeReferences(String newName) throws NameAlreadyExistsException {
+        String previous = _idString;
+        setNewNameChecked(newName);
+        var edits = new CompoundEdit();
+        if (_parent instanceof gecko.geckocircuits.circuit.circuitcomponents.AbstractCircuitBlockInterface
+                && _parent.getParentCircuitSheet() != null && SchematicEditor2.Singleton != null) {
+            SchematicEditor2.Singleton.updateProbeReferences(previous, newName, edits);
+        }
+        edits.end();
+        return edits;
+    }
+
     public void setNewNameChecked(final String newName) throws NameAlreadyExistsException {
             if (newName.equals(_idString)) {
                 return;
             }
-            ArrayList<AbstractBlockInterface> insertList = null;
+            List<AbstractBlockInterface> insertList = null;
             if (_allIDStrings.containsKey(newName)) {
-                ArrayList<AbstractBlockInterface> possibleConflicts = _allIDStrings.get(newName);
+                List<AbstractBlockInterface> possibleConflicts = _allIDStrings.get(newName);
                 insertList = possibleConflicts;
                 for (AbstractBlockInterface candidate : possibleConflicts) {
                     if (candidate.getParentCircuitSheet() == null && _parent.getParentCircuitSheet() == null
@@ -229,7 +249,7 @@ public final class IDStringDialog {
 
     public void refreshNameList() {
 
-        ArrayList<AbstractBlockInterface> insertList = new ArrayList<AbstractBlockInterface>();
+        List<AbstractBlockInterface> insertList = new ArrayList<AbstractBlockInterface>();
         if (!_allIDStrings.containsKey(_idString)) {
             _allIDStrings.put(_idString, insertList);
         } else {

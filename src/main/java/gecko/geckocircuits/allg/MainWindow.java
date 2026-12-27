@@ -81,10 +81,18 @@ import javax.swing.event.ChangeEvent;
 import javax.swing.event.ChangeListener;
 import gecko.modelviewcontrol.AbstractUndoGenericModel;
 
-@SuppressFBWarnings(value = {"ST_WRITE_TO_STATIC_FROM_INSTANCE_METHOD", "MS_CANNOT_BE_FINAL", "PA_PUBLIC_PRIMITIVE_ATTRIBUTE", "SE_BAD_FIELD", "SF_SWITCH_FALLTHROUGH"},
-        justification = "MainWindow is effectively a singleton - static fields hold application-wide state; public fields for menu item access across UI components; JFrame is not serialized in this application; switch fallthrough in schliesseProgramm is intentional for save-then-exit flow")
-public final class MainWindow extends JFrame implements WindowListener, ActionListener, ComponentListener {
-
+@SuppressFBWarnings(
+        value = {
+            "ST_WRITE_TO_STATIC_FROM_INSTANCE_METHOD",
+            "MS_CANNOT_BE_FINAL",
+            "PA_PUBLIC_PRIMITIVE_ATTRIBUTE",
+            "SE_BAD_FIELD",
+            "SF_SWITCH_FALLTHROUGH"
+        },
+        justification =
+                "MainWindow is effectively a singleton - static fields hold application-wide state; public fields for menu item access across UI components; JFrame is not serialized in this application; switch fallthrough in schliesseProgramm is intentional for save-then-exit flow")
+public final class MainWindow extends JFrame
+        implements WindowListener, ActionListener, ComponentListener {
 
     int _simMenuIndex = 2; // simulation menu is third in bar.
     JMenuBar _menuBar; // to provide dynamic changing of the menu bar, need to make this a member.
@@ -139,6 +147,26 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
     private static final String spTitleX = "  -  ";
     public static boolean IS_BRANDED = false;
     private SuggestionField _searchTestField;
+
+    private void importSelectedSwitchLosses() {
+        var powerSwitch = _se.selectedPowerSwitch();
+        String title = "Import Semiconductor Loss CSV";
+        if (powerSwitch == null) {
+            JOptionPane.showMessageDialog(this, "Select one power switch first.", title, JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        var chooser = GeckoFileChooser.createSimpleOpenFileChooser(".csv", this);
+        if (chooser.getUserResult() != GeckoFileChooser.FileChooserResult.OK) {
+            return;
+        }
+        try {
+            powerSwitch.getVerlustBerechnung().getDetailedLosses()
+                    .importVendorLosses(chooser.getFileWithCheckedEnding().toPath());
+            _se.registerChangeWithNetlistUpdate();
+        } catch (IOException | IllegalArgumentException e) {
+            JOptionPane.showMessageDialog(this, e.getMessage(), title, JOptionPane.ERROR_MESSAGE);
+        }
+    }
     public LastComponentButton _lastComponentButton;
     public static final JPanel _northPanel = new JPanel();
 
@@ -655,6 +683,9 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
         mItemCheckModel.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_Q, KeyEvent.CTRL_DOWN_MASK));
         toolsMenu.addSeparator();
         toolsMenu.add(mItemSetPar);
+        JMenuItem importVendorLosses = new JMenuItem("Import Semiconductor Loss CSV...");
+        importVendorLosses.addActionListener(event -> importSelectedSwitchLosses());
+        toolsMenu.add(importVendorLosses);
         toolsMenu.addSeparator();
         toolsMenu.add(mItemMemorySettings);
         toolsMenu.add(mItemUpdateSettings);
@@ -784,7 +815,10 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
      * menu accelerators --> (Java bug??)
      */
     private void processKeyEvents(KeyEvent ke) {
-        if ((ke.getKeyChar() == KeyEvent.VK_DELETE) || (ke.getKeyCode() == KeyEvent.VK_DELETE) || (ke.getKeyChar() == KeyEvent.VK_BACK_SPACE) || (ke.getKeyChar() == 4)) // '4' corresponds to CONTROL_D
+        if ((ke.getKeyChar() == KeyEvent.VK_DELETE)
+                || (ke.getKeyCode() == KeyEvent.VK_DELETE)
+                || (ke.getKeyChar() == KeyEvent.VK_BACK_SPACE)
+                || (ke.getKeyChar() == 4)) // '4' corresponds to CONTROL_D
         {
             _se.deleteSelectedComponentsWithUndo();
             return;
@@ -863,7 +897,9 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
     }
 
     private boolean saveDocument(boolean askForPath) {
-        if (speicherVorgangLaeuft) return false;
+        if (speicherVorgangLaeuft) {
+            return false;
+        }
         speicherVorgangLaeuft = true;
         try {
             boolean rebaseResources = askForPath || aktuellerDateiName.equals(UNTITLED);
@@ -871,13 +907,17 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
             if (rebaseResources) {
                 var chooser = GeckoFileChooser.createSaveFileChooser(".ipes", "Circuit Simulation Files (*.ipes)",
                         this, askForPath ? target : null);
-                if (chooser.getUserResult() == GeckoFileChooser.FileChooserResult.CANCEL) return false;
+                if (chooser.getUserResult() == GeckoFileChooser.FileChooserResult.CANCEL) {
+                    return false;
+                }
                 target = chooser.getFileWithCheckedEnding();
             }
             if (target.getName().contains("autoBackup")) {
                 int response = JOptionPane.showConfirmDialog(this,
                         "Overwrite this backup file?", "Save circuit", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-                if (response != JOptionPane.YES_OPTION) return false;
+                if (response != JOptionPane.YES_OPTION) {
+                    return false;
+                }
             }
             saveDocumentTo(target, rebaseResources);
             return true;
@@ -894,12 +934,16 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
     }
 
     void saveDocumentTo(File target, boolean rebaseResources, OpenProjectOutput open) throws Exception {
-        if (!SwingUtilities.isEventDispatchThread()) throw new IllegalStateException("Save the document on the editor thread.");
+        if (!SwingUtilities.isEventDispatchThread()) {
+            throw new IllegalStateException("Save the document on the editor thread.");
+        }
         String path = target.getAbsolutePath();
         int fileId = FILE_ID_RANDOM.nextInt();
         String snapshot = exportProject(fileId, path, rebaseResources);
         writeProjectAtomically(target.toPath(), snapshot, open);
-        if (rebaseResources) _fileManager.recomputeRelativePaths(path);
+        if (rebaseResources) {
+            _fileManager.recomputeRelativePaths(path);
+        }
         uniqueFileID = fileId;
         GlobalFilePathes.DATNAM = path;
         aktuellerDateiName = path;
@@ -923,20 +967,22 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
 
     @FunctionalInterface
     interface OpenProjectOutput {
-        OutputStream open(Path staged) throws java.io.IOException;
+        OutputStream open(Path staged) throws IOException;
     }
 
     private static void writeProjectAtomically(Path file, String project, OpenProjectOutput open)
-            throws java.io.IOException {
+            throws IOException {
         var target = file.toAbsolutePath();
         Path directory = target.getParent();
-        if (directory == null) throw new IOException("A circuit save requires a file name: " + target);
+        if (directory == null) {
+            throw new IOException("A circuit save requires a file name: " + target);
+        }
         var staged = Files.createTempFile(directory, ".gecko-save-", ".partial");
         try {
             try (OutputStream fileOut = open.open(staged);
                  GZIPOutputStream gzip = new GZIPOutputStream(fileOut);
                  BufferedWriter out = new BufferedWriter(new OutputStreamWriter(gzip,
-                         java.nio.charset.StandardCharsets.UTF_8))) {
+                         StandardCharsets.UTF_8))) {
                 out.write(project);
             }
             try (var fileIn = Files.newInputStream(staged);
@@ -944,14 +990,16 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
                 input.transferTo(OutputStream.nullOutputStream());
             }
             Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (java.io.IOException failure) {
-            throw new java.io.IOException("Cannot save " + target + ". Staged output: " + staged
+        } catch (IOException failure) {
+            throw new IOException("Cannot save " + target + ". Staged output: " + staged
                     + ". " + failure.getMessage(), failure);
         }
     }
 
     private boolean canLeaveDocument(String title, String message) {
-        if (!_se.getZustandGeaendert()) return true;
+        if (!_se.getZustandGeaendert()) {
+            return true;
+        }
         int answer = JOptionPane.showConfirmDialog(this, message, title, JOptionPane.YES_NO_CANCEL_OPTION);
         return answer == JOptionPane.NO_OPTION || (answer == JOptionPane.YES_OPTION && saveDocument(false));
     }
@@ -959,7 +1007,9 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
     private static final String SAVE_CHANGES = "The content of the file has changed.\nDo you want to save the changes?\n";
 
     private static <T> T captureOnEditorThread(java.util.concurrent.Callable<T> action) throws Exception {
-        if (SwingUtilities.isEventDispatchThread()) return action.call();
+        if (SwingUtilities.isEventDispatchThread()) {
+            return action.call();
+        }
         var capture = new java.util.concurrent.FutureTask<>(action);
         try {
             SwingUtilities.invokeAndWait(capture);
@@ -968,7 +1018,9 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
             capture.cancel(false);
             throw error;
         } catch (java.util.concurrent.ExecutionException error) {
-            if (error.getCause() instanceof Exception cause) throw cause;
+            if (error.getCause() instanceof Exception cause) {
+                throw cause;
+            }
             throw error;
         }
     }
@@ -1022,14 +1074,20 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
         var source = new JFileChooser();
         source.setDialogTitle("Select an LTspice schematic");
         source.setFileFilter(new FileNameExtensionFilter("LTspice schematic (*.asc)", "asc"));
-        if (source.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        if (source.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
         var symbols = new JFileChooser(source.getCurrentDirectory());
         symbols.setDialogTitle("Select the LTspice stock symbols directory");
         symbols.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-        if (symbols.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        if (symbols.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
         try {
             var options = LtspiceImportOptions.ask(this, source.getCurrentDirectory());
-            if (options == null) return;
+            if (options == null) {
+                return;
+            }
             importLtspice(source.getSelectedFile().toPath(), symbols.getSelectedFile().toPath(), options);
             setAnsicht();
         } catch (IOException | IllegalArgumentException error) {
@@ -1055,7 +1113,9 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
         _se.setConnectorTestMode(false);
         loadProject(project);
         _se.setDirtyFlag();
-        if (result.receipt() != null) importedAsc = new ImportedAsc(documentGeneration.get(), result.receipt());
+        if (result.receipt() != null) {
+            importedAsc = new ImportedAsc(documentGeneration.get(), result.receipt());
+        }
     }
 
     private void setAnsicht() {
@@ -1086,7 +1146,11 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
 
     private static ProjectData readProject(BufferedReader input) throws IOException {
         var lines = new ArrayList<String>();
-        for (String line; (line = input.readLine()) != null;) lines.add(line);
+        String line = input.readLine();
+        while (line != null) {
+            lines.add(line);
+            line = input.readLine();
+        }
         String[] ascii = lines.toArray(String[]::new);
         ProjectData.requireRunSettings(ascii);
         return new ProjectData(ascii, false, null);
@@ -1131,7 +1195,9 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
     }
 
     public void openFile(String dateiName) throws FileNotFoundException {
-        if (!new File(dateiName).exists()) throw new FileNotFoundException(dateiName);
+        if (!new File(dateiName).exists()) {
+            throw new FileNotFoundException(dateiName);
+        }
         String[] lines = getLinesArrayFromIpesFile(dateiName);
         ProjectData.requireRunSettings(lines);
         var validatedAcValues = ProjectData.preflightRequiredAc(lines, dateiName);
@@ -1218,7 +1284,9 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
                     setAnsicht();
                 }
             } else if (befehl.equals("Import LTspice ASC")) {
-                if (canLeaveDocument("Import LTspice ASC", SAVE_CHANGES)) importLtspiceDialog();
+                if (canLeaveDocument("Import LTspice ASC", SAVE_CHANGES)) {
+                    importLtspiceDialog();
+                }
             } else if (befehl.equals("Save")) {
                 this.saveFile();
             } else if (befehl.equals("Save As")) {
@@ -1286,28 +1354,36 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
                         currentDirectory = null;
                     }
                 }
-                GeckoFileChooser fileChooser = GeckoFileChooser.createOpenFileChooser(".ipes", "Circuit Simulation Files (*.ipes)", this, currentDirectory);
+                GeckoFileChooser fileChooser =
+                        GeckoFileChooser.createOpenFileChooser(
+                                ".ipes",
+                                "Circuit Simulation Files (*.ipes)",
+                                this,
+                                currentDirectory);
                 if (fileChooser.getUserResult() == GeckoFileChooser.FileChooserResult.CANCEL) {
                     return;
                 }
                     final String fileName = fileChooser.getFileWithCheckedEnding().getAbsolutePath();
                     try {
-                        if(new File(fileName).exists()) {
+                    if (new File(fileName).exists()) {
                             String[] fileLines = getLinesArrayFromIpesFile(fileName);
                             _se.readSelectedElementsFromASCIIString(fileLines);
                         } else {
                             throw new FileNotFoundException("File not found " + fileName);
                         }
-                    } catch(Throwable error) {
-                        JOptionPane.showMessageDialog(MainWindow.this,
+                } catch (Throwable error) {
+                        JOptionPane.showMessageDialog(this,
                             "Error during file import : " + fileName + "\n" + error.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                     }
             } else if (befehl.equals("Export")) {
                 _se.export_allesImBearbeitungsModus();
                 //========================================================================
             } else if (befehl.equals("Parameter")) {
-                if (_se.getAcSettings() == null) openParameterMenu(this);
-                else gecko.geckocircuits.circuit.AcEditorDialogs.editSettings(this, _se);
+                if (_se.getAcSettings() == null) {
+                    openParameterMenu(this);
+                } else {
+                    AcEditorDialogs.editSettings(this, _se);
+                }
             } else if (befehl.equals("Init & Start")) {
                 initStartWithErrorDialogMessage();
             } else if (befehl.equals("Pause")) {
@@ -1524,7 +1600,7 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
      */
     public void setMenuDuringSimulation(boolean simulationRunning, boolean endReached,
             java.util.function.BooleanSupplier stillCurrent) {
-        java.util.List<Runnable> changes = new java.util.ArrayList<>();
+        List<Runnable> changes = new ArrayList<>();
         if (simulationRunning) {
             changes.add(() -> mItemNew.setEnabled(false));
             changes.add(() -> mItemOpen.setEnabled(false));
@@ -1549,7 +1625,7 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
 
     /** Restores editing and start actions without enabling continuation of a failed core calculation. */
     public void setMenusAfterSimulationFailure() {
-        java.util.List<Runnable> changes = new java.util.ArrayList<>();
+        List<Runnable> changes = new ArrayList<>();
         addStoppedMenuChanges(changes, false);
         changes.add(() -> jtfStatus.setText("Simulation aborted."));
         _simulationMenuUpdates.update(() -> true, changes.toArray(Runnable[]::new));
@@ -1564,7 +1640,7 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
         }
     }
 
-    private void addStoppedMenuChanges(java.util.List<Runnable> changes, boolean canContinue) {
+    private void addStoppedMenuChanges(List<Runnable> changes, boolean canContinue) {
         if (!IS_BRANDED) {
             changes.add(() -> mItemNew.setEnabled(true));
             changes.add(() -> mItemOpen.setEnabled(true));
@@ -1619,11 +1695,11 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
         mItemContinue.setEnabled(false);
         simMenu.add(mItemParameter);
         JMenuItem acSettings = new JMenuItem("AC analysis settings…");
-        acSettings.addActionListener(event -> gecko.geckocircuits.circuit.AcEditorDialogs.editSettings(this, _se));
+        acSettings.addActionListener(event -> AcEditorDialogs.editSettings(this, _se));
         simMenu.add(acSettings);
         JMenuItem hierarchyParameters = new JMenuItem("ASC hierarchy parameters…");
         hierarchyParameters.addActionListener(event ->
-                gecko.geckocircuits.circuit.AcEditorDialogs.editHierarchyParameters(this, _se));
+                AcEditorDialogs.editHierarchyParameters(this, _se));
         simMenu.add(hierarchyParameters);
         mItemParameter.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0));
         simMenu.add(mItemRun);
@@ -1727,7 +1803,9 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
                 "The model has changed since last save to the model\nfile. Do you like to save your model "
                 + "to the file:\n" + aktuellerDateiName + "\nbefore exiting GeckoCIRCUITS?")) {
             GeckoSim.saveProperties();
-            if (!dirty || GeckoSim.operatingmode == OperatingMode.STANDALONE) exitApplication();
+            if (!dirty || GeckoSim.operatingmode == OperatingMode.STANDALONE) {
+                exitApplication();
+            }
         }
     }
 
@@ -1745,7 +1823,7 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
     }
     void copyFile(final File zipFile, final File newFile) {
 
-        final ProgressMonitor progressMonitor = new ProgressMonitor(MainWindow.this, "Saving applet...", "Please wait.", 0, 100);
+        final ProgressMonitor progressMonitor = new ProgressMonitor(this, "Saving applet...", "Please wait.", 0, 100);
 
         class Task extends SwingWorker<Void, Void> {
 
@@ -1818,10 +1896,6 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
 
     private static final Random FILE_ID_RANDOM = new Random();
 
-    private void generateNewFileId() {
-        uniqueFileID = FILE_ID_RANDOM.nextInt();
-    }
-
     private static String getAutoBackupFileName() {
         String userName = System.getProperty("user.name");
         String jarPath = GetJarPath.getJarPath();
@@ -1885,7 +1959,9 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
         if (_se.getHierarchy() != null) {
             throw new IllegalArgumentException("Open the imported hierarchy as a separate circuit document.");
         }
-        if (!new File(fileName).exists()) throw new FileNotFoundException(fileName);
+        if (!new File(fileName).exists()) {
+            throw new FileNotFoundException(fileName);
+        }
         String[] lines = getLinesArrayFromIpesFile(fileName);
         ProjectData.requireComponentImport(lines);
         ProjectData daten = new ProjectData(lines, false, null, fileName);
@@ -1896,7 +1972,9 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
         _se.updateAllComponentReferences();
     }
 
-    public static ProjectData loadProjectDataFromFile(String dateiName, boolean isAutoBackupFile, OptimizerParameterData optimizer) throws FileNotFoundException {
+    public static ProjectData loadProjectDataFromFile(
+            String dateiName, boolean isAutoBackupFile, OptimizerParameterData optimizer)
+            throws FileNotFoundException {
         if (!new File(dateiName).exists()) {
             throw new FileNotFoundException("File: " + GlobalFilePathes.DATNAM + " not found!");
         }
@@ -1943,7 +2021,9 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
         long requested = documentGeneration.get();
         String snapshot = captureOnEditorThread(() -> requested == documentGeneration.get() && _se.getZustandGeaendert()
                 ? exportProject(uniqueFileID, GlobalFilePathes.DATNAM, false) : null);
-        if (snapshot != null) writeProjectAtomically(target.toPath(), snapshot, open);
+        if (snapshot != null) {
+            writeProjectAtomically(target.toPath(), snapshot, open);
+        }
     }
 
     public static String getTextMenuItemRECENT(String txt, int txtSpace) {
@@ -1968,18 +2048,18 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
         // GZIP format (March 2009) - completely new! -->
         try (FileInputStream fileIn = new FileInputStream(dateiName);
              GZIPInputStream in1 = new GZIPInputStream(fileIn);
-             InputStreamReader streamReader = new InputStreamReader(in1, java.nio.charset.StandardCharsets.UTF_8);
+             InputStreamReader streamReader = new InputStreamReader(in1, StandardCharsets.UTF_8);
              BufferedReader in = new BufferedReader(streamReader)) {
-            Vector<String> datVec = new Vector<>();
+            List<String> datVec = new Vector<>();
             String z = null;
 
             while ((z = in.readLine()) != null) {
-                datVec.addElement(z);
+                datVec.add(z);
             }
 
             lines = new String[datVec.size()];
             for (int i1 = 0; i1 < datVec.size(); i1++) {
-                lines[i1] = datVec.elementAt(i1);
+                lines[i1] = datVec.get(i1);
             }
 
 
@@ -1989,16 +2069,16 @@ public final class MainWindow extends JFrame implements WindowListener, ActionLi
             // new version 'gzipped' -->
             try (FileInputStream fileIn = new FileInputStream(dateiName);
                  InflaterInputStream in1 = new InflaterInputStream(fileIn);
-                 InputStreamReader streamReader = new InputStreamReader(in1, java.nio.charset.StandardCharsets.UTF_8);
+                 InputStreamReader streamReader = new InputStreamReader(in1, StandardCharsets.UTF_8);
                  BufferedReader in = new BufferedReader(streamReader)) {
-                Vector<String> datVec = new Vector<>();
+                List<String> datVec = new Vector<>();
                 String z = null;
                 while ((z = in.readLine()) != null) {
-                    datVec.addElement(z);
+                    datVec.add(z);
                 }
                 lines = new String[datVec.size()];
                 for (int i1 = 0; i1 < datVec.size(); i1++) {
-                    lines[i1] = datVec.elementAt(i1);
+                    lines[i1] = datVec.get(i1);
                     //System.out.println("zeile[i1]= "+zeile[i1]);
                 }
             } catch (Exception eGZIP) {

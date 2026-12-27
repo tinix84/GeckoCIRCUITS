@@ -108,7 +108,7 @@ public abstract class AbstractCircuitSheetComponent {
         if (this instanceof GeckoFileable) {
             List<GeckoFile> filesList = ((GeckoFileable)this).getFiles();
             if (filesList != null) {
-                final ArrayList<GeckoFile> extraFiles = new ArrayList<GeckoFile>(filesList);
+                final List<GeckoFile> extraFiles = new ArrayList<GeckoFile>(filesList);
                 if (extraFiles != null && !extraFiles.isEmpty()) {
                     ((GeckoFileable) this).removeLocalComponentFiles(extraFiles);
                 }
@@ -187,8 +187,10 @@ public abstract class AbstractCircuitSheetComponent {
     }
 
     public void exportASCII(final StringBuffer ascii) {
-        if (hierarchyMember != null) ascii.append('\n').append(gecko.core.io.HierarchyMetadataCodec.MEMBER).append(' ')
-                .append(gecko.core.io.HierarchyMetadataCodec.encode(hierarchyMember));
+        if (hierarchyMember != null) {
+            ascii.append('\n').append(gecko.core.io.HierarchyMetadataCodec.MEMBER).append(' ')
+                    .append(gecko.core.io.HierarchyMetadataCodec.encode(hierarchyMember));
+        }
         ProjectData.appendAsString(ascii.append("\nenabledShorted"), _isEnabled.getValue().ordinal());
 
         if (getParentCircuitSheet() instanceof SubCircuitSheet) {
@@ -326,10 +328,10 @@ public abstract class AbstractCircuitSheetComponent {
     public abstract String getExportImportCharacters();
 
     public boolean allParentSubcircuitsEnabled() {
-        if(_parentCircuitSheet != null && _parentCircuitSheet instanceof SubCircuitSheet) {
+        if (_parentCircuitSheet instanceof SubCircuitSheet) {
             SubCircuitSheet subSheet = (SubCircuitSheet) _parentCircuitSheet;
             final SubcircuitBlock subBlock = subSheet._subBlock;
-            if(subBlock._isEnabled.getValue() != Enabled.ENABLED) {
+            if (subBlock._isEnabled.getValue() != Enabled.ENABLED) {
                 return false;
             }
         }

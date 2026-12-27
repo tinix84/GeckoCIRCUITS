@@ -67,3 +67,39 @@ The OpenAPI snapshot is [`docs/api/openapi.json`](api/openapi.json) (`scripts/sn
 | `resources/` | Tutorial, example and article sources, copied into `docs/` by `scripts/sync-docs.py` |
 | `scripts/generate-api-docs.py` | Generates `docs/api/core/` from the core module |
 | `docs/releases/` | Release notes, one page per tag |
+
+## REST persistence profiles
+
+The REST API stores circuits, jobs and request budgets in memory by default.
+Enable the optional backends with the standard Spring Boot configuration.
+
+| Profile | Configuration | Stored data |
+|---------|---------------|-------------|
+| `postgres` | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Circuit uploads, circuit metadata, simulation job status and audit entries |
+| `redis` | `SPRING_DATA_REDIS_HOST`, `SPRING_DATA_REDIS_PORT`, and `SPRING_DATA_REDIS_PASSWORD` when required | General and simulation submission budgets shared by API instances |
+
+Set `SPRING_PROFILES_ACTIVE=postgres,redis` to enable both profiles. Give the PostgreSQL role permission to run the Flyway migrations. API instances that share a Redis database and deployment should use the same `GECKO_API_RATE_LIMIT_NAMESPACE`. Assign a different namespace to each independent deployment.
+
+Waveforms, active executors, progress subscriptions and research bundle inputs are local to the instance that runs the job. After restart, the API can read the last recorded job status. A restart does not resume an active simulation. Use the original instance to access live progress and results.
+
+For native integration tests in WSL, start PostgreSQL and Redis in Ubuntu. Set the Spring connection variables above and use a PostgreSQL test role that can create schemas. The test creates a separate schema per run.
+
+```bash
+GECKO_TEST_POSTGRES=true GECKO_TEST_REDIS=true \
+  mvn -f pom-reactor.xml -pl :gecko-rest-api -am test \
+    -Dtest=NativePersistenceTest -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+### Tenant isolation
+
+Add `tenant` to `SPRING_PROFILES_ACTIVE` and enable API key authentication. Assign every configured key to a tenant by setting `gecko.api.tenants.<keyId>`. The key ID is the SHA-256 digest of the API key. Access and refresh tokens use the current assignment.
+
+Set `gecko.api.quota.<tenant>.max-circuits` and `gecko.api.quota.<tenant>.max-concurrent` to limit circuit uploads and outstanding simulation jobs. Pending jobs count towards the simulation quota. A batch reserves capacity for each simulation when the API accepts it. The `ADMIN` role can read usage and limits at `GET /api/v1/admin/tenants`.
+
+Upload a circuit and use its ID to submit simulations in tenant mode. The API returns 404 for circuit, simulation and batch IDs from another tenant. Circuit and simulation records created before tenant mode have no tenant assignment.
+
+PostgreSQL serializes quota admission across API replicas. When PostgreSQL releases a stopped replica's session lock, the next admission, quota lookup, or matching job read marks its abandoned jobs failed. The same admission can reuse the released quota.
+
+Drain and stop all older API replicas before the first startup that applies Flyway migration V3. The migration marks remaining pending and running jobs from older versions failed because those jobs have no replica owner. Jobs with a terminal status keep that status.
+
+Use a direct PostgreSQL connection or session pooling. Each API replica reserves one pool connection for its session lock. Set the pool size to at least two. A replica that loses its ownership session cancels its active local jobs. A failed state write also causes the replica to release its session. Its health endpoint and simulation submissions return HTTP 503. Previously confirmed results remain readable on that replica while it runs. Restart that replica to establish a fresh ownership session.

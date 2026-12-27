@@ -50,13 +50,21 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
+import javax.swing.undo.CompoundEdit;
 import javax.swing.undo.UndoableEdit;
 import gecko.modelviewcontrol.AbstractUndoGenericModel;
 import gecko.modelviewcontrol.GroupableUndoManager;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
-@SuppressFBWarnings(value = {"MS_CANNOT_BE_FINAL", "PA_PUBLIC_PRIMITIVE_ATTRIBUTE", "EI_EXPOSE_REP2", "NM_FIELD_NAMING_CONVENTION"},
-        justification = "Static fields (Singleton, fonts) are intentionally mutable for runtime configuration; public fields for UI component access; stores component selection reference; Singleton name is a widely-used pattern in codebase")
+@SuppressFBWarnings(
+        value = {
+            "MS_CANNOT_BE_FINAL",
+            "PA_PUBLIC_PRIMITIVE_ATTRIBUTE",
+            "EI_EXPOSE_REP2",
+            "NM_FIELD_NAMING_CONVENTION"
+        },
+        justification =
+                "Static fields (Singleton, fonts) are intentionally mutable for runtime configuration; public fields for UI component access; stores component selection reference; Singleton name is a widely-used pattern in codebase")
 public final class SchematicEditor2 implements MouseListener, MouseMotionListener {
     private final ModelMVC<Optional<AcDocumentSettings>> acSettings = new ModelMVC<>(Optional.empty(), "AC analysis");
     private List<ParameterDefinition> rootParameterDefinitions = List.of();
@@ -74,7 +82,7 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
         return getAcSettings() == null ? rootParameterDefinitions : List.of();
     }
 
-    public java.util.Map<String, String> rootParameterMap() {
+    public Map<String, String> rootParameterMap() {
         var settings = getAcSettings();
         return settings == null ? gecko.core.io.CircuitHierarchy.parameters(rootParameterDefinitions)
                 : settings.parameterMap();
@@ -83,7 +91,9 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
     public gecko.core.io.CircuitHierarchy getHierarchy() { return hierarchy.getValue().orElse(null); }
 
     static void requireEditThread() {
-        if (!SwingUtilities.isEventDispatchThread()) throw new IllegalStateException("Edit the hierarchy on the editor thread.");
+        if (!SwingUtilities.isEventDispatchThread()) {
+            throw new IllegalStateException("Edit the hierarchy on the editor thread.");
+        }
     }
 
     void retainFailedHierarchyEdit() {
@@ -111,7 +121,9 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
     /** Stops a simulation start when the import findings show that conversion is incomplete. */
     public void requireCompleteConversion() {
         var issues = conversionIssues;
-        if (issues.isEmpty()) return;
+        if (issues.isEmpty()) {
+            return;
+        }
         String details = issues.stream().map(issue -> issue.code() + " " + issue.message()
                 + (issue.sourceLocation() == null ? "" : " (" + issue.sourceLocation() + ")"))
                 .collect(java.util.stream.Collectors.joining("\n"));
@@ -123,11 +135,26 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
         setDirtyFlag();
     }
 
+    private UUID clipboardCircuitId = UUID.randomUUID();
     public final CircuitSheet _circuitSheet = new CircuitSheet(this);
     private SchematicComponentSelection2 _sea;
     public MainWindow win;
     //
     private boolean simulatorAktiviert = false;
+    private AbstractCircuitBlockInterface probeDragSource;
+
+    public boolean canEditProbeComponent(AbstractBlockInterface component) {
+        return simulatorAktiviert && getBlockInterfaceComponents().contains(component);
+    }
+
+    ReglerProbe probeAt(java.awt.Point location) {
+        for (var component : _visibleCircuitSheet.getLocalSheetComponents()) {
+            if (component instanceof ReglerProbe probe && probe.istAngeklickt(location.x, location.y) == 1) {
+                return probe;
+            }
+        }
+        return null;
+    }
     static boolean zustandGeaendert = false;  // MS_PKGPROTECT: only used within package - zeigt an, ob 'QuitWithoutSaving' aktiviert werden muss
     //
     private static final double CLICK_RADIUS_RELATIVE = 0.5;  // [0...1]
@@ -145,7 +172,10 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
     }
     public static Font foLKSmall = new Font("Arial", Font.PLAIN, 8);
     public static Font circuitFont = new Font("Arial", Font.PLAIN, 12);
-    static int DY_ZEILENABSTAND_TXT = circuitFont.getSize() + 3;  // MS_PKGPROTECT: only used within package - Parameter, Namen und andere Beschriftungen --> vertikaler Zeilenabstand
+    static int DY_ZEILENABSTAND_TXT =
+            circuitFont.getSize()
+                    + 3; // MS_PKGPROTECT: only used within package - Parameter, Namen und andere
+                         // Beschriftungen --> vertikaler Zeilenabstand
     // die eigentlichen Elemente (LK, CONTROL, THERM) -->
     //
     private AbstractBlockInterface _selectedTextFieldToMove;
@@ -625,7 +655,7 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
 
     private void doRightMouseClickAction() {
         if (_mouseMoveMode != MouseMoveMode.MOVE_COMPONENTS) {
-            if (_mouseMoveMode != MouseMoveMode.DRAW_CONNECTION) {//
+            if (_mouseMoveMode != MouseMoveMode.DRAW_CONNECTION) { //
                 this.maus_umschalten_selectMode_wireMode_connectorTestMode();
             }
         } else {
@@ -807,6 +837,7 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
     }
 
     public void resetCircuitSheetsForNewFile() {
+        clipboardCircuitId = UUID.randomUUID();
         for (AbstractCircuitSheetComponent comp : _circuitSheet.getAllElements().toArray(new AbstractCircuitSheetComponent[0])) {
             comp.deleteComponent();
         }
@@ -875,13 +906,13 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
             vNew.add(shortConnector);
         }
 
-        NetListLK netzliste = NetListLK.fabricIncludingSubcircuits(vNew, eNew);
 
-        return netzliste;
+
+        return NetListLK.fabricIncludingSubcircuits(vNew, eNew);
     }
 
     public List<AbstractCircuitBlockInterface> getElementLK() {
-        LinkedList<AbstractCircuitBlockInterface> returnValue = new LinkedList<AbstractCircuitBlockInterface>();
+        List<AbstractCircuitBlockInterface> returnValue = new LinkedList<AbstractCircuitBlockInterface>();
         List<AbstractCircuitBlockInterface> allBlocks = _circuitSheet.getAllElements().getClassFromContainer(AbstractCircuitBlockInterface.class);
 
         returnValue.addAll(allBlocks);
@@ -901,7 +932,7 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
     }
 
     public List<AbstractCircuitBlockInterface> getElementTHERM() {
-        LinkedList<AbstractCircuitBlockInterface> toFilter = new LinkedList<AbstractCircuitBlockInterface>();
+        List<AbstractCircuitBlockInterface> toFilter = new LinkedList<AbstractCircuitBlockInterface>();
         toFilter.addAll(_circuitSheet.getAllElements().getClassFromContainer(AbstractCircuitBlockInterface.class));
         for (AbstractCircuitBlockInterface remove : toFilter.toArray(new AbstractCircuitBlockInterface[0])) {
             if (remove.getSimulationDomain() != ConnectorType.THERMAL) {
@@ -973,7 +1004,9 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
 
     private void attachProject(ProjectData daten, String insertIntoSubCircuitName, List<ImportIssue> findings,
             boolean replaceAcMetadata) {
-        if (!replaceAcMetadata) requireComponentMergeSupported(daten);
+        if (!replaceAcMetadata) {
+            requireComponentMergeSupported(daten);
+        }
         var pending = new LinkedHashSet<>(findings);
         pending.add(INCOMPLETE_ATTACHMENT);
         conversionIssues = List.copyOf(pending);
@@ -1073,6 +1106,18 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
 
     @Override
     public void mousePressed(final MouseEvent me) {
+        probeDragSource = null;
+        if (simulatorAktiviert && _mouseMoveMode == MouseMoveMode.NONE && me.isControlDown()
+                && SwingUtilities.isLeftMouseButton(me)) {
+            for (var component : _visibleCircuitSheet.getLocalSheetComponents()) {
+                if (component instanceof AbstractCircuitBlockInterface source
+                        && source.istAngeklickt(me.getX(), me.getY()) == 1
+                        && !ProbeTransferHandler.quantities(source).isEmpty()) {
+                    probeDragSource = source;
+                    return;
+                }
+            }
+        }
 
         if (me.getClickCount() < 2 && System.currentTimeMillis() - _lastMouseClickTime < 350
                 && me.getModifiersEx() != MouseEvent.BUTTON3_DOWN_MASK && _mouseMoveMode != MouseMoveMode.DRAW_CONNECTION) {
@@ -1084,7 +1129,7 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
             return;
         }
 
-        if (!(me.getModifiersEx() == MouseEvent.BUTTON3_DOWN_MASK)) {
+        if (me.getModifiersEx() != MouseEvent.BUTTON3_DOWN_MASK) {
             _lastMouseClickTime = System.currentTimeMillis();
         }
 
@@ -1238,9 +1283,10 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
                     _elementsJustInitialized = false;
                     this.deleteSelectedComponents();
                 } else {
-                    // Selektierte Element-Gruppe wurde bereits VERSCHOBEN, aber noch nicht abgesetzt --> de-markieren und an der alten Position absetzen -->
-                    //System.out.println("deselect() --> geradeBeimVerschieben");
-                    //======================
+                    // Selektierte Element-Gruppe wurde bereits VERSCHOBEN, aber noch nicht
+                    // abgesetzt --> de-markieren und an der alten Position absetzen -->
+                    // System.out.println("deselect() --> geradeBeimVerschieben");
+                    // ======================
                     _mouseMoveMode = MouseMoveMode.NONE;
                     _sea._typElement = null;
                     for (AbstractCircuitSheetComponent selected : _selectedComponents) {
@@ -1284,6 +1330,15 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
             connectorTestMode = false;
         }
         _visibleCircuitSheet.repaint();
+    }
+
+    public gecko.geckocircuits.circuit.circuitcomponents.AbstractSwitch selectedPowerSwitch() {
+        if (_selectedComponents.size() == 1
+                && _selectedComponents.iterator().next() instanceof
+                    gecko.geckocircuits.circuit.circuitcomponents.AbstractSwitch powerSwitch) {
+            return powerSwitch;
+        }
+        return null;
     }
 
     // rotiere LK-Element oder THERM-Element  -->
@@ -1443,7 +1498,10 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
                 if (block.elementTEXTAngeklickt(x, y)) {
                     _selectedTextFieldToMove = block;
                     _mouseMoveMode = MouseMoveMode.MOVE_TEXT;
-                    _selectedTextFieldToMove._textInfo.setPositionTextClickPointInitial(x, y);  // Verschiebung des Textfeldes relativ zum Element bezieht sich auf diesen initial angeklicken Punkt
+                    _selectedTextFieldToMove._textInfo.setPositionTextClickPointInitial(
+                            x,
+                            y); // Verschiebung des Textfeldes relativ zum Element bezieht sich auf
+                                // diesen initial angeklicken Punkt
                     _visibleCircuitSheet.repaint();
                     return true;
                 }
@@ -1540,12 +1598,12 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
         int yLength = yEnd - yStart;
 
         int xDir = 1;
-        if(xEnd < xStart) {
+        if (xEnd < xStart) {
             xDir = -1;
         }
 
         int yDir = 1;
-        if(yEnd < yStart) {
+        if (yEnd < yStart) {
             yDir = -1;
         }
 
@@ -1553,18 +1611,18 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
         int i = 0, j = 0;
 
         if (startHorizontal) {
-            for (; Math.abs(i-xLength) > 0; i += xDir) {
-                connector.setzeAktuellenPunktAufVerbindung(new Point(xStart + i, yStart+j));
+            for (; Math.abs(i - xLength) > 0; i += xDir) {
+                connector.setzeAktuellenPunktAufVerbindung(new Point(xStart + i, yStart + j));
             }
-            for (; Math.abs(j-yLength) > 0; j += yDir) {
+            for (; Math.abs(j - yLength) > 0; j += yDir) {
                 connector.setzeAktuellenPunktAufVerbindung(new Point(xStart + i, yStart + j));
             }
         } else {
-            for (; Math.abs(j-yLength) > 0; j += yDir) {
+            for (; Math.abs(j - yLength) > 0; j += yDir) {
                 connector.setzeAktuellenPunktAufVerbindung(new Point(xStart + i, yStart + j));
             }
-            for (; Math.abs(i-xLength) > 0; i += xDir) {
-                connector.setzeAktuellenPunktAufVerbindung(new Point(xStart + i, yStart+j));
+            for (; Math.abs(i - xLength) > 0; i += xDir) {
+                connector.setzeAktuellenPunktAufVerbindung(new Point(xStart + i, yStart + j));
             }
         }
 
@@ -1616,8 +1674,8 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
         _sea._typElement = null;
 
         Set<ConnectorType> connectorTypes = new LinkedHashSet<ConnectorType>();
-        for(TerminalInterface term : newElement.getAllTerminals()) {
-            switch(((AbstractTerminal) term).getCategory()) {
+        for (TerminalInterface term : newElement.getAllTerminals()) {
+            switch (((AbstractTerminal) term).getCategory()) {
                 case CONTROL:
                     connectorTypes.add(ConnectorType.CONTROL);
                     break;
@@ -1630,7 +1688,7 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
             }
         }
 
-        for(ConnectorType ct : connectorTypes) {
+        for (ConnectorType ct : connectorTypes) {
             NetzlisteAllg.fabricNetzlistComponentLabelUpdate(newElement, ct);
         }
         setDirtyFlag();
@@ -1652,6 +1710,15 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
 
     @Override
     public void mouseDragged(final MouseEvent mouseEvent) {
+        if (probeDragSource != null) {
+            var source = probeDragSource;
+            probeDragSource = null;
+            if (canEditProbeComponent(source)) {
+                var handler = (ProbeTransferHandler) _visibleCircuitSheet.getTransferHandler();
+                handler.drag(_visibleCircuitSheet, mouseEvent, source);
+            }
+            return;
+        }
 
         if (_mouseMoveMode == MouseMoveMode.MOVE_COMPONENTS) {
             _singleComponentMouseDrag = true;
@@ -1688,6 +1755,10 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
 
     @Override
     public void mouseReleased(final MouseEvent me) {
+        if (probeDragSource != null) {
+            probeDragSource = null;
+            return;
+        }
         if (!simulatorAktiviert) {
             return;
         }
@@ -1704,10 +1775,15 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
 
         }
 
-        // alle im Markierungsrechteck enthaltenen Elemente und Verbindungen muessen in den BEARBEITUNGS-Modus gesetzt werden,
+        // alle im Markierungsrechteck enthaltenen Elemente und Verbindungen muessen in den
+        // BEARBEITUNGS-Modus gesetzt werden,
         // alles ausserhalb wird 'FERTIG' gesetzt (deaktiviert fuer Verarbeitung) -->
         //
-        if (_mouseMoveMode == MouseMoveMode.SELECT_WINDOW && (me.getModifiersEx() != MouseEvent.BUTTON3_DOWN_MASK)) {  // --> keine Reaktion beim Druecken der rechten Maus-Taste
+        if (_mouseMoveMode == MouseMoveMode.SELECT_WINDOW
+                && (me.getModifiersEx()
+                        != MouseEvent
+                                .BUTTON3_DOWN_MASK)) { // --> keine Reaktion beim Druecken der
+                                                       // rechten Maus-Taste
             _selectedComponents.clear();
             _selectedComponents.addAll(_visibleCircuitSheet.getElementsInRectangle(x1markRe, y1markRe, x2markRe, y2markRe));
             _mouseMoveMode = MouseMoveMode.NONE;
@@ -1840,8 +1916,11 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
         for (AbstractCircuitSheetComponent search : _visibleCircuitSheet.allElements) {
             if (search instanceof PotentialCoupable) {
                 final PotentialCoupling potCoup = ((PotentialCoupable) search).getPotentialCoupling();
-                if (potCoup.getLinkType() == renamedLabelType || renamedLabelType == ConnectorType.LK && potCoup.getLinkType() == ConnectorType.LK_AND_RELUCTANCE
-                        || renamedLabelType == ConnectorType.LK_AND_RELUCTANCE && potCoup.getLinkType() == ConnectorType.LK) {
+                if (potCoup.getLinkType() == renamedLabelType
+                        || renamedLabelType == ConnectorType.LK
+                                && potCoup.getLinkType() == ConnectorType.LK_AND_RELUCTANCE
+                        || renamedLabelType == ConnectorType.LK_AND_RELUCTANCE
+                                && potCoup.getLinkType() == ConnectorType.LK) {
                     potCoup.renameUpdate(originalLabel, neuerLabel);
                 }
             }
@@ -1862,6 +1941,17 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
         for (ComponentCoupable element : _circuitSheet.getAllElements().getClassFromContainer(ComponentCoupable.class)) {
             final ComponentCoupling coupling = element.getComponentCoupling();
             coupling.updateCouplingParameterStrings();
+        }
+    }
+
+    void updateProbeReferences(String previous, String current, CompoundEdit edits) {
+        for (var block : _circuitSheet.getAllElements().getClassFromContainer(RegelBlock.class)) {
+            if (block instanceof ReglerProbe probe) {
+                var edit = probe.renameTarget(previous, current);
+                if (edit != null) {
+                    edits.addEdit(edit);
+                }
+            }
         }
     }
 
@@ -1900,9 +1990,14 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
         final List<TerminalInterface> allTerminals = new ArrayList<TerminalInterface>();
 
         final long shiftValue = IDStringDialog.rand.nextLong();
+        final Map<String, String> copiedProbeTargets = new HashMap<>();
 
         for (AbstractCircuitSheetComponent elem : _selectedComponents.toArray(new AbstractCircuitSheetComponent[0])) {
             final AbstractCircuitSheetComponent elementAKTUELL = elem.copyFabric(shiftValue);
+            if (elem instanceof AbstractCircuitBlockInterface original
+                    && elementAKTUELL instanceof AbstractCircuitBlockInterface copy) {
+                copiedProbeTargets.put(original.getStringID(), copy.getStringID());
+            }
             _selectedComponents.add(elementAKTUELL);
             elementAKTUELL.setParentCircuitSheet(_visibleCircuitSheet);
 
@@ -1921,6 +2016,9 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
         for (AbstractCircuitSheetComponent elem : exchangeNew) {
             if (elem instanceof ComponentCoupable) {
                 ((ComponentCoupable) elem).getComponentCoupling().trySetCopyReference(exchangeNew);
+            }
+            if (elem instanceof ReglerProbe probe) {
+                probe.remapTargets(copiedProbeTargets, true);
             }
         }
 
@@ -2010,6 +2108,9 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
             }
         }
 
+        if (allComponentsIncludingSubs.stream().anyMatch(ReglerProbe.class::isInstance)) {
+            stringBuffer.append("probeClipboardCircuit ").append(clipboardCircuitId).append('\n');
+        }
         for (AbstractCircuitSheetComponent elem : allComponentsIncludingSubs) {
             stringBuffer.append("\n" + elem.getExportImportCharacters() + " (" + kopLK + ")\n");
             //elem.getIdentifier().setExportIdentifier();
@@ -2044,14 +2145,23 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
     }
 
     public void readSelectedElementsFromASCIIString(final String[] ascii) {
-        final ProjectData datenSpeicher = new ProjectData(ascii, false, null);
+        String marker = "probeClipboardCircuit ";
+        boolean hasMarker = ascii.length != 0 && ascii[0].startsWith(marker);
+        boolean sameCircuit = hasMarker && ascii[0].equals(marker + clipboardCircuitId);
+        String[] elements = hasMarker ? Arrays.copyOfRange(ascii, 1, ascii.length) : ascii;
+        final ProjectData datenSpeicher = new ProjectData(elements, false, null);
         datenSpeicher.shiftComponentReferences();
 
         _elementsJustInitialized = true;
 
         final List<String> allOriginalLabels = _visibleCircuitSheet.getAllLocalSheetLabels();
         final List<String> copiedLabels = new ArrayList<String>();
-        processElements(datenSpeicher._allSheetComponents, copiedLabels);
+        Map<String, String> copiedProbeTargets = processElements(datenSpeicher._allSheetComponents, copiedLabels);
+        for (var element : datenSpeicher._allSheetComponents) {
+            if (element instanceof ReglerProbe probe) {
+                probe.remapTargets(copiedProbeTargets, sameCircuit);
+            }
+        }
 
         for (AbstractCircuitSheetComponent comp : datenSpeicher._allSheetComponents) {
             String nameOfRootSub = null;
@@ -2072,14 +2182,14 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
 
         for (AbstractCircuitSheetComponent deselectTest
                 : datenSpeicher._allSheetComponents.toArray(new AbstractCircuitSheetComponent[0])) {
-            if (!java.util.Objects.equals(deselectTest.getParentCircuitSheet(), _visibleCircuitSheet)) {
+            if (!Objects.equals(deselectTest.getParentCircuitSheet(), _visibleCircuitSheet)) {
                 _selectedComponents.remove(deselectTest);
             }
         }
 
         final List<AbstractCircuitSheetComponent> visibleComponents = new ArrayList<AbstractCircuitSheetComponent>();
         for (AbstractCircuitSheetComponent testInsert : datenSpeicher._allSheetComponents) {
-            if (java.util.Objects.equals(testInsert.getParentCircuitSheet(), _visibleCircuitSheet)) {
+            if (Objects.equals(testInsert.getParentCircuitSheet(), _visibleCircuitSheet)) {
                 visibleComponents.add(testInsert);
             }
         }
@@ -2091,7 +2201,9 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
         _mouseMoveMode = MouseMoveMode.MOVE_COMPONENTS;
     }
 
-    private void processElements(final Collection<? extends AbstractCircuitSheetComponent> dsc, List<String> copiedLabelNames) {
+    private Map<String, String> processElements(final Collection<? extends AbstractCircuitSheetComponent> dsc,
+            List<String> copiedLabelNames) {
+        Map<String, String> copiedProbeTargets = new HashMap<>();
         for (AbstractCircuitSheetComponent importedElement : dsc) {
             if (importedElement instanceof AbstractBlockInterface) {
                 final AbstractBlockInterface block = (AbstractBlockInterface) importedElement;
@@ -2109,6 +2221,9 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
                         Logger.getLogger(SchematicEditor2.class.getName()).log(Level.SEVERE, null, ex1);
                     }
                 }
+                if (block instanceof AbstractCircuitBlockInterface) {
+                    copiedProbeTargets.put(originalName, block.getStringID());
+                }
             }
 
             _selectedComponents.add(importedElement);
@@ -2118,6 +2233,7 @@ public final class SchematicEditor2 implements MouseListener, MouseMotionListene
             }
             importedElement.setParentCircuitSheet(_visibleCircuitSheet);
         }
+        return copiedProbeTargets;
     }
 
     private void removeDuplicates(final List<String> copiedLabelsCONTROL) {
