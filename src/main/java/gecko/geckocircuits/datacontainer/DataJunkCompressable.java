@@ -163,9 +163,17 @@ public final class DataJunkCompressable implements DataJunk {
 
     /**
      * tells the data-junk to compress its cached data. This is performed within
-     * a new Thread, so that the simulation is not slowed down.
+     * a new Thread, so that the simulation is not slowed down. The values are rounded
+     * before the thread starts, so that a reader gets the same values at any time.
      */
     public void doCompression() {
+        synchronized (this) {
+            for (float[] column : _data) {
+                for (int row = 0; row < _rows; row++) {
+                    column[row] = roundFloat(column[row]);
+                }
+            }
+        }
         final Thread thread = new Thread(new CompressThread(this));
         thread.setPriority(Thread.MAX_PRIORITY);
         thread.start();
@@ -479,7 +487,7 @@ public final class DataJunkCompressable implements DataJunk {
 
             for (int i = 0; i < _rows; i++) {
                 for (int j = 0; j < _columns; j++) {
-                    compressData[i][j] = Float.floatToIntBits(roundFloat(data[j][i]));
+                    compressData[i][j] = Float.floatToIntBits(data[j][i]);
                 }
             }
 

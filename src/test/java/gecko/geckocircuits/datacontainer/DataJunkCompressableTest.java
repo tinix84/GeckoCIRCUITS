@@ -345,4 +345,34 @@ public class DataJunkCompressableTest {
         AverageValue avg = junk.getAverageValue(0, 0, columns - 1, 0.0, columns * 0.001);
         // Result depends on internal interval alignment
     }
+
+    /** Issue 216: a value must not change when the background thread compresses the block. */
+    @Test(timeout = 10_000)
+    public void testValuesDoNotDependOnCompressionProgress() throws InterruptedException {
+        final int columns = 64;
+        DataJunkCompressable junk = new DataJunkCompressable(memoryContainer, 0, 2, columns, timeSeries);
+        for (int column = 0; column < columns; column++) {
+            junk.setValues(new float[]{29.2031f + column / 7f, -column / 3f}, column);
+            timeSeries.setValue(column, column * 1e-6);
+        }
+
+        float[][] before = new float[2][columns];
+        HiLoData hiLoBefore;
+        synchronized (junk) { // The compression thread cannot start its work before this block ends.
+            junk.doCompression();
+            assertEquals(0, junk.getJunkSizeInBytes());
+            for (int row = 0; row < 2; row++) {
+                for (int column = 0; column < columns; column++) before[row][column] = junk.getValue(row, column);
+            }
+            hiLoBefore = junk.getHiLoValue(0, 0, columns);
+        }
+        while (junk.getJunkSizeInBytes() == 0) Thread.sleep(1);
+
+        for (int row = 0; row < 2; row++) {
+            for (int column = 0; column < columns; column++) {
+                assertEquals(before[row][column], junk.getValue(row, column), 0f);
+            }
+        }
+        assertEquals(hiLoBefore, junk.getHiLoValue(0, 0, columns));
+    }
 }
