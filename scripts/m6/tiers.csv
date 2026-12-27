@@ -1,0 +1,380 @@
+id,analysis_index,tier,type,path,analysis,deciding_element,kinds
+001,0,B,.tran,Tof/Book Collection/Boost CM - avg - compensated - load step.asc,.tran 0 10m 5.7m,,diode_ideal vswitch b_source e_linear g_linear eg_value
+002,0,A,.ac,Tof/Book Collection/Boost CM - avg - compensated.asc,.ac dec 1000 10 1Meg,,diode_ideal b_source e_linear g_linear eg_value
+003,0,A,.ac,Tof/Book Collection/Boost CM - avg.asc,.ac dec 1000 10 1Meg,,e_linear eg_value
+004,0,C,.tran,Tof/Book Collection/Boost Synchro CM - cbc - load step.asc,.tran 0 7m 4.7m uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+005,0,C,.tran,Tof/Book Collection/Boost Synchro CM - cbc.asc,.tran 0 3m 2.9m uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+006,0,C,.tran,Tof/Book Collection/Boost Synchro VM - cbc - load step.asc,.tran 0 20m 14m 30n uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+007,0,C,.tran,Tof/Book Collection/Boost Synchro VM - cbc.asc,.tran 0 10.2m 10m 30n uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+008,0,A,.ac,Tof/Book Collection/Boost VM - avg - CoPEC.asc,.ac dec 1000 10 1Meg,,diode_ideal b_source e_linear g_linear
+009,0,A,.ac,Tof/Book Collection/Boost VM - avg - compensated - Monte Carlo.asc,.ac dec 1000 10 1Meg,,diode_ideal b_source e_linear g_linear eg_value
+010,0,A,.ac,Tof/Book Collection/Boost VM - avg - compensated.asc,.ac dec 1000 10 1Meg,,diode_ideal b_source e_linear g_linear eg_value
+011,0,A,.ac,Tof/Book Collection/Boost VM - avg.asc,.ac dec 1000 10 1Meg,,b_source e_linear eg_value
+012,0,B,.fra,Tof/Book Collection/Boost VM simple - FRA.asc,.fra,,diode_nonideal vswitch b_source
+013,0,C,.tran,Tof/Book Collection/Buck CM - Two Phases  - cbc - load step.asc,.tran 0 940u 640u 20n uic,BJT outside .ac: X1/X4/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+014,0,C,.tran,Tof/Book Collection/Buck CM - Two Phases  - cbc.asc,.tran 0 700u 0 20n uic,BJT outside .ac: X1/X4/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+015,0,C,.fra,Tof/Book Collection/Buck CM - UC384x - cbc - FRA.asc,.fra,MOSFET: M1 (FDB3682),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear digital vendor_subckt
+016,0,C,.tran,Tof/Book Collection/Buck CM - UC384x - cbc - load step.asc,.tran 0 5.9m 4.7m 100n uic,MOSFET: M1 (FDB3682),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear digital vendor_subckt
+017,0,C,.tran,Tof/Book Collection/Buck CM - UC384x - cbc.asc,.tran 0 1.6m 1.5m 100n uic,MOSFET: M1 (FDB3682),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear digital vendor_subckt
+018,0,A,.ac,Tof/Book Collection/Buck CM - avg - Two phases - compensated.asc,.ac dec 100 10 200k,,diode_ideal b_source e_linear g_linear eg_value
+019,0,B,.tran,Tof/Book Collection/Buck CM - avg - Two phases - load step.asc,.tran 0 940u 640u 1u,,diode_ideal vswitch b_source e_linear g_linear eg_value
+020,0,B,.tran,Tof/Book Collection/Buck CM - avg - compensated - load step.asc,.tran 0 7.1m 5.7m uic,,diode_ideal vswitch b_source e_linear g_linear eg_value
+021,0,A,.ac,Tof/Book Collection/Buck CM - avg - compensated.asc,.ac dec 1000 10 100kHz,,diode_ideal b_source e_linear g_linear eg_value
+022,0,A,.ac,Tof/Book Collection/Buck CM - avg - step Mc.asc,.ac dec 1000 10 100kHz,,e_linear eg_value
+023,0,A,.ac,Tof/Book Collection/Buck CM - avg.asc,.ac dec 1000 10 100kHz,,e_linear eg_value
+024,0,A,.ac,Tof/Book Collection/Buck COT - avg - compensated.asc,.ac dec 100 1 1Meg,,diode_ideal b_source e_linear g_linear eg_value
+025,0,B,.tran,Tof/Book Collection/Buck COT - avg - load step.asc,.tran 0 5.8m 4.8m,,diode_ideal vswitch b_source e_linear g_linear eg_value
+026,0,A,.ac,Tof/Book Collection/Buck COT - avg.asc,.ac dec 100 1 1Meg,,e_linear eg_value
+027,0,B,.tran,Tof/Book Collection/Buck COT - cbc - load step.asc,.tran 0 5.8m 4.8m 50n,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear digital
+028,0,B,.tran,Tof/Book Collection/Buck COT.asc,.tran 0 1.05m 1m 50n,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear digital
+029,0,B,.tran,Tof/Book Collection/Buck FOT - load step.asc,.tran 0 5.8m 4.8m 50n,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear digital
+030,0,B,.tran,Tof/Book Collection/Buck FOT.asc,.tran 0 1.05m 1m 50n,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear digital
+031,0,B,.tran,Tof/Book Collection/Buck Synchro CM - CC-CV.asc,.tran 0 6.2m 6m 100n uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear digital
+032,0,C,.tran,Tof/Book Collection/Buck Synchro CM - analogue - cbc - automated - step load.asc,.tran 0 3m 1.5m uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+033,0,C,.tran,Tof/Book Collection/Buck Synchro CM - analogue - cbc - automated.asc,.tran 0 1.8m 0 uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+034,0,C,.tran,Tof/Book Collection/Buck Synchro CM - cbc - load step.asc,.tran 0 3m 1.5m 100n uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+035,0,C,.tran,Tof/Book Collection/Buck Synchro CM - cbc.asc,.tran 0 1.8m 0 uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+036,0,C,.tran,Tof/Book Collection/Buck Synchro CM - no sec filter - cbc.asc,.tran 0 5.05m 5m uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+037,0,A,.ac,Tof/Book Collection/Buck Synchro CM - with sec filter - avg.asc,.ac dec 1000 10 1Meg,,diode_ideal b_source e_linear g_linear eg_value
+038,0,C,.tran,Tof/Book Collection/Buck Synchro CM - with sec filter - cbc.asc,.tran 0 5.05m 5m uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+039,0,C,.fra,Tof/Book Collection/Buck Synchro VM - analogue - cbc - automated - FRA.asc,.fra,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+040,0,C,.tran,Tof/Book Collection/Buck Synchro VM - analogue - cbc - automated - step load.asc,.tran 0 7.5m 5.5m 100n uic,BJT outside .ac: X1/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+041,0,C,.tran,Tof/Book Collection/Buck Synchro VM - analogue - cbc - automated.asc,.tran 0 3.1m 3m 100n uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+042,0,A,.ac,Tof/Book Collection/Buck Synchro VM - averaged.asc,.ac dec 100 10 100k,,diode_ideal bjt b_source e_linear g_linear
+043,0,C,.fra,Tof/Book Collection/Buck Synchro VM - cbc - FRA.asc,.fra,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+044,0,C,.tran,Tof/Book Collection/Buck Synchro VM - cbc - load step.asc,.tran 0 13m 9.5m 100n uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+045,0,C,.tran,Tof/Book Collection/Buck Synchro VM - cbc.asc,.tran 0 6m 0 100n uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+046,0,A,.ac,Tof/Book Collection/Buck Synchro VM - digital - averaged - How2Power.asc,.ac dec 1000 10 1Meg,,diode_ideal b_source e_linear g_linear eg_laplace tline
+047,0,A,.ac,Tof/Book Collection/Buck Synchro VM - digital - averaged - automated.asc,.ac dec 1000 10 1Meg,,diode_ideal b_source e_linear g_linear eg_laplace tline
+048,0,C,.tran,Tof/Book Collection/Buck Synchro VM - digital - cbc - load step - How2Power.asc,.tran 0 8.5m 5.5m,BJT outside .ac: X3/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear eg_laplace digital tline
+049,0,C,.tran,Tof/Book Collection/Buck Synchro VM - digital - cbc - load step.asc,.tran 0 8.5m 5.5m,BJT outside .ac: X3/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear eg_laplace digital tline
+050,0,C,.tran,Tof/Book Collection/Buck Synchro VM - digital - cbc.asc,.tran 0 5m 0 100n,BJT outside .ac: X3/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear eg_laplace digital tline
+051,0,A,.ac,Tof/Book Collection/Buck VM - Leifer - avg -compensated.asc,.ac dec 1000 10 1Meg,,diode_ideal b_source e_linear g_linear eg_value
+052,0,A,.ac,Tof/Book Collection/Buck VM - Leifer - avg.asc,.ac dec 1000 10 1Meg,,b_source e_linear eg_value
+053,0,C,.tran,Tof/Book Collection/Buck VM - Leifer - cbc.asc,.tran 0 2m 1.9m uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+054,0,C,.tran,Tof/Book Collection/Buck VM - Three Level - cbc - load step.asc,.tran 0 9m 8m 100n uic,BJT outside .ac: X1/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+055,0,C,.tran,Tof/Book Collection/Buck VM - Three Level - cbc.asc,.tran 0 5.01m 5m 100n uic,BJT outside .ac: X1/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+056,0,A,.ac,Tof/Book Collection/Buck VM - avg - CoPEC.asc,.ac dec 1000 10 100kHz,,diode_ideal b_source e_linear g_linear
+057,0,A,.ac,Tof/Book Collection/Buck VM - avg - closed loop - CoPEC.asc,.ac dec 1000 10 100kHz,,diode_ideal b_source e_linear g_linear
+058,0,B,.tran,Tof/Book Collection/Buck VM - avg - compensated - step load.asc,.tran 0 7.6m 5.5m 1u,,diode_ideal vswitch b_source e_linear g_linear eg_value
+059,0,A,.ac,Tof/Book Collection/Buck VM - avg - compensated.asc,.ac dec 1000 10 100kHz,,diode_ideal b_source e_linear g_linear eg_value
+060,0,A,.ac,Tof/Book Collection/Buck VM - avg.asc,.ac dec 1000 10 100kHz,,b_source e_linear eg_value
+061,0,C,.tran,Tof/Book Collection/Buck VM - discrete components - step load.asc,.tran 0 2m 800u 100n,MOSFET: M1 (FDB3682),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear vendor_subckt
+062,0,B,.fra,Tof/Book Collection/Buck VM simple - FRA.asc,.fra,,diode_nonideal vswitch b_source
+063,0,B,.fra,Tof/Book Collection/Buck VM simple - compensated - FRA.asc,.fra,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear
+064,0,B,.tran,Tof/Book Collection/Buck VM simple - compensated - step load.asc,.tran 0 8m 5.5m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear
+065,0,B,.fra,Tof/Book Collection/Buck VM simple - double pulse - FRA.asc,.fra,,diode_nonideal vswitch b_source
+066,0,B,.fra,Tof/Book Collection/Buck VM simple - sync rect - compensated - FRA.asc,.fra,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear digital
+067,0,B,.tran,Tof/Book Collection/Buck VM simple - sync rect - compensated - load step.asc,.tran 0 5.7m 4.8m 100n uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear digital
+068,0,B,.tran,Tof/Book Collection/Buck-Boost CM - avg - compensated - load step.asc,.tran 0 10m 5.7m,,diode_ideal vswitch b_source e_linear g_linear eg_value
+069,0,A,.ac,Tof/Book Collection/Buck-Boost CM - avg - compensated.asc,.ac dec 1000 10 100k,,diode_ideal b_source e_linear g_linear eg_value
+070,0,A,.ac,Tof/Book Collection/Buck-Boost CM - avg.asc,.ac dec 1000 10 100k,,e_linear eg_value
+071,0,C,.tran,Tof/Book Collection/Buck-Boost Synchro CM - cbc - load step.asc,.tran 0 7.3m 4.5m uic,BJT outside .ac: X1/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+072,0,C,.tran,Tof/Book Collection/Buck-Boost Synchro CM - cbc.asc,.tran 0 10.2m 10m 30n uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+073,0,C,.tran,Tof/Book Collection/Buck-Boost Synchro VM - cbc - load step.asc,.tran 0 24m 14m 100n uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+074,0,C,.tran,Tof/Book Collection/Buck-Boost Synchro VM - cbc.asc,.tran 0 15.2m 15m uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+075,0,A,.ac,Tof/Book Collection/Buck-Boost VM - avg - CoPEC.asc,.ac dec 1000 10 1Meg,,diode_ideal b_source e_linear g_linear
+076,0,B,.tran,Tof/Book Collection/Buck-Boost VM - avg - compensated - load step.asc,.tran 0 12m 5m 100u,,diode_ideal vswitch b_source e_linear g_linear eg_value
+077,0,A,.ac,Tof/Book Collection/Buck-Boost VM - avg - compensated.asc,.ac dec 1000 10 100k,,diode_ideal b_source e_linear g_linear eg_value
+078,0,A,.ac,Tof/Book Collection/Buck-Boost VM - avg.asc,.ac dec 1000 10 1Meg,,b_source e_linear eg_value
+079,0,B,.fra,Tof/Book Collection/Buck-Boost VM simple - FRA.asc,.fra,,diode_nonideal vswitch b_source
+080,0,A,.ac,Tof/Book Collection/Compensators/Digital/1PZ Digital - delay lines.asc,.ac dec 1000 10 1Meg,,b_source e_linear eg_laplace tline
+081,0,A,.ac,Tof/Book Collection/Compensators/Digital/2PZ Digital - delay lines.asc,.ac dec 100 10 1Meg,,b_source e_linear eg_laplace tline
+082,0,A,.ac,Tof/Book Collection/Compensators/Digital/2PZ Digital in a type 2 - delay lines.asc,.ac dec 1000 10 1Meg,,b_source e_linear eg_laplace tline
+083,0,A,.ac,Tof/Book Collection/Compensators/Digital/Delay line versus analog Laplace.asc,.ac dec 100 10 1Meg,,b_source e_linear tline
+084,0,A,.ac,Tof/Book Collection/Compensators/Digital/Hybrid Analog - Digital type 2 - with fast lane.asc,.ac dec 100 10 100k,,diode_nonideal bjt b_source e_linear g_linear f_linear eg_laplace tline
+085,0,A,.ac,Tof/Book Collection/Compensators/Digital/Hybrid Analog - Digital type 2 - without fast lane.asc,.ac dec 100 10 100k,,diode_nonideal bjt b_source e_linear g_linear f_linear eg_laplace tline
+086,0,A,.ac,Tof/Book Collection/Compensators/Digital/Hybrid Analog - Digital type 3 - with fast lane.asc,.ac dec 100 10 100k,,diode_nonideal bjt b_source e_linear g_linear f_linear eg_laplace tline
+087,0,A,.ac,Tof/Book Collection/Compensators/Digital/PI Digital - delay lines.asc,.ac dec 10000 10 1Meg,,b_source e_linear eg_laplace tline
+088,0,A,.ac,Tof/Book Collection/Compensators/Digital/PI Digital - phase boost - delay lines.asc,.ac dec 10000 10 1Meg,,b_source e_linear eg_laplace tline
+089,0,A,.ac,Tof/Book Collection/Compensators/Digital/PI Digital - with subcircuit FB REF no ZOH.asc,.ac dec 10000 0.1 100k,,b_source e_linear tline
+090,0,A,.ac,Tof/Book Collection/Compensators/Digital/PI Digital - with subcircuit FB REF with ZOH.asc,.ac dec 10000 0.1 100k,,b_source e_linear eg_laplace tline
+091,0,A,.ac,Tof/Book Collection/Compensators/Digital/PI Digital - with subcircuit ZOH.asc,.ac dec 10000 0.1 100k,,b_source e_linear eg_laplace tline
+092,0,A,.ac,Tof/Book Collection/Compensators/Digital/PID Digital - delay lines - poles zeroes.asc,.ac dec 10000 10 1Meg,,b_source e_linear eg_laplace tline
+093,0,A,.ac,Tof/Book Collection/Compensators/Digital/PID Digital - delay lines.asc,.ac dec 10000 10 1Meg,,b_source e_linear eg_laplace tline
+094,0,A,.ac,Tof/Book Collection/Compensators/Digital/Type 2 digital - analogue poly.asc,.ac dec 1000 0.1 1k,,b_source e_linear
+095,0,A,.ac,Tof/Book Collection/Compensators/Digital/Type 2 digital - delay lines.asc,.ac dec 1000 0.1 1k,,b_source e_linear tline
+096,0,A,.ac,Tof/Book Collection/Compensators/Digital/Type 2 digital notch - analogue poly.asc,.ac dec 1000 0.1 1k,,b_source e_linear
+097,0,A,.ac,Tof/Book Collection/Compensators/Digital/Type 2 digital notch -delay lines.asc,.ac dec 1000 0.1 1k,,b_source e_linear tline
+098,0,A,.ac,Tof/Book Collection/Compensators/Digital/Type 3 digital - delay lines.asc,.ac dec 1000 10 1Meg,,b_source e_linear eg_laplace tline
+099,0,A,.ac,Tof/Book Collection/Compensators/Filtered PID - E sources.asc,.ac dec 100 10 100k,,e_linear eg_laplace
+100,0,A,.ac,Tof/Book Collection/Compensators/Filtered PID - op amps.asc,.ac dec 100 10 100k,,diode_ideal e_linear g_linear eg_laplace
+101,0,A,.ac,Tof/Book Collection/Compensators/Filtered PID alone - op amps.asc,.ac dec 100 10 100k,,diode_ideal e_linear g_linear
+102,0,A,.ac,Tof/Book Collection/Compensators/Simple filtered PID - E sources.asc,.ac dec 100 10 100k,,e_linear eg_laplace
+103,0,A,.ac,Tof/Book Collection/Compensators/type 1 - OTA - series ac.asc,.ac dec 100 100m 100,,diode_nonideal e_linear g_linear
+104,0,A,.ac,Tof/Book Collection/Compensators/type 1 - OTA.asc,.ac dec 100 100m 100,,diode_nonideal e_linear g_linear
+105,0,A,.ac,Tof/Book Collection/Compensators/type 1 - TL431.asc,.ac dec 100 10 100k,,diode_nonideal bjt e_linear g_linear f_linear
+106,0,A,.ac,Tof/Book Collection/Compensators/type 1 - op amp - series ac.asc,.ac dec 100 10 100k,,diode_ideal e_linear g_linear
+107,0,A,.ac,Tof/Book Collection/Compensators/type 1 - op amp.asc,.ac dec 100 10 100k,,diode_ideal e_linear g_linear
+108,0,A,.ac,Tof/Book Collection/Compensators/type 2 - OTA - series ac.asc,.ac dec 100 10 100k,,diode_nonideal e_linear g_linear
+109,0,A,.ac,Tof/Book Collection/Compensators/type 2 - OTA.asc,.ac dec 100 10 100k,,diode_nonideal e_linear g_linear
+110,0,A,.ac,Tof/Book Collection/Compensators/type 2 - TL431 - k factor.asc,.ac dec 100 10 100k,,diode_nonideal bjt e_linear g_linear f_linear
+111,0,A,.ac,Tof/Book Collection/Compensators/type 2 - TL431 - manual placement.asc,.ac dec 100 10 100k,,diode_nonideal bjt e_linear g_linear f_linear
+112,0,A,.ac,Tof/Book Collection/Compensators/type 2 - TL431 - no fast lane.asc,.ac dec 100 10 100k,,diode_nonideal bjt e_linear g_linear f_linear
+113,0,A,.ac,Tof/Book Collection/Compensators/type 2 - op amp - series ac.asc,.ac dec 100 10 100k,,diode_ideal e_linear g_linear
+114,0,A,.ac,Tof/Book Collection/Compensators/type 2 - op amp.asc,.ac dec 100 10 100k,,diode_ideal e_linear g_linear
+115,0,A,.ac,Tof/Book Collection/Compensators/type 2a - op amp.asc,.ac dec 100 10 100k,,e_linear eg_laplace
+116,0,A,.ac,Tof/Book Collection/Compensators/type 3 - TL431 - no fast lane - manual.asc,.ac dec 100 10 100k,,diode_ideal diode_nonideal bjt e_linear g_linear f_linear
+117,0,A,.ac,Tof/Book Collection/Compensators/type 3 - TL431 - no fast lane.asc,.ac dec 100 10 100k,,diode_ideal diode_nonideal bjt e_linear g_linear f_linear
+118,0,A,.ac,Tof/Book Collection/Compensators/type 3 - TL431.asc,.ac dec 100 10 100k,,diode_nonideal bjt e_linear g_linear f_linear
+119,0,A,.ac,Tof/Book Collection/Compensators/type 3 - op amp - k factor.asc,.ac dec 100 10 100k,,diode_ideal e_linear g_linear
+120,0,A,.ac,Tof/Book Collection/Compensators/type 3 - op amp - series ac.asc,.ac dec 100 10 100k,,diode_ideal e_linear g_linear
+121,0,A,.ac,Tof/Book Collection/Compensators/type 3 - op amp.asc,.ac dec 100 10 100k,,diode_ideal e_linear g_linear
+122,0,A,.ac,Tof/Book Collection/Cuk VM - avg.asc,.ac dec 1000 10 1Meg,,b_source e_linear eg_value
+123,0,A,.ac,Tof/Book Collection/Cuk VM - coupled inductors - avg.asc,.ac dec 1000 10 1Meg,,b_source e_linear eg_value coupled_k
+124,0,A,.ac,Tof/Book Collection/Cuk VM - coupled inductors XFMR - avg.asc,.ac dec 1000 10 100k,,b_source e_linear
+125,0,C,.tran,Tof/Book Collection/Dual Active Bridge VM - nonisolated - cbc - load step.asc,.tran 0 15m 9.5m uic,BJT outside .ac: X1/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear ind2 digital
+126,0,C,.tran,Tof/Book Collection/Dual Active Bridge VM - nonisolated - cbc.asc,.tran 0 9.1m 9m uic,BJT outside .ac: X1/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear ind2 digital
+127,0,C,.tran,Tof/Book Collection/Flyback - RCC - isolated - cbc AC in - load step.asc,.tran 0 14m 9m uic,MOSFET: M1 (SPA11N60C3),diode_nonideal bjt mosfet vswitch b_source f_linear ind2
+128,0,C,.tran,Tof/Book Collection/Flyback - RCC - isolated - cbc AC in.asc,.tran 0 10.2m 10m uic,MOSFET: M1 (SPA11N60C3),diode_nonideal bjt mosfet b_source f_linear ind2
+129,0,C,.tran,Tof/Book Collection/Flyback CM - 2SW - isolated MOSFET - cbc - load step.asc,.tran 0 18.4m 14.4m uic,MOSFET: M1 (R6020PNJ),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear f_linear ind2 digital
+130,0,C,.tran,Tof/Book Collection/Flyback CM - AHB - isolated TL431 - 19 V - GaN - cbc.asc,.tran 0 5.01m 5m 20n uic,BJT outside .ac: X4/X9/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear eg_value ind2 digital vendor_subckt
+131,0,C,.tran,Tof/Book Collection/Flyback CM - AHB - isolated TL431 - 19 V - MOSFETs - cbc.asc,.tran 0 5.01m 5m 20n uic,MOSFET: M1 (SPA11N60C3),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear f_linear ind2 digital
+132,0,C,.tran,Tof/Book Collection/Flyback CM - AHB - isolated Zener - 45 V - MOSFETs - cbc.asc,.tran 0 3m 0 100n uic,MOSFET: M1 (STP8NM60),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear f_linear ind2 digital
+133,0,C,.tran,Tof/Book Collection/Flyback CM - FF - isolated - cbc.asc,.tran 0 3.5m 0 uic,BJT outside .ac: X4/Q1 (Q2N3904),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+134,0,A,.ac,Tof/Book Collection/Flyback CM - QR - avg - compensated.asc,.ac dec 100 10 100k,,diode_ideal diode_nonideal bjt b_source g_linear f_linear
+135,0,C,.tran,Tof/Book Collection/Flyback CM - QR - avg - load step.asc,.tran 0 18m 14.5m 10u,BJT outside .ac: X4/Q1 (Q2N3904),diode_ideal diode_nonideal bjt vswitch b_source g_linear f_linear
+136,0,C,.tran,Tof/Book Collection/Flyback CM - QR - isolated - cbc - load step.asc,.tran 0 18m 14.5m 100n uic,BJT outside .ac: X3/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+137,0,C,.tran,Tof/Book Collection/Flyback CM - QR - isolated - cbc.asc,.tran 0 10m 9.9m 100n uic,BJT outside .ac: X3/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+138,0,C,.tran,Tof/Book Collection/Flyback CM - active clamp - isolated - cbc - load step.asc,.tran 0 18m 14.5m 100n uic,BJT outside .ac: X1/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+139,0,C,.tran,Tof/Book Collection/Flyback CM - active clamp - isolated - cbc.asc,.tran 0 7.1m 7m 100n uic,BJT outside .ac: X1/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+140,0,B,.tran,Tof/Book Collection/Flyback CM - avg - CC-CV - charging.asc,.tran 0 40m 1m uic,,diode_ideal diode_nonideal b_source e_linear g_linear f_linear eg_value
+141,0,B,.tran,Tof/Book Collection/Flyback CM - avg - CC-CV - load step.asc,.tran 0 13m 7m,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear f_linear eg_value
+142,0,A,.ac,Tof/Book Collection/Flyback CM - avg - CC-CV.asc,.ac dec 100 10 100k,,diode_ideal diode_nonideal b_source e_linear g_linear f_linear eg_value
+143,0,C,.tran,Tof/Book Collection/Flyback CM - avg - opto TL431 - load step.asc,.tran 0 7m 4.5m 1u,BJT outside .ac: X4/Q1 (Q2N3904),diode_nonideal bjt vswitch b_source g_linear f_linear eg_value
+144,0,A,.ac,Tof/Book Collection/Flyback CM - avg - opto TL431 - no fast lane.asc,.ac dec 100 10 100k,,diode_nonideal bjt b_source g_linear f_linear eg_value
+145,0,A,.ac,Tof/Book Collection/Flyback CM - avg - opto TL431.asc,.ac dec 100 10 100k,,diode_nonideal bjt b_source g_linear f_linear eg_value
+146,0,A,.ac,Tof/Book Collection/Flyback CM - avg - step Mc.asc,.ac dec 1000 10 100k,,b_source e_linear eg_value
+147,0,A,.ac,Tof/Book Collection/Flyback CM - avg - two outputs - opto TL431.asc,.ac dec 100 10 100k,,diode_nonideal bjt b_source g_linear f_linear eg_value
+148,0,A,.ac,Tof/Book Collection/Flyback CM - avg.asc,.ac dec 100 10 100k,,b_source e_linear eg_value
+149,0,C,.tran,Tof/Book Collection/Flyback CM - isolated - CC-CV - cbc - load step.asc,.tran 0 13m 7m 100n uic,BJT outside .ac: X1/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+150,0,C,.tran,Tof/Book Collection/Flyback CM - isolated - CC-CV - cbc.asc,.tran 0 8.1m 8m 100n uic,BJT outside .ac: X1/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+151,0,C,.tran,Tof/Book Collection/Flyback CM - isolated - CC-CV - charging.asc,.tran 0 40m 1m 100n uic,BJT outside .ac: X1/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+152,0,C,.tran,Tof/Book Collection/Flyback CM - isolated - cbc - load step.asc,.tran 0 20m 13m 100n uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+153,0,C,.tran,Tof/Book Collection/Flyback CM - isolated - cbc.asc,.tran 0 5m 0 100n uic,BJT outside .ac: X1/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+154,0,C,.tran,Tof/Book Collection/Flyback CM - isolated - two outputs - cbc - load step.asc,.tran 0 20m 13m 100n uic,BJT outside .ac: X2/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+155,0,C,.tran,Tof/Book Collection/Flyback CM - isolated MOSFET - cbc - load step.asc,.tran 0 19m 14.4m 100n uic,MOSFET: M1 (R6020PNJ),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear f_linear ind2 digital
+156,0,C,.tran,Tof/Book Collection/Flyback CM - isolated MOSFET - cbc.asc,.tran 0 15m 14.4m 100n uic,MOSFET: M1 (R6020PNJ),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear f_linear ind2 digital
+157,0,C,.tran,Tof/Book Collection/Flyback UC384x - 2SW - aux W MOSFET - isolated - cbc.asc,.tran 0 7m 6.9m 100n uic,MOSFET: M1 (SPA11N60C3),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear f_linear ind2 digital
+158,0,C,.tran,Tof/Book Collection/Flyback UC384x - 2SW - aux W MOSFET - isolated - step load.asc,.tran 0 11m 7.5m uic,MOSFET: M1 (SPA11N60C3),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear f_linear ind2 digital
+159,0,C,.tran,Tof/Book Collection/Flyback UC384x - MOSFET - isolated - cbc - EMI LISN.asc,.tran 0 11.55m 5m 100n uic,MOSFET: M1 (SPA11N60C3),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear f_linear ind2 digital
+160,0,C,.tran,Tof/Book Collection/Flyback UC384x - MOSFET - isolated - cbc.asc,.tran 0 6m 0 uic,MOSFET: M1 (SPA11N60C3),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear f_linear ind2 digital
+161,0,C,.tran,Tof/Book Collection/Flyback UC384x - MOSFET - isolated - load step.asc,.tran 0 12m 7.5m uic,MOSFET: M1 (SPA11N60C3),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear f_linear ind2 digital
+162,0,C,.tran,Tof/Book Collection/Flyback UC384x - MOSFET - nonisolated - cbc - loadstep.asc,.tran 0 8m 5.5m uic,MOSFET: M1 (SPA11N60C3),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear ind2 digital
+163,0,C,.tran,Tof/Book Collection/Flyback UC384x - MOSFET - nonisolated - cbc.asc,.tran 0 6m 5.5m uic,MOSFET: M1 (SPA11N60C3),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear ind2 digital
+164,0,C,.tran,Tof/Book Collection/Flyback UC384x - aux W MOSFET - isolated - cbc - skip.asc,.tran 0 15m 5m uic,MOSFET: M1 (SPA11N60C3),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear f_linear ind2 digital
+165,0,C,.tran,Tof/Book Collection/Flyback UC384x - aux W MOSFET - isolated - cbc AC in.asc,.tran 0 120m 65m uic,MOSFET: M1 (SPA11N60C3),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear f_linear ind2 digital
+166,0,C,.tran,Tof/Book Collection/Flyback UC384x - aux W MOSFET - isolated - cbc.asc,.tran 0 11m 5m uic,MOSFET: M1 (SPA11N60C3),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear f_linear ind2 digital
+167,0,C,.tran,Tof/Book Collection/Flyback UC384x - isolated - cbc.asc,.tran 0 5m 0 100n uic,BJT outside .ac: X4/Q1 (Q2N3904),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+168,0,C,.tran,Tof/Book Collection/Flyback UC384x - nonisolated - cbc - loadstep.asc,.tran 0 8m 5.5m uic,BJT outside .ac: X1/X7/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear ind2 digital
+169,0,C,.tran,Tof/Book Collection/Flyback UC384x - nonisolated - cbc.asc,.tran 0 4m 0 uic,BJT outside .ac: X3/X3/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear ind2 digital
+170,0,A,.ac,Tof/Book Collection/Flyback VM - avg.asc,.ac dec 100 10 100k,,b_source e_linear eg_value
+171,0,C,.tran,Tof/Book Collection/Forward CM - 2SW - nonisolated - cbc - load step.asc,.tran 0 5.9m 4.8m 100n uic,MOSFET: M1 (IPD320N20N3),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear ind2 digital
+172,0,C,.tran,Tof/Book Collection/Forward CM - 2SW - nonisolated - cbc.asc,.tran 0 4.9m 4.8m 100n uic,MOSFET: M1 (IPD320N20N3),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear ind2 digital
+173,0,C,.tran,Tof/Book Collection/Forward CM - avg - TL431 - coupled inductors - load step.asc,.tran 0 2.6m 1m,BJT outside .ac: X4/Q1 (Q2N3904),diode_nonideal bjt vswitch b_source g_linear f_linear eg_value
+174,0,C,.tran,Tof/Book Collection/Forward CM - avg - TL431 - coupled inductors k - load step.asc,.tran 0 2.6m 1m,BJT outside .ac: X4/Q1 (Q2N3904),diode_nonideal bjt vswitch b_source g_linear f_linear eg_value coupled_k
+175,0,A,.ac,Tof/Book Collection/Forward CM - avg - TL431 - coupled inductors k.asc,.ac dec 100 10 100k,,diode_nonideal bjt b_source g_linear f_linear eg_value coupled_k
+176,0,A,.ac,Tof/Book Collection/Forward CM - avg - TL431 - coupled inductors.asc,.ac dec 100 10 100k,,diode_nonideal bjt b_source g_linear f_linear eg_value
+177,0,B,.tran,Tof/Book Collection/Forward CM - avg - active clamp - compensated - step load.asc,.tran 0 15.8m 14.7m 10u,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear
+178,0,A,.ac,Tof/Book Collection/Forward CM - avg - active clamp - compensated.asc,.ac dec 1000 10 100k,,diode_ideal diode_nonideal b_source e_linear g_linear
+179,0,A,.ac,Tof/Book Collection/Forward CM - avg - active clamp.asc,.ac dec 1000 10 100k,,diode_nonideal b_source e_linear
+180,0,C,.tran,Tof/Book Collection/Forward CM - avg - opto TL431 - load step.asc,.tran 0 7.3m 4.3m 1u,BJT outside .ac: X4/Q1 (Q2N3904),diode_nonideal bjt vswitch b_source g_linear f_linear eg_value
+181,0,A,.ac,Tof/Book Collection/Forward CM - avg - opto TL431.asc,.ac dec 100 10 100k,,diode_nonideal bjt b_source g_linear f_linear eg_value
+182,0,A,.ac,Tof/Book Collection/Forward CM - avg.asc,.ac dec 100 10 100k,,b_source e_linear eg_value
+183,0,C,.tran,Tof/Book Collection/Forward CM - isolated - cbc - load step.asc,.tran 0 6m 4.8m 100n uic,BJT outside .ac: X5/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+184,0,C,.tran,Tof/Book Collection/Forward CM - isolated - cbc.asc,.tran 0 3.5m 0 100n uic,BJT outside .ac: X5/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+185,0,C,.tran,Tof/Book Collection/Forward CM - non isolated ACF CT SR - cbc - load step.asc,.tran 0 2.4m 1.9m uic,MOSFET: M1 (IPP530N15N3),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear ind2 digital
+186,0,C,.tran,Tof/Book Collection/Forward CM - non isolated ACF CT SR - cbc.asc,.tran 0 3.01m 3m 50n uic,MOSFET: M1 (IPP530N15N3),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear ind2 digital
+187,0,C,.tran,Tof/Book Collection/Forward CM - nonisolated - cbc - load step.asc,.tran 0 6.2m 4.8m 100n uic,BJT outside .ac: X3/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear ind2 digital
+188,0,C,.tran,Tof/Book Collection/Forward CM - nonisolated - cbc.asc,.tran 0 3.05m 3m 100n uic,BJT outside .ac: X3/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear ind2 digital
+189,0,C,.tran,Tof/Book Collection/Forward UC384x - 2W - MOSFET - isolated - cbc - loadstep.asc,.tran 0 10m 7.5m 100n uic,MOSFET: M2 (BSC750N10ND),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear f_linear ind2 digital
+190,0,C,.tran,Tof/Book Collection/Forward UC384x - 2W - MOSFET - isolated - cbc.asc,.tran 0 9.1m 9m 100n uic,MOSFET: M2 (BSC750N10ND),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear f_linear ind2 digital
+191,0,C,.tran,Tof/Book Collection/Forward UC384x - MOSFET - isolated - cbc - loadstep.asc,.tran 0 11.2m 9.6m 100n uic,MOSFET: M1 (BSC900N20NS3),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear f_linear ind2 digital
+192,0,C,.tran,Tof/Book Collection/Forward UC384x - MOSFET - isolated - cbc.asc,.tran 0 1.6m 1.5m 20n uic,MOSFET: M1 (BSC900N20NS3),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear f_linear ind2 digital
+193,0,C,.tran,Tof/Book Collection/Forward UC384x - MOSFET - isolated coupled inductors - cbc - step load.asc,.tran 0 2.4m 1.2m 100n uic,MOSFET: M1 (BSC900N20NS3),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear f_linear ind2 digital
+194,0,C,.tran,Tof/Book Collection/Forward UC384x - MOSFET - isolated coupled inductors - cbc.asc,.tran 0 1.5m 0 100n uic,MOSFET: M1 (BSC900N20NS3),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear f_linear ind2 digital
+195,0,C,.tran,Tof/Book Collection/Forward UC384x - MOSFET - isolated coupled inductors k - cbc - step load.asc,.tran 0 2.4m 1.2m 100n uic,MOSFET: M1 (BSC900N20NS3),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear f_linear coupled_k ind2 digital
+196,0,C,.tran,Tof/Book Collection/Forward UC384x - MOSFET - isolated coupled inductors k - cbc.asc,.tran 0 1.5m 0 100n uic,MOSFET: M1 (BSC900N20NS3),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear f_linear coupled_k ind2 digital
+197,0,C,.tran,Tof/Book Collection/Forward VM - 2SW - isolated - cbc - load step.asc,.tran 0 15m 9.6m 100n uic,BJT outside .ac: X6/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+198,0,C,.tran,Tof/Book Collection/Forward VM - 2SW - isolated - cbc.asc,.tran 0 4.6m 4.5m 100n uic,BJT outside .ac: X6/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+199,0,C,.tran,Tof/Book Collection/Forward VM - 2SW - isolated MOSFETs - cbc - load step.asc,.tran 0 13.1m 9.6m 100n uic,MOSFET: M1 (IPD320N20N3),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear f_linear ind2 digital
+200,0,B,.tran,Tof/Book Collection/Forward VM - avg - active clamp - compensated - step load.asc,.tran 0 15.8m 14.7m 10u,,diode_ideal vswitch b_source e_linear g_linear
+201,0,A,.ac,Tof/Book Collection/Forward VM - avg - active clamp - compensated.asc,.ac dec 1000 10 100k,,diode_ideal b_source e_linear g_linear
+202,0,A,.ac,Tof/Book Collection/Forward VM - avg - active clamp.asc,.ac dec 1000 10 100k,,b_source e_linear
+203,0,A,.ac,Tof/Book Collection/Forward VM - avg.asc,.ac dec 100 10 100k,,b_source e_linear eg_value
+204,0,A,.ac,Tof/Book Collection/Forward VM - front XFMR - avg.asc,.ac dec 100 10 100k,,b_source e_linear eg_value
+205,0,C,.tran,Tof/Book Collection/Forward VM - isolated - cbc - load step.asc,.tran 0 12m 9.6m 100n uic,BJT outside .ac: X5/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+206,0,C,.tran,Tof/Book Collection/Forward VM - isolated - cbc.asc,.tran 0 4.6m 4.5m 100n uic,BJT outside .ac: X7/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+207,0,C,.tran,Tof/Book Collection/Forward VM - non isolated - cbc - load step.asc,.tran 0 6m 2.8m 100n uic,BJT outside .ac: X3/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear ind2 digital
+208,0,C,.tran,Tof/Book Collection/Forward VM - non isolated - cbc.asc,.tran 0 4.1m 4m 100n uic,BJT outside .ac: X3/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear ind2 digital
+209,0,C,.tran,Tof/Book Collection/Forward VM - non isolated ACF CT SR - cbc - load step.asc,.tran 0 2.4m 1.9m uic,MOSFET: M1 (IPP530N15N3),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear ind2 digital
+210,0,C,.tran,Tof/Book Collection/Forward VM - non isolated ACF CT SR - cbc.asc,.tran 0 1.51m 1.5m 100n uic,MOSFET: M1 (IPP530N15N3),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear ind2 digital
+211,0,B,.tran,Tof/Book Collection/Full-bridge 3-level DC-AC Inverter.asc,.tran 0 400m 300m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear ind2 digital
+212,0,C,.tran,Tof/Book Collection/Full-bridge CM - isolated - cbc - load step.asc,.tran 0 4.8m 2.5m uic,BJT outside .ac: X2/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+213,0,C,.tran,Tof/Book Collection/Full-bridge CM - isolated - cbc.asc,.tran 0 5m 4.9m uic,BJT outside .ac: X2/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+214,0,C,.tran,Tof/Book Collection/Full-bridge Phase Shift CM - nonisolated - cbc - load step.asc,.tran 0 6m 4.5m uic,BJT outside .ac: X1/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear ind2 digital
+215,0,C,.tran,Tof/Book Collection/Full-bridge Phase Shift CM - nonisolated - cbc.asc,.tran 0 3m 2.95m uic,BJT outside .ac: X2/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear ind2 digital
+216,0,C,.tran,Tof/Book Collection/Full-bridge Phase Shift VM - nonisolated - cbc - load step.asc,.tran 0 17m 9.5m uic,BJT outside .ac: X4/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear ind2 digital
+217,0,C,.tran,Tof/Book Collection/Full-bridge Phase Shift VM - nonisolated - cbc.asc,.tran 0 9.05m 9m uic,BJT outside .ac: X3/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear ind2 digital
+218,0,B,.tran,Tof/Book Collection/Full-wave rectification - current stress with mains Z and EMI filter.asc,.tran 0 100m 20m 10u uic,,diode_nonideal b_source
+219,0,B,.tran,Tof/Book Collection/Full-wave rectification - current stress.asc,.tran 0 100m 0 10u uic,,diode_nonideal b_source
+220,0,B,.dc,Tof/Book Collection/LCC M Curves versus Q.asc,.dc V1 400m 2 1m,,b_source
+221,0,C,.tran,Tof/Book Collection/LLC - open-loop - bootstrap.asc,.tran 0 6.05m 6m 100n uic,MOSFET: M1 (SPA11N60C3),diode_nonideal mosfet b_source
+222,0,C,.tran,Tof/Book Collection/LLC - open-loop - simplest.asc,.tran 0 8m 7.95m 100n uic,MOSFET: M1 (SPA11N60C3),diode_nonideal mosfet b_source
+223,0,C,.tran,Tof/Book Collection/LLC CM - cbc - step load.asc,.tran 0 2m 800u 20n uic,BJT outside .ac: X3/Q1 (Q2N3904),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear digital
+224,0,C,.tran,Tof/Book Collection/LLC CM - cbc.asc,.tran 0 1.1m 1m 20n uic,BJT outside .ac: X7/Q1 (Q2N3904),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear digital
+225,0,B,.tran,Tof/Book Collection/LLC CM 250 W ebike -CV_CC - charging.asc,.tran 0 50m 1m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear f_linear digital
+226,0,B,.tran,Tof/Book Collection/LLC CM 250 W ebike -CV_CC - load step.asc,.tran 0 13m 7m 100n uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear f_linear digital
+227,0,B,.tran,Tof/Book Collection/LLC CM 250 W ebike -CV_CC.asc,.tran 0 10.05m 10m 100n uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear f_linear digital
+228,0,B,.dc,Tof/Book Collection/LLC M Curves versus Q.asc,.dc V1 5m 2 1m,,b_source
+229,0,B,.fra,Tof/Book Collection/LLC VM - cbc - open-loop - FRA.asc,.fra,,diode_nonideal vswitch b_source e_linear g_linear digital
+230,0,C,.tran,Tof/Book Collection/LLC VM - cbc - step load.asc,.tran 0 10m 5.5m uic,BJT outside .ac: X2/Q1 (Q2N3904),diode_nonideal bjt vswitch b_source e_linear g_linear f_linear digital
+231,0,C,.tran,Tof/Book Collection/LLC VM - cbc.asc,.tran 0 6.1m 6m uic,BJT outside .ac: X2/Q1 (Q2N3904),diode_nonideal bjt vswitch b_source e_linear g_linear f_linear digital
+232,0,C,.tran,Tof/Book Collection/LLC VM cbc - bootstrap - stepload.asc,.tran 0 12m 7.5m 100n uic,MOSFET: M1 (SPA11N60C3),diode_nonideal bjt mosfet vswitch b_source e_linear g_linear f_linear digital
+233,0,C,.tran,Tof/Book Collection/LLC VM cbc - bootstrap.asc,.tran 0 6.05m 6m 100n uic,MOSFET: M1 (SPA11N60C3),diode_nonideal bjt mosfet vswitch b_source e_linear g_linear f_linear digital
+234,0,C,.tran,Tof/Book Collection/LLC bang bang - cbc - load step.asc,.tran 0 7m 5.7m 100n uic,BJT outside .ac: X7/Q1 (Q2N3904),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear digital
+235,0,C,.tran,Tof/Book Collection/LLC bang bang - cbc.asc,.tran 0 6.05m 6m 100n uic,BJT outside .ac: X7/Q1 (Q2N3904),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear digital
+236,0,C,.tran,Tof/Book Collection/LLC bang bang 240 W demo - cbc - step load.asc,.tran 0 16m 10m 100n uic,BJT outside .ac: X7/Q1 (Q2N3904),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear digital
+237,0,C,.tran,Tof/Book Collection/LLC bang bang 240 W demo - cbc.asc,.tran 0 10.1m 10m 100n uic,BJT outside .ac: X7/Q1 (Q2N3904),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear digital
+238,0,B,.dc,Tof/Book Collection/LLC model - dc sweep.asc,.dc V1 100m 2 1m,,b_source
+239,0,A,.ac,Tof/Book Collection/Linear Regulator - compensated.asc,.ac dec 1000 10 100k,,diode_ideal bjt e_linear g_linear
+240,0,C,.tran,Tof/Book Collection/Linear Regulator - load step.asc,.tran 0 7.2m 4.8m,BJT outside .ac: Q1 (2N3055),diode_ideal bjt vswitch e_linear g_linear
+241,0,A,.ac,Tof/Book Collection/Linear Regulator- LDO - compensated.asc,.ac dec 1000 10 100k,,diode_ideal bjt e_linear g_linear
+242,0,C,.tran,Tof/Book Collection/Linear Regulator- LDO - load step.asc,.tran 0 7.2m 4.8m,BJT outside .ac: Q1 (TIP32C),diode_ideal bjt vswitch e_linear g_linear
+243,0,C,.tran,Tof/Book Collection/PFC/Double Pulse Test/Double Pulse Test - Infineon.asc,.tran 0 30u 0 10n,MOSFET: U1/X1/M1 (DMOS),diode_nonideal mosfet e_linear vendor_subckt
+244,0,C,.tran,Tof/Book Collection/PFC/Double Pulse Test/Double Pulse Test - Renesas.asc,.tran 0 30u 0 10n,"MOSFET: U3 (RBT020N120A1BP5, by symbol)",diode_nonideal mosfet vendor_subckt
+245,0,C,.tran,Tof/Book Collection/PFC/Double Pulse Test/Double Pulse Test - ST - CT.asc,.tran 0 30u 0 10n,vendor semiconductor subcircuit: U1 (SCT016H120G3AG_V2K_L in SCT016H120G3AG_V2K_L.LIB),diode_nonideal b_source e_linear eg_value eg_table vendor_subckt
+246,0,C,.tran,Tof/Book Collection/PFC/Double Pulse Test/Double Pulse Test - ST.asc,.tran 0 30u 0 10n,vendor semiconductor subcircuit: U1 (SCT016H120G3AG_V2K_L in SCT016H120G3AG_V2K_L.LIB),diode_nonideal e_linear eg_value eg_table vendor_subckt
+247,0,A,.ac,Tof/Book Collection/PFC/Single-Phase/BCM/Boost BCM PFC - CM - avg - ac.asc,.ac dec 100 100m 100,,diode_ideal b_source g_linear
+248,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/BCM/Boost BCM PFC - CM - avg -fixed load.asc,.tran 0 550m 500m 100u,,diode_ideal diode_nonideal b_source g_linear
+249,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/BCM/Boost BCM PFC - CM - avg load step.asc,.tran 0 2 800m 100u,,diode_ideal diode_nonideal vswitch b_source g_linear
+250,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/BCM/Boost BCM PFC - CM - cycle by cycle - fixed load.asc,.tran 0 360m 300m 1u uic,,diode_ideal diode_nonideal vswitch b_source g_linear coupled_k ind2 digital
+251,0,A,.ac,Tof/Book Collection/PFC/Single-Phase/BCM/Boost BCM PFC - VM - avg - ac.asc,.ac dec 100 100m 100,,diode_nonideal b_source g_linear
+252,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/BCM/Boost BCM PFC - VM - avg - load step.asc,.tran 0 1 400m 100u,,diode_nonideal vswitch b_source g_linear
+253,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/BCM/Boost BCM PFC - VM - avg -fixed load.asc,.tran 0 550m 500m 100u,,diode_nonideal b_source g_linear
+254,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/BCM/Boost BCM PFC - VM - cycle by cycle - fixed load.asc,.tran 0 300m 250m 100n uic,,diode_nonideal vswitch b_source g_linear coupled_k ind2 digital
+255,0,A,.ac,Tof/Book Collection/PFC/Single-Phase/CCM/Boost CCM PFC - avg - ac.asc,.ac dec 100 0.1 100,,diode_nonideal b_source e_linear g_linear
+256,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/CCM/Boost CCM PFC - avg - fixed load.asc,.tran 0 1 500m 100u,,diode_nonideal b_source g_linear
+257,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/CCM/Boost CCM PFC - avg - load step.asc,.tran 0 1 500m 100u,,diode_nonideal vswitch b_source g_linear
+258,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/CCM/Boost CCM PFC - cbc - fixed load.asc,.tran 0 500m 400m 100n uic,,diode_nonideal vswitch b_source g_linear ind2 digital
+259,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/CCM/Boost CCM PFC - cbc - load step.asc,.tran 0 1s 500m 100n uic,,diode_nonideal vswitch b_source g_linear ind2 digital
+260,0,A,.ac,Tof/Book Collection/PFC/Single-Phase/CCM/Boost CCM PFC 1854 - avg - ac I.asc,.ac dec 100 1k 100k,,diode_ideal diode_nonideal b_source e_linear g_linear
+261,0,A,.ac,Tof/Book Collection/PFC/Single-Phase/CCM/Boost CCM PFC 1854 - avg - ac V.asc,.ac dec 100 10m 1k,,diode_ideal diode_nonideal b_source e_linear g_linear
+262,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/CCM/Boost CCM PFC 1854 - avg - load step.asc,.tran 0 1.5 1.1 100u,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear
+263,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/CCM/Boost CCM PFC 1854 - avg - tran.asc,.tran 0 1.1 1 100u,,diode_ideal diode_nonideal b_source e_linear g_linear
+264,0,A,.ac,Tof/Book Collection/PFC/Single-Phase/CCM/Boost CCM PFC Var Toff Power - avg - ac.asc,.ac dec 100 100m 100,,diode_ideal diode_nonideal b_source e_linear g_linear
+265,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/CCM/Boost CCM PFC Var Toff Power - avg - tran.asc,.tran 0 1 800m 100u uic,,diode_ideal diode_nonideal b_source e_linear g_linear
+266,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/CCM/Boost CCM PFC Var Toff Power - load step.asc,.tran 0 1.1 500m 100u uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear
+267,0,A,.ac,Tof/Book Collection/PFC/Single-Phase/Single-Stage/Flyback CM - QR - isolated single stage - averaged ac.asc,.ac dec 100 0.1 1k,,diode_nonideal bjt b_source g_linear f_linear ind2
+268,0,C,.tran,Tof/Book Collection/PFC/Single-Phase/Single-Stage/Flyback CM - QR - isolated single stage - averaged tran.asc,.tran 0 5.1 5 uic,BJT outside .ac: X4/Q1 (Q2N3904),diode_nonideal bjt b_source g_linear f_linear ind2
+269,0,C,.tran,Tof/Book Collection/PFC/Single-Phase/Single-Stage/Flyback CM - QR - isolated single stage - cbc.asc,.tran 0 450m 400m uic,BJT outside .ac: X5/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear f_linear ind2 digital
+270,0,A,.ac,Tof/Book Collection/PFC/Single-Phase/T-type/1-phase - T-type PFC Var Toff Power - avg - ac.asc,.ac dec 100 100m 100,,diode_ideal diode_nonideal b_source e_linear g_linear
+271,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/T-type/1-phase - T-type PFC Var Toff Power - avg - load step.asc,.tran 0 1 300m,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear ind2
+272,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/T-type/1-phase - T-type PFC Var Toff Power - avg - tran.asc,.tran 0 400m 300m,,diode_ideal diode_nonideal b_source e_linear g_linear ind2
+273,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/T-type/1-phase T-Type PFC var Toff with switches - 400 V.asc,.tran 0 300m 200m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear ind2
+274,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/T-type/1-phase T-Type PFC var Toff with switches - 800 V.asc,.tran 0 800m 400m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear ind2
+275,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/T-type/1-phase T-Type PFC var Toff with switches - load step.asc,.tran 0 1 300m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear ind2
+276,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/T-type/1-phase T-Type PFC var Toff with switches - sync rect.asc,.tran 0 1s 200m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear ind2 digital
+277,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/TPPFC/Averaged/NCP1681 - AVG TPPFC 3 kW DIG - TRAN fixed.asc,.tran 0 800m 700m uic,,diode_nonideal b_source e_linear tline
+278,0,A,.ac,Tof/Book Collection/PFC/Single-Phase/TPPFC/Averaged/NCP1681 - AVG TPPFC 3 kW DIG - ac.asc,.ac dec 1000 0.1 1k,,diode_nonideal b_source e_linear tline
+279,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/TPPFC/Averaged/NCP1681- AVG TPPFC 3 kW DIG - TRAN step.asc,.tran 0 1.7 300m uic,,diode_nonideal vswitch b_source e_linear tline
+280,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/TPPFC/Cycle-by-Cycle/CCM TP Power factor correction - cycle by cycle - fixed load.asc,.tran 0 550m 500m 250n uic,,diode_nonideal vswitch b_source e_linear g_linear ind2 digital
+281,0,C,.tran,Tof/Book Collection/PFC/Single-Phase/TPPFC/Cycle-by-Cycle/CCM TP Power factor correction - cycle by cycle with SiC - fixed load.asc,.tran 0 250m 200m 250n uic,MOSFET: M1 (SPA11N60C3),diode_nonideal mosfet vswitch b_source e_linear g_linear eg_value eg_table ind2 digital vendor_subckt
+282,0,C,.tran,Tof/Book Collection/PFC/Single-Phase/TPPFC/Cycle-by-Cycle/CCM TP Power factor correction - cycle by cycle with SiC - interleaved - fixed load.asc,.tran 0 400m 300m 250n uic,MOSFET: M1 (SPA11N60C3),diode_nonideal mosfet vswitch b_source e_linear g_linear eg_value eg_table ind2 digital vendor_subckt
+283,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/TPPFC/Cycle-by-Cycle/CCM TP Power factor correction 1681ANA - cycle by cycle - fixed load.asc,.tran 0 550m 500m 250n uic,,diode_nonideal vswitch b_source e_linear g_linear ind2 digital
+284,0,B,.tran,Tof/Book Collection/PFC/Single-Phase/TPPFC/Cycle-by-Cycle/CCM TP Power factor correction 1681ANA - cycle by cycle - load step.asc,.tran 0 1.5 500m 250n uic,,diode_nonideal vswitch b_source e_linear g_linear ind2 digital
+285,0,C,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack and DAB 25 kW/25-kW 6-pack 3P PFC with DAB - caps - load step.asc,.tran 0 60m 20m uic,BJT outside .ac: X12/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear h_linear ind2 digital
+286,0,C,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack and DAB 25 kW/25-kW 6-pack 3P PFC with DAB - caps.asc,.tran 0 40m 10m uic,BJT outside .ac: X12/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear h_linear ind2 digital
+287,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack/3-phase PFC - averaged models - dq0 - d and q settings - TRAN analysis.asc,.tran 0 300m 200m uic,,diode_ideal diode_nonideal b_source e_linear g_linear h_linear
+288,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack/3-phase PFC - averaged models - dq0 - d and q settings - load step.asc,.tran 0 300m 200m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear
+289,0,A,.ac,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack/3-phase PFC averaged models - dq0 - ac analysis.asc,.ac dec 100 0.1 100k,,diode_ideal diode_nonideal b_source e_linear g_linear h_linear
+290,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack/3-phase PFC averaged models - dq0 - loadstep.asc,.tran 0 600m 200m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear
+291,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack/3-phase PFC averaged models - dq0.asc,.tran 0 400m 200m uic,,diode_ideal diode_nonideal b_source e_linear g_linear h_linear
+292,0,C,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack/3-phase PFC with ST SiC.asc,.tran 0 150m 100m 50n uic,vendor semiconductor subcircuit: U7 (SCT016H120G3AG_V2K_L in SCT016H120G3AG_V2K_L.LIB),diode_ideal diode_nonideal b_source e_linear g_linear h_linear eg_value eg_table digital vendor_subckt
+293,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack/3-phase PFC with switches - dq0 - d and q settings - load step.asc,.tran 0 350m 200m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+294,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack/3-phase PFC with switches - dq0 - d and q settings.asc,.tran 0 300m 200m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+295,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack/3-phase PFC with switches - load step.asc,.tran 0 600m 200m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+296,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack/3-phase PFC with switches - mul - 800 V - step load.asc,.tran 0 170m 80m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+297,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack/3-phase PFC with switches - mul - 800 V.asc,.tran 0 140m 100m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+298,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack/3-phase PFC with switches - mul.asc,.tran 0 60m 0 uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+299,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/6-pack/3-phase PFC with switches.asc,.tran 0 300m 200m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+300,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/NPC - SVM/3-phase NPC closed-loop inverter with switches - SVM.asc,.tran 0 200m 150m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+301,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/NPC - SVM/3-phase NPC inverter with switches - PFC 800 V - SVM.asc,.tran 0 460m 400m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+302,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/NPC - SVM/3-phase NPC inverter with switches - PFC 800 V - load step - SVM.asc,.tran 0 900m 500m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+303,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/NPC - dq0/3-phase NPC PFC with switches - inverter.asc,.tran 0 110m 60m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+304,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/NPC - dq0/3-phase NPC PFC with switches - step load.asc,.tran 0 520m 300m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+305,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/NPC - dq0/3-phase NPC PFC with switches.asc,.tran 0 150m 60m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+306,0,A,.ac,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC averaged model - ac response - all PWM SW - digital.asc,.ac dec 100 10 10k,,diode_ideal diode_nonideal b_source e_linear h_linear tline
+307,0,A,.ac,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC averaged model - ac response - all PWM SW.asc,.ac dec 100 1 1k,,diode_ideal diode_nonideal b_source e_linear g_linear h_linear
+308,0,A,.ac,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC averaged model - ac response.asc,.ac dec 100 1 10k,,diode_ideal diode_nonideal b_source e_linear g_linear h_linear
+309,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC averaged model - balancing loop.asc,.tran 0 250m 200m uic,,diode_ideal diode_nonideal b_source e_linear g_linear h_linear
+310,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC averaged model - load step.asc,.tran 0 650m 200m 10u uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear
+311,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC averaged model - transient - all PWM SW - digital - load step.asc,.tran 0 650m 200m 10u uic,,diode_ideal diode_nonideal vswitch b_source e_linear h_linear tline
+312,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC averaged model - transient - all PWM SW - digital.asc,.tran 0 250m 200m 10u uic,,diode_ideal diode_nonideal b_source e_linear h_linear tline
+313,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC averaged model.asc,.tran 0 250m 200m uic,,diode_ideal diode_nonideal b_source e_linear g_linear h_linear
+314,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC hysteretic with switches - load step.asc,.tran 0 700m 250m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+315,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC hysteretic with switches.asc,.tran 0 360m 300m 50n uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear digital
+316,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC var Toff with switches - load step.asc,.tran 0 400m 100m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear
+317,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC var Toff with switches.asc,.tran 0 150m 100m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear
+318,0,C,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC with SiC.asc,.tran 0 150m 0 uic,MOSFET: U1/X1/M1 (DMOS),diode_ideal diode_nonideal mosfet b_source e_linear g_linear h_linear vendor_subckt
+319,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC with switches - interleaved.asc,.tran 0 150m 100m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear
+320,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC with switches - load step.asc,.tran 0 650m 200m uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear
+321,0,B,.tran,Tof/Book Collection/PFC/Tri-Phase PFC/Vienna/3-phase Vienna PFC with switches.asc,.tran 0 150m 0 uic,,diode_ideal diode_nonideal vswitch b_source e_linear g_linear h_linear
+322,0,C,.fra,Tof/Book Collection/Push-pull CM - cbc - FRA.asc,.fra,BJT outside .ac: X3/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+323,0,C,.tran,Tof/Book Collection/Push-pull CM - cbc - load step.asc,.tran 0 6m 4.5m 50n uic,BJT outside .ac: X1/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+324,0,C,.tran,Tof/Book Collection/Push-pull CM - cbc.asc,.tran 0 4.6m 4.5m 50n uic,BJT outside .ac: X3/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+325,0,C,.tran,Tof/Book Collection/Push-pull VM - cbc - load step.asc,.tran 0 6m 4.5m uic,BJT outside .ac: X1/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+326,0,C,.tran,Tof/Book Collection/Push-pull VM - cbc.asc,.tran 0 2.1m 2m 100n uic,BJT outside .ac: X1/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+327,0,B,.tran,Tof/Book Collection/Sepic CM - avg - compensated - load step.asc,.tran 0 7.8m 5.5m,,diode_ideal vswitch b_source e_linear g_linear eg_value coupled_k
+328,0,A,.ac,Tof/Book Collection/Sepic CM - avg - compensated.asc,.ac dec 1000 10 1Meg,,diode_ideal b_source e_linear g_linear eg_value coupled_k
+329,0,A,.ac,Tof/Book Collection/Sepic CM - avg.asc,.ac dec 1000 10 1Meg,,b_source e_linear eg_value coupled_k
+330,0,C,.tran,Tof/Book Collection/Sepic CM - cbc - load step.asc,.tran 0 7.2m 5.5m uic,MOSFET: M1 (SI7454DP),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear coupled_k digital
+331,0,C,.tran,Tof/Book Collection/Sepic CM - cbc.asc,.tran 0 5m 0 uic,MOSFET: M1 (SI7454DP),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear coupled_k digital
+332,0,A,.ac,Tof/Book Collection/Sepic VM - avg - CoPEC.asc,.ac dec 1000 10 100k,,diode_ideal b_source e_linear g_linear
+333,0,B,.tran,Tof/Book Collection/Sepic VM - avg - compensated - load step.asc,.tran 0 7.5m 5.5m,,diode_ideal vswitch b_source e_linear g_linear eg_value coupled_k
+334,0,A,.ac,Tof/Book Collection/Sepic VM - avg - compensated.asc,.ac dec 1000 10 1Meg,,diode_ideal b_source e_linear g_linear eg_value coupled_k
+335,0,A,.ac,Tof/Book Collection/Sepic VM - avg.asc,.ac dec 1000 10 1Meg,,b_source e_linear eg_value coupled_k
+336,0,C,.tran,Tof/Book Collection/Sepic VM - cbc - load step.asc,.tran 0 20m 14m uic,MOSFET: M1 (SI7454DP),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear coupled_k digital
+337,0,C,.tran,Tof/Book Collection/Sepic VM - cbc.asc,.tran 0 20m 19.97m uic,MOSFET: M1 (SI7454DP),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear coupled_k digital
+338,0,A,.ac,Tof/Book Collection/Weinberg CM - avg - non isolated.asc,.ac dec 1000 10 100k,,b_source e_linear eg_value
+339,0,A,.ac,Tof/Book Collection/Weinberg VM - avg - non isolated.asc,.ac dec 1000 10 100k,,b_source e_linear
+340,0,C,.fra,Tof/Book Collection/Weinberg VM -cbc - non isolated - FRA.asc,.fra,BJT outside .ac: X2/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+341,0,C,.tran,Tof/Book Collection/Weinberg VM -cbc - non isolated - switches - load step.asc,.tran 0 5.8m 4.8m 100n uic,BJT outside .ac: X2/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+342,0,C,.tran,Tof/Book Collection/Weinberg VM -cbc - non isolated - switches.asc,.tran 0 2m 0 100n uic,BJT outside .ac: X2/X1/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear digital
+343,0,C,.tran,Tof/Book Collection/Weinberg VM -cbc -non isolated - MOSFET - load step.asc,.tran 0 5.8m 4.8m 100n uic,MOSFET: M1 (IPP260N06N3),diode_ideal diode_nonideal bjt mosfet vswitch b_source e_linear g_linear digital
+344,0,C,.tran,Tof/Book Collection/Weinberg VM -cbc -non isolated - MOSFET.asc,.tran 0 2m 0 100n uic,MOSFET: M1 (IPP260N06N3),diode_ideal diode_nonideal bjt mosfet b_source e_linear g_linear digital
+345,0,A,.ac,Tof/Book Collection/Zeta CM - avg - compensated.asc,.ac dec 1000 10 100k,,diode_ideal b_source e_linear g_linear eg_value coupled_k
+346,0,B,.tran,Tof/Book Collection/Zeta CM - avg - load step.asc,.tran 0 23m 13m,,diode_ideal vswitch b_source e_linear g_linear eg_value coupled_k
+347,0,A,.ac,Tof/Book Collection/Zeta CM - avg.asc,.ac dec 1000 10 100k,,b_source e_linear eg_value coupled_k
+348,0,C,.tran,Tof/Book Collection/Zeta CM - cbc - load step.asc,.tran 0 23m 13m uic,BJT outside .ac: X1/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear coupled_k digital
+349,0,C,.tran,Tof/Book Collection/Zeta CM - cbc.asc,.tran 0 10.1m 10m 100n uic,BJT outside .ac: X1/X5/Q1 (2N3906),diode_ideal diode_nonideal bjt vswitch b_source e_linear g_linear coupled_k digital
+438,0,B,.tran,Tof/Test files/Transformer coupling.asc,.tran 0 100u 0 100n,,b_source coupled_k
+439,0,A,.ac,Tof/Test files/test CISPR16 - impedance.asc,.ac dec 100 10k 30Meg,,
+440,0,B,.tran,Tof/Test files/test D flip-flop.asc,.tran 0 100u 0 20n uic,,b_source digital
+441,0,B,.tran,Tof/Test files/test SR latch.asc,.tran 0 100u 70u 20n uic,,b_source
+442,0,C,.tran,Tof/Test files/test TL431 comparator.asc,.tran 0 20m 0,BJT outside .ac: X1/Q1 (2N3904),diode_nonideal bjt
+443,0,A,.ac,Tof/Test files/test TL431_DIS_AC.asc,.ac dec 100 1k 10Meg,,diode_nonideal bjt
+444,0,C,.tran,Tof/Test files/test TL431_DIS_Zener.asc,.tran 0 10m 0 10u,BJT outside .ac: X1/Q1 (2N3904),diode_nonideal bjt
+445,0,C,.tran,Tof/Test files/test TL431_DIS_pulsed.asc,.tran 0 1m 900u 100n,BJT outside .ac: X1/Q1 (2N3904),diode_nonideal bjt
+446,0,C,.tran,Tof/Test files/test TLV431_DIS_Zener.asc,.tran 0 10m 0 10u,BJT outside .ac: X2/Q1 (2N3904),diode_nonideal bjt
+447,0,B,.tran,Tof/Test files/test VCO with HB.asc,.tran 0 150u 70u 20n,,diode_nonideal vswitch b_source e_linear g_linear digital
+448,0,B,.tran,Tof/Test files/test VCO.asc,.tran 0 100u 80u 20n,,diode_nonideal vswitch b_source e_linear g_linear digital
+449,0,B,.tran,Tof/Test files/test bangbang modulator.asc,.tran 0 900u 400u 100n,,diode_ideal b_source e_linear g_linear h_linear f_linear digital
+450,0,B,.tran,Tof/Test files/test comparator with delay.asc,.tran 0 53.6u 45.6u 20n,,b_source digital
+451,0,B,.tran,Tof/Test files/test comparator.asc,.tran 0 200u 0 100n,,b_source
+452,0,B,.tran,Tof/Test files/test deadtime1.asc,.tran 0 50u 30u 20n,,diode_nonideal digital
+453,0,B,.tran,Tof/Test files/test deadtime2.asc,.tran 0 50u 30u 20n,,digital
+454,0,A,.ac,Tof/Test files/test op amp 384x - ac sweep.asc,.ac dec 100 1 10Meg,,diode_ideal bjt e_linear g_linear
+455,0,C,.tran,Tof/Test files/test op amp 384x sink.asc,.tran 0 1m 0,BJT outside .ac: X2/Q1 (2N3906),diode_ideal bjt e_linear g_linear
+456,0,C,.tran,Tof/Test files/test op amp 384x source.asc,.tran 0 1m 0,BJT outside .ac: X2/Q1 (2N3906),diode_ideal bjt e_linear g_linear
+457,0,C,.tran,Tof/Test files/test op amp sink.asc,.tran 0 1m 0,BJT outside .ac: X1/Q1 (2N3906),diode_ideal diode_nonideal bjt e_linear g_linear
+458,0,C,.tran,Tof/Test files/test op amp source.asc,.tran 0 1m 0,BJT outside .ac: X2/Q1 (2N3906),diode_ideal diode_nonideal bjt e_linear g_linear
+459,0,A,.ac,Tof/Test files/test optocoupler -ac series.asc,.ac dec 100 10 100k,,diode_nonideal bjt b_source g_linear
+460,0,A,.ac,Tof/Test files/test optocoupler.asc,.ac dec 100 10 100k,,diode_nonideal bjt g_linear
+461,0,B,.tran,Tof/Test files/test oscillator_foldback.asc,.tran 0 1m 0 uic,,diode_ideal vswitch b_source g_linear digital
+462,0,B,.tran,Tof/Test files/test oscillator_foldback_subckt.asc,.tran 0 10m 0 100n uic,,diode_ideal vswitch b_source g_linear digital
+463,0,A,.ac,Tof/Test files/test simple op amp LoL CoL.asc,.ac dec 100 1 1Meg,,diode_ideal e_linear g_linear
+464,0,A,.ac,Tof/Test files/test simple op amp with ac statement.asc,.ac dec 100 1 1Meg,,diode_ideal e_linear g_linear
+465,0,A,.ac,Tof/Test files/test simple op amp with series ac.asc,.ac dec 100 1 1Meg,,diode_ideal e_linear g_linear
+466,0,B,.tran,Tof/Test files/test small pulse.asc,.tran 0 50u 20u 20n,,digital
+467,0,C,.tran,Tof/Test files/test uc384x.asc,.tran 0 20m 0 100n uic,BJT outside .ac: X1/X10/Q1 (2N3906),diode_ideal diode_nonideal bjt b_source e_linear g_linear digital

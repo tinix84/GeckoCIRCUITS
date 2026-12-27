@@ -208,12 +208,6 @@ class ControlSubsystemPreparationTest {
         }
         var unknown = ControlSubsystems.plan(model, new ControlSubsystems.Spec(0, Map.of("Xleaf", 1e-5))).issues();
         assertTrue(unknown.get(0).message().contains("No subcircuit sheet"), unknown.toString());
-        // The transient gate for native hierarchy documents stays in front of every CONTROL check.
-        model.setAcSettings(null);
-        var result = prepare(model, 0, Map.of("X1/Xleaf", 1e-5));
-        assertInstanceOf(PreparationResult.Rejected.class, result);
-        assertTrue(result.report().diagnostics().stream().anyMatch(item -> item.code().equals("UNSUPPORTED_TRANSIENT_LAW")),
-                result.report().toString());
     }
 
     @Test

@@ -31,7 +31,7 @@ final class HierarchyEditCoordinator {
             var owner = child._subBlock;
             var call = owner == edited ? substitute : owner.getHierarchyCall();
             return document.definition(call.definitionId()).bind(
-                    scope(owner.getParentCircuitSheet(), document, edited, substitute), call);
+                    editor.rootParameterMap(), scope(owner.getParentCircuitSheet(), document, edited, substitute), call);
         }
         return editor.rootParameterMap();
     }

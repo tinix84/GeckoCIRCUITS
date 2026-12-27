@@ -21,12 +21,12 @@ class CircuitHierarchyBindingTest {
         var caller = Map.of("VHIGH", "12", "VLOW", "-5", "ParentAlias", "{number}", "number", "1");
         var call = List.of(parameter("Vhigh", "{VHIGH}"), parameter("Vlow", "{VhIgH+VLOW+ParentAlias-1}"));
         var expected = Map.of("vhigh", "12.0", "vlow", "7.0", "alias", "{VHIGH+offset}", "offset", "1", "number", "40");
-        assertEquals(expected, definition.bind(caller, occurrence(call)));
-        assertEquals(expected, definition.bind(caller, occurrence(call.reversed())));
-        assertEquals("13.0", definition.bind(expected,
+        assertEquals(expected, definition.bind(Map.of(), caller, occurrence(call)));
+        assertEquals(expected, definition.bind(Map.of(), caller, occurrence(call.reversed())));
+        assertEquals("13.0", definition.bind(Map.of(), expected,
                 occurrence(List.of(parameter("VHIGH", "{alias}"), parameter("VLOW", "0")))).get("vhigh"));
         assertTrue(assertThrows(IllegalArgumentException.class, () ->
-                definition(parameter("alias", "{ParentAlias}")).bind(caller, occurrence(call)))
+                definition(parameter("alias", "{ParentAlias}")).bind(Map.of(), caller, occurrence(call)))
                 .getMessage().contains("Unknown scalar parameter: parentalias"));
     }
 
@@ -34,28 +34,39 @@ class CircuitHierarchyBindingTest {
         var definition = definition(parameter("defaultValue", "3"));
         var caller = Map.of("VHIGH", "12", "VLOW", "-5", "Foo", "3", "NodeOnly", "1", "ModelOnly", "2");
         var valid = List.of(parameter("vhigh", "{VHIGH}"), parameter("vlow", "{VLOW}"));
-        var expected = definition.bind(caller, occurrence(valid));
+        var expected = definition.bind(Map.of(), caller, occurrence(valid));
         for (String unknown : List.of("Vhihg", "Foo", "NodeOnly", "ModelOnly")) {
             var overrides = List.of(parameter("vhigh", "{undefined}"), valid.getLast(), parameter(unknown, "1"));
-            assertTrue(assertThrows(IllegalArgumentException.class, () -> definition.bind(caller, occurrence(overrides)))
+            assertTrue(assertThrows(IllegalArgumentException.class, () -> definition.bind(Map.of(), caller, occurrence(overrides)))
                     .getMessage().contains("Unknown override " + unknown));
         }
         assertTrue(assertThrows(IllegalArgumentException.class, () ->
-                definition.bind(caller, occurrence(List.of(valid.getLast())))).getMessage()
+                definition.bind(Map.of(), caller, occurrence(List.of(valid.getLast())))).getMessage()
                 .contains("Missing required input VHIGH at leaf.asc:42 V2 Value"));
         assertTrue(assertThrows(IllegalArgumentException.class, () ->
-                definition.bind(caller, occurrence(List.of(parameter("Vhigh", "{unknown}"), valid.getLast()))))
+                definition.bind(Map.of(), caller, occurrence(List.of(parameter("Vhigh", "{unknown}"), valid.getLast()))))
                 .getMessage().contains("Unknown scalar parameter"));
         assertTrue(assertThrows(IllegalArgumentException.class, () ->
                 occurrence(List.of(valid.getFirst(), parameter("VHIGH", "2"), valid.getLast())))
                 .getMessage().contains("Duplicate parameter"));
         assertTrue(assertThrows(IllegalArgumentException.class, () ->
-                definition(parameter("a", "{b}"), parameter("b", "{a}")).bind(caller, occurrence(valid)))
+                definition(parameter("a", "{b}"), parameter("b", "{a}")).bind(Map.of(), caller, occurrence(valid)))
                 .getMessage().contains("Circular scalar parameter"));
         assertTrue(assertThrows(IllegalArgumentException.class, () ->
-                definition(parameter("a", "{1/0}")).bind(caller, occurrence(valid)))
+                definition(parameter("a", "{1/0}")).bind(Map.of(), caller, occurrence(valid)))
                 .getMessage().contains("nonfinite"));
-        assertEquals(expected, definition.bind(caller, occurrence(valid)));
+        assertEquals(expected, definition.bind(Map.of(), caller, occurrence(valid)));
+    }
+
+    @Test void readsAnUnsetInputFromTheRootScopeOnly() {
+        var definition = definition(parameter("ratio", "{VHIGH/2}"), parameter("own", "3"));
+        var root = Map.of("vhigh", "{base*2}", "base", "5", "own", "99");
+        var bound = definition.bind(root, Map.of("vhigh", "1", "base", "7"), occurrence(List.of(parameter("VLOW", "{base}"))));
+        assertEquals(Map.of("vhigh", "10.0", "vlow", "7.0", "ratio", "{VHIGH/2}", "own", "3"), bound);
+        assertEquals("4.0", definition.bind(root, Map.of(),
+                occurrence(List.of(parameter("VLOW", "0"), parameter("vhigh", "4")))).get("vhigh"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> definition.bind(Map.of(), Map.of("vhigh", "1"),
+                occurrence(List.of(parameter("VLOW", "0"))))).getMessage().contains("Missing required input VHIGH"));
     }
 
     @Test void keepsLegacyDocumentBoundariesAndVersion() {
@@ -65,7 +76,7 @@ class CircuitHierarchyBindingTest {
         String oldEncoding = HierarchyMetadataCodec.encode(oldDocument);
         assertTrue(oldEncoding.startsWith("1."));
         assertEquals(oldDocument, HierarchyMetadataCodec.decodeDocument(oldEncoding));
-        assertEquals(Map.of("r", "500.0"), legacy.bind(Map.of("base", "500"),
+        assertEquals(Map.of("r", "500.0"), legacy.bind(Map.of(), Map.of("base", "500"),
                 new CircuitHierarchy.Occurrence("old", "Xold", List.of(parameter("r", "{base}")))));
         var newDocument = new CircuitHierarchy(List.of(second, definition(), legacy));
         String newEncoding = HierarchyMetadataCodec.encode(newDocument);

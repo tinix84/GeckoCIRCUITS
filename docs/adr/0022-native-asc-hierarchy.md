@@ -41,7 +41,7 @@ Parameter edits validate the proposed scopes and numeric values before committin
 
 A definition can also declare required scalar inputs. Discovery uses the `Value` field of a resistor, capacitor, or DC voltage source in an ASC child. The entire field must have the form `{name}`. The name becomes a required input if the child has no declaration for it. The input records the component, attribute, and source line.
 
-Each occurrence supplies an explicit override for each required input. Override expressions use the caller scope. Child defaults use the child scope with those bound values. This prevents accidental capture of a caller name by a child default.
+Each occurrence supplies an explicit override for each required input, or the root parameters supply the value ([ADR-0037](0037-ltspice-parameter-scope.md)). Override expressions use the caller scope. Child defaults use the child scope with those bound values. This prevents accidental capture of a caller name by a child default.
 
 Hierarchy document version 2 stores required inputs with their source evidence. Documents with only defaults use version 1, which remains readable. The parser binds occurrence scopes in a document with required inputs. It evaluates the numeric values before it returns the model. Passive values must be finite and positive.
 

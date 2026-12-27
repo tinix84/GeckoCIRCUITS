@@ -28,7 +28,7 @@ Keep each trial’s junction voltage and charge separate from committed state. I
 
 ## AC bias
 
-Start with flat AC circuits. Since #212 the AC law is also admitted in hierarchical imports under the selected profile, with model cards local to each sheet; the profiled transient import still rejects it. The import flag explicitly selects the exponential law. Keep that law in the saved document. Use the diode's converged DC current and tangent conductance to derive AC admittance. The AC bias permits up to 48 line-search halvings to reach the junction-voltage range from a high-impedance initial state. Include series resistance and diffusion charge. Reject incompatible laws and unsupported parameters. Since #213 the AC law carries `BV` and `IBV` under a separate law tag. The law omits breakdown, so the bias rejects a diode whose LTspice breakdown conductance at the solved voltage exceeds 10⁻⁶ of Gmin. Since #213 an AC diode without a local card follows LTspice: the name `D` (the stock symbol default) is the parameterless law, and any other name comes from a `.model` file the user supplies at import, such as LTspice's `standard.dio`, which is vendor-owned and never copied into the repository; a local card wins. Save the AC and transient selections with distinct law tags. An AC-only document retains its analysis boundary.
+Start with flat AC circuits. Since #212 the AC law is also admitted in hierarchical imports under the selected profile, with model cards local to each sheet; the profiled transient import still rejects it. The import flag explicitly selects the exponential law. Keep that law in the saved document. Use the diode's converged DC current and tangent conductance to derive AC admittance. The AC bias permits up to 48 line-search halvings to reach the junction-voltage range from a high-impedance initial state. Include series resistance and diffusion charge. Reject incompatible laws and unsupported parameters. Since #213 the AC law carries `BV` and `IBV` under a separate law tag. The law omits breakdown, so the bias rejects a diode whose LTspice breakdown conductance at the solved voltage exceeds 10⁻⁶ of Gmin. Since #213 an AC diode without a local card follows LTspice: the name `D` (the stock symbol default) is the parameterless law, and any other name comes from a `.model` file the user supplies at import, such as LTspice's `standard.dio`, which is vendor-owned and never copied into the repository; a local card wins. Save the AC and transient selections with distinct law tags. An AC-only document retains its analysis boundary. Since #230 the `gmin` value of `.options` sets the junction leakage of the AC diodes on its sheet. It also sets the off resistance of an ideal diode without `Roff`, as in LTspice. Without the option the leakage is 1 pS.
 
 ## Transient integration
 
@@ -36,7 +36,9 @@ For backward Euler, use the difference between the trial charge and the accepted
 
 Compare the adaptive trial and its companion in junction voltage and displacement current. Check the complete matrix solution and evaluate the physical residual before accepting a trial. Use the active matrix representation for the residual.
 
-Gear–Shichman, DC start, UIC, and periodic steady-state search require a separate history contract. Reject those combinations with this transient law.
+Gear–Shichman, DC start, and periodic steady-state search require a separate history contract. Reject those combinations with this transient law. Since #159 a run with UIC starts from zero diode charge.
+
+Since #228 the transient law uses the same current and charge as the AC law: junction capacitance, high injection, recombination, and the Gmin option. It also conducts in reverse breakdown with the emission coefficient 1. A transient schematic can read the user-supplied `.model` file. A saved law with one of these parameters has its own law tag.
 
 ## Consequences
 

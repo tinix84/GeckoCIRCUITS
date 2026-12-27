@@ -25,7 +25,7 @@ record LtspiceImportOptions(AcInputOrigin origin, ImportChoices choices) {
     // A schematic cannot use the Level 1 MOSFET law, so the dialog does not offer it.
     private static final Map<OptInLaw, String> LABELS = new EnumMap<>(Map.of(
             OptInLaw.EXPONENTIAL_DIODES, "Exponential diodes",
-            OptInLaw.BIPOLAR_TRANSISTORS, "Bipolar transistors (AC analysis, needs a model card file)",
+            OptInLaw.BIPOLAR_TRANSISTORS, "Bipolar transistors (AC analysis, needs a model file)",
             OptInLaw.BEHAVIOURAL_SOURCES, "Behavioural sources"));
 
     /**
@@ -38,6 +38,7 @@ record LtspiceImportOptions(AcInputOrigin origin, ImportChoices choices) {
         LABELS.forEach((law, label) -> laws.put(law, new JCheckBox(label)));
         var modelCards = new JTextField(30);
         var diodeLibrary = new JTextField(30);
+        var bipolarLibrary = new JTextField(30);
         var panel = new JPanel(new GridLayout(0, 1, 0, 4));
         var profileLabel = new JLabel("Originating AC configuration");
         profileLabel.setLabelFor(profile);
@@ -46,13 +47,15 @@ record LtspiceImportOptions(AcInputOrigin origin, ImportChoices choices) {
         laws.values().forEach(panel::add);
         addFile(panel, "Bipolar model card file (optional)", modelCards, directory);
         addFile(panel, "Diode model library (optional)", diodeLibrary, directory);
+        addFile(panel, "Bipolar model library (optional)", bipolarLibrary, directory);
         if (JOptionPane.showConfirmDialog(parent, panel, "LTspice import options",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return null;
         var selected = laws.entrySet().stream().filter(entry -> entry.getValue().isSelected())
                 .map(Map.Entry::getKey).collect(Collectors.toSet());
         return new LtspiceImportOptions(TESTED.equals(profile.getSelectedItem())
                 ? AcInputOrigin.LTSPICE_26_1_1_NORMAL_27C : AcInputOrigin.UNSELECTED_ASC,
-                new ImportChoices(selected, path(modelCards, directory), path(diodeLibrary, directory)));
+                new ImportChoices(selected, path(modelCards, directory), path(diodeLibrary, directory),
+                        path(bipolarLibrary, directory)));
     }
 
     private static void addFile(JPanel panel, String label, JTextField field, File directory) {

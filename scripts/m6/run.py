@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -11,8 +12,8 @@ from batch import BUDGET, CORE, DESKTOP, EXPECTED, JAVA, digest, read, write
 from storage_guard import CASE_RESERVE, directory_bytes, require_free_space
 
 
-def invoke(arguments, env=None, log=None):
-    require_free_space(CASE_RESERVE)
+def invoke(arguments, output, env=None, log=None):
+    require_free_space(output, CASE_RESERVE)
     subprocess.run(arguments, env=env, check=True, stdout=log, stderr=log)
 
 
@@ -45,7 +46,7 @@ def main():
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
     from scoreboard import verify_inventory
-    require_free_space(CASE_RESERVE)
+    require_free_space(args.output_dir, CASE_RESERVE)
     verify_inventory(args.qualification_audit, args.qualification_inventory_sha256)
     output, report, temp_root = validate_destinations(args.output_dir, args.qualification_audit)
     scripts = Path(__file__).resolve().parent
@@ -76,7 +77,7 @@ def main():
     classpath = os.pathsep.join(runtime[name]['path'] for name in ('core', 'desktop'))
     with (output / 'harness-compile.log').open('x', encoding='utf-8') as log:
         invoke([str(javac), f'-J-Djava.io.tmpdir={compiler_temp}', '-encoding', 'UTF-8', '-cp', classpath, '-d', str(harness),
-                str(scripts / 'ImportAndParse.java')], log=log)
+                str(scripts / 'ImportAndParse.java')], output, log=log)
     for mode in ('selected_profile', 'unselected', 'legacy-non-ac'):
         folder = output if mode == 'selected_profile' else output / mode
         folder.mkdir(exist_ok=mode == 'selected_profile')
@@ -87,12 +88,12 @@ def main():
         for operation in ('--preview', '--execute'):
             with (output / f'{mode}-{operation[2:]}.log').open('x', encoding='utf-8') as log:
                 print(f'{mode} {operation}', flush=True)
-                invoke([sys.executable, '-B', str(scripts / 'batch.py'), operation], env=env, log=log)
+                invoke([sys.executable, '-B', str(scripts / 'batch.py'), operation], output, env=env, log=log)
     prior = read(args.qualification_audit / 'prior-qualification.json')
     write(output / 'prior-qualification.json', prior)
     env = dict(os.environ, GECKO_M6_AUDIT_DIR=str(output), GECKO_M6_RUN_DIR=str(output))
     with (output / 'combine.log').open('x', encoding='utf-8') as log:
-        invoke([sys.executable, '-B', str(scripts / 'combine.py')], env=env, log=log)
+        invoke([sys.executable, '-B', str(scripts / 'combine.py')], output, env=env, log=log)
     write(output / 'run-metadata.json', {
         'fresh_import_attempts': sum(len(read(folder / 'results.json'))
                                      for folder in (output, output / 'unselected', output / 'legacy-non-ac')),
@@ -104,9 +105,10 @@ def main():
     write(output / 'artifact-sha256.json', index)
     inventory_sha = digest(output / 'artifact-sha256.json')
     invoke([sys.executable, '-B', str(scripts / 'scoreboard.py'), '--audit-dir', str(output),
-            '--inventory-sha256', inventory_sha, '--output-dir', str(report)])
+            '--inventory-sha256', inventory_sha, '--output-dir', str(report)], output)
     print(json.dumps({'whole_run_bytes': completion_storage(output, report, temp_root),
                       'whole_run_budget_bytes': BUDGET}), flush=True)
+    shutil.rmtree(temp_root, ignore_errors=True)
 
 
 if __name__ == '__main__':

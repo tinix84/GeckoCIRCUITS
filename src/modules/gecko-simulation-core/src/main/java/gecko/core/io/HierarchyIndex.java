@@ -142,8 +142,12 @@ public final class HierarchyIndex {
 
     /** Names an execution row without altering the component's saved local name. */
     public String executionName(ComponentData component) {
-        var occurrence = path(parent(component.getSavedBlock()));
-        String name = component.getName();
+        return executionName(parent(component.getSavedBlock()), component.getName());
+    }
+
+    /** Names a component of one sheet in the execution model. */
+    public String executionName(long sheet, String name) {
+        var occurrence = path(sheet);
         return occurrence.isEmpty() || name == null || name.isEmpty()
                 ? name : String.join(":", occurrence) + ":" + name;
     }
@@ -161,7 +165,7 @@ public final class HierarchyIndex {
         var sheet = sheets.get(id);
         var caller = bind(sheet.parent(), scopes);
         try {
-            scope = sheet.definition().bind(caller, sheet.call());
+            scope = sheet.definition().bind(scopes.get(0L), caller, sheet.call());
             scopes.put(id, scope);
             return scope;
         } catch (IllegalArgumentException error) {

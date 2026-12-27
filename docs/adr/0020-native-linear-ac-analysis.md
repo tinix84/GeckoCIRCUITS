@@ -37,7 +37,7 @@ Complex MNA keeps signed voltage-source branch currents as unknowns. The core so
 ## Consequences
 
 - Legacy files without an analysis declaration use the transient default. Unsupported explicit analyses and reachable component laws fail with a diagnostic. Invalid versioned fields and transient-only overrides on an AC run also fail.
-- AC admits improper gains where they are finite. The Laplace gain is AC-only and its time-domain execution is explicitly unsupported.
+- AC admits improper gains where they are finite. The Laplace gain is AC-only and its time-domain execution is explicitly unsupported. Since #230 a nonlinear DC bias uses the gain at `s = 0`. As in LTspice, a gain that is not finite there is zero in the bias.
 - The candidate identifier `(LK, 53)` requires factory and enum collision checks, plus a mixed-sheet round trip with the existing CONTROL counter at `(CONTROL, 53)`.
 - Execution uses a standalone native IPES circuit file and the Gecko runtime as its only inputs. Native LTspice netlists and RAW results belong only to the external comparator. The solve derives its results from live components. Embedded source netlists and recorded results cannot supply execution.
 - Nonlinear bias linearization, full archive dependency resolution, and qualification of alternatives for opaque vendor models require separate decisions and evidence.

@@ -90,6 +90,7 @@ public enum I18nKeys {
     VOLTAGE_SOURCE_U_V("Voltage Source U[V]"),
     AC_CONTROLLED_VOLTAGE_SOURCE("Controlled Voltage Source (AC)"),
     AC_CONTROLLED_CURRENT_SOURCE("Controlled Current Source (AC)"),
+    AC_TRANSMISSION_LINE("Transmission Line (AC)"),
     MMF_AMP_TURNS("MMF [amp-turns]"),
     DEFINED_TEMPERATURE_C("Defined Temperature [°C]"),
     CAPACITOR_C_F("Capacitor C [F]"),

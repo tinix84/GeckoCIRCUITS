@@ -35,7 +35,7 @@ public final class AcOriginMembership {
                 ? List.of() : model.getHierarchy().definitions();
         var definitionIds = definitions.stream().map(CircuitHierarchy.Definition::id)
                 .collect(java.util.stream.Collectors.toSet());
-        if (model.getAcSettings() == null || !model.getConversionIssues().isEmpty()
+        if (model.getAcSettings() == null || !model.getConversionIssues().stream().allMatch(ImportIssue::note)
                 || !provenance.definitionSourceSha256().keySet().equals(definitionIds)
                 || !provenance.memberSha256().equals(bind(model, hierarchy, provenance.origin(),
                         provenance.sourceSha256(), provenance.definitionSourceSha256()))) {

@@ -1,4 +1,4 @@
-"""Accept or reject original M6 analyses end to end, one case after another.
+"""Accept or reject original M6 analyses end to end, with several cases at a time.
 
 Per case: import the unchanged author schematic and reopen it in core, run LTspice in batch on the
 unchanged schematic, run the same analysis in GeckoCIRCUITS, compare every trace present in both
@@ -6,11 +6,14 @@ outputs (ac_compare.py for .ac, transient_compare.py for .tran), and append one 
 is recorded and the batch continues.
 Runs from WSL. Every file this command writes, including Windows temp and profile folders, stays
 under --output-dir, which must be on a drive with at least 3 GB free (checked before each case).
+The temporary folders are deleted when the batch ends.
 """
 import argparse
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
 from decimal import Decimal
+import gzip
 from hashlib import sha256
 import io
 import json
@@ -19,25 +22,56 @@ import os
 from pathlib import Path
 import platform
 import re
+import resource
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 
+import numpy as np
+
 from ac_compare import FLOORS, compare_case_inputs
-from transient_compare import compare as compare_transient
+from storage_guard import require_free_space
+from transient_compare import _cycles, compare as compare_transient, compare_cycles
 
 REPO = Path(__file__).resolve().parents[2]
 EVIDENCE = Path('/mnt/d/codex-evidence/gecko-m6-20261124')
+ARCHIVE = Path.home() / 'claude_wsl/gecko-verification/m6-evidence-20261124/LTspice_SMPS.zip'
+INVENTORY = EVIDENCE / 'archive-import-batch-01' / 'combined-classification.json'
+LTSPICE_STOCK = EVIDENCE / 'adi-ltspice-26_1_1' / 'stock' / 'lib'
+TIERS = Path(__file__).with_name('tiers.csv')
 PROFILE = 'ltspice-26.1.1-normal-27c-v1'
-MIN_FREE = 3_000_000_000
 FREQUENCY_RTOL = 1e-12  # Same grid tolerance as the hand qualifications of ID106 to ID119.
-TRANSIENT_POLICY = 'transient-windowed-v2'
+TRANSIENT_POLICY = 'transient-windowed-v3'
 # User decision on #228: the absolute tolerance of a transient case is this fraction of its largest
 # compared reference voltage.
 ATOL_FRACTION = 1e-6
+STEPS_PER_PERIOD = 500  # A clock pulse of 2% of the period and a dead time need this. LTspice reduces its step at each edge instead.
+LARGEST_STEP = 2.5e-6  # Seconds. A mains period of 20 ms gives 40 us, which is too long for the current zero crossing of a PFC (262, 263).
+# User decision on #228: LTspice records these circuits with points more than one switching period apart, so a second
+# LTspice run with a maximum step of Ts / 200 is their reference. The recording as authored stays in the case folder.
+FINE_REFERENCE = {'333', '346'}
+# User decision on #228: these circuits are free-running oscillators, where a small period error adds up. A trace that
+# fails the comparison of time points passes if the period and the amplitude of its cycles agree.
+OSCILLATORS = {'461', '462'}
+# User decision on #228: the root sheet of these circuits declares no switching period. An averaged model does not
+# switch, so its comparison period is 1/100 of the recording. The root voltages of 449 do not switch either.
+# A circuit that sets its own frequency uses the median cycle of its LTspice recording. Gecko never supplies the
+# period, so it cannot change its own limits.
+NOT_SWITCHING = {'025', '200', '248', '249', '252', '253', '256', '257', '290', '291', '309', '313', '449'}
+VARIABLE_FREQUENCY = {'027', '028', '029', '030', '225', '226', '227', '250', '447', '448'}
+LEAST_CYCLES = 3  # A trace with fewer cycles does not give a period.
 TIME_RTOL = 1e-12  # A first or last sample this close to a declared bound, relative to the stop time, is on it.
+
+
+KEEP_PLAIN = 300_000  # Bytes. A larger case file is compressed.
+JAVA = ('java', '-Xmx2g', '-Djava.awt.headless=true')  # The heap limit keeps parallel cases in the WSL memory.
+# A case with too many samples then fails alone. Without this limit, one case used 15 GB and stopped WSL.
+MEMORY_LIMIT = 6 * 2**30  # Bytes of each process.
+# ponytail: one LTspice at a time. The timeout below stops each LTspice that started after its own start.
+LTSPICE_LOCK = threading.Lock()
 
 
 class StageError(Exception):
@@ -55,16 +89,10 @@ def windows(path):
     return subprocess.run(['wslpath', '-w', str(path)], check=True, capture_output=True, text=True).stdout.strip()
 
 
-def require_space(path):
-    free = shutil.disk_usage(path).free
-    if free < MIN_FREE:
-        raise RuntimeError(f'Storage guard: {free} bytes free under {path}, need {MIN_FREE}. Batch stopped.')
-    return free
-
-
-def execute(stage, command, timeout, **options):
+def execute(stage, command, timeout, stdout=subprocess.PIPE, **options):
     try:
-        return subprocess.run(command, capture_output=True, text=True, errors='replace', timeout=timeout, **options)
+        return subprocess.run(command, stdout=stdout, stderr=subprocess.PIPE, text=True, errors='replace',
+                              timeout=timeout, **options)
     except subprocess.TimeoutExpired:
         raise StageError(stage, f'timeout after {timeout} s') from None
 
@@ -73,7 +101,7 @@ def execute(stage, command, timeout, **options):
 
 def import_case(ctx, source, model):
     def attempt(*options):
-        result = execute('import', ['java', '-Djava.awt.headless=true', f'-Djava.io.tmpdir={ctx["tmp"]}',
+        result = execute('import', [*JAVA, f'-Djava.io.tmpdir={ctx["tmp"]}',
                                     '-cp', f'{ctx["harness"]}:{ctx["jar"]}', 'ImportAndParse',
                                     str(source), str(model), '--symbols', str(ctx['stock'] / 'sym'), *options],
                          ctx['timeout'])
@@ -89,11 +117,11 @@ def import_case(ctx, source, model):
     author = ctx['author']
     roots = ('--source-root', str(author), '--source-root', str(author / 'Tof'),
              '--source-root', str(author / 'Tof' / 'Subcircuits'))
-    # The 26.1.1 profile and the exponential diode option admit AC input only. The importer rejects both for a
-    # switched transient, so a transient case takes the unprofiled route.
-    failure = attempt(*roots, '--behavioural-sources') if ctx['analysis'] == 'tran' else attempt(
-        *roots, '--profile', PROFILE, '--diode-library', str(ctx['stock'] / 'cmp' / 'standard.dio'),
-        '--behavioural-sources', '--exponential-diodes')
+    diodes = ('--diode-library', str(ctx['stock'] / 'cmp' / 'standard.dio'), '--behavioural-sources', '--exponential-diodes')
+    # The 26.1.1 profile admits AC input only, so a transient case takes the unprofiled route.
+    failure = attempt(*roots, *diodes) if ctx['analysis'] == 'tran' else attempt(
+        *roots, '--profile', PROFILE, *diodes,
+        '--bipolar-library', str(ctx['stock'] / 'cmp' / 'standard.bjt'), '--bipolar-transistors')
     if failure is None:
         return []
     raise StageError('import', failure)
@@ -180,10 +208,21 @@ def root_pins(netlist):
             for fields in map(str.split, root_lines(netlist)) if not fields[0].startswith('.')}
 
 
+def read_gecko(path):
+    """Read an AcMain result. Each trace becomes complex values while the file is read.
+
+    The [re, im] lists of all traces of a long sweep (090: 66 traces of 60001 points) need about 0.8 GB."""
+    def compact(record):
+        for key in record.keys() & {'voltageV', 'currentA', 'currentIntoChildA'}:
+            record[key] = [complex(re, im) for re, im in record[key]]
+        return record
+    with path.open(errors='replace') as data:
+        return json.load(data, object_hook=compact)
+
+
 def gecko_traces(result, netlist):
     """Name Gecko AC observations with LTspice trace keys through the shared root-level device pins."""
     pins = root_pins(netlist)
-    wave = lambda pairs: [complex(re, im) for re, im in pairs]
     traces, conflicts = {}, []
     for group in result['groups']:
         nodes = set()
@@ -196,13 +235,26 @@ def gecko_traces(result, netlist):
         if len(nodes) > 1:
             conflicts.append(sorted(nodes))
         elif nodes and not group['ground'] and nodes != {'0'}:
-            traces[f'v({nodes.pop()})'] = wave(group['voltageV'])
+            traces[f'v({nodes.pop()})'] = group['voltageV']
     for current in result['currents']:
-        traces.setdefault(trace_key(f'I({current["instance"]})'), wave(current['currentA']))
+        values = current['currentA']
+        line = re.fullmatch(r'(.+) port ([12])', current['instance'])
+        terminal = re.fullmatch(r'(.+) (collector|base|emitter)', current['instance'])
+        if terminal:
+            traces[trace_key(f'I{terminal[2][0]}({terminal[1]})')] = values
+            # The import refuses a card with substrate parameters, so the law has no substrate current.
+            traces[trace_key(f'Is({terminal[1]})')] = [0j] * len(values)
+        elif line:
+            # LTspice writes the four pin currents of T1 as Ia to Id. Pins c and d return the port currents.
+            into, out = ('a', 'c') if line[2] == '1' else ('b', 'd')
+            traces[trace_key(f'I{into}({line[1]})')] = values
+            traces[trace_key(f'I{out}({line[1]})')] = [-value for value in values]
+        else:
+            traces.setdefault(trace_key(f'I({current["instance"]})'), values)
     for port in (result.get('hierarchy') or {}).get('ports', []):
         if not port['external']['occurrencePath']:
             key = trace_key(f'Ix({port["external"]["instance"]}:{port["internal"]["instance"]})')
-            traces[key] = wave(port['currentIntoChildA'])
+            traces[key] = port['currentIntoChildA']
     if conflicts:
         raise StageError('compare', f'Gecko node maps to several LTspice nodes: {conflicts[0]}')
     return traces
@@ -275,8 +327,10 @@ def score(frequency, reference, gecko_frequency, candidate, netlist=''):
 
     Returns (score fields, files to keep, failure message or None). A reference trace that Gecko lacks
     fails the case; LTspice-only subcircuit internals are listed and not compared."""
+    # LTspice multiplies each point by a constant step, so its rounding error increases with the number of points.
+    limit = max(FREQUENCY_RTOL, len(frequency) * sys.float_info.epsilon)
     if len(gecko_frequency) != len(frequency) or any(
-            abs(g - r) > FREQUENCY_RTOL * r for g, r in zip(gecko_frequency, frequency)):
+            abs(g - r) > limit * r for g, r in zip(gecko_frequency, frequency)):
         raise StageError('compare', f'frequency grid differs: {len(gecko_frequency)} Gecko vs {len(frequency)} LTspice points')
     keyed = {trace_key(name): name for name in reference}
     internal = sorted(name for name in reference if is_internal(name))
@@ -329,9 +383,9 @@ def transient_window(directive):
 def switching_period(netlist):
     """Switching period in seconds that the root sheet declares, and where it comes from.
 
-    A root parameter `ts` or `tsw`, else `1/fsw` or `1/fs`, else the smallest period of a root PULSE source.
-    Only literal numbers count. A schematic that declares none fails: the period is never taken from a waveform."""
-    parameters, pulses = {}, []
+    A root parameter `ts` or `tsw`, else `1/fsw` or `1/fs`, else the smallest period of a root PULSE or SINE source.
+    Only literal numbers count. A schematic that declares none fails, except the circuits that `case_period` names."""
+    parameters, periods = {}, []
     for line in root_lines(netlist):
         if line.split()[0].casefold() == '.param':
             for name, text in re.findall(r'(\w+)\s*=\s*\{?([^\s{}]+)', line):
@@ -340,27 +394,113 @@ def switching_period(netlist):
             fields = arguments.replace(',', ' ').split()
             period = spice_number(fields[6]) if len(fields) > 6 else None
             if period:
-                pulses.append((period, line.split()[0].casefold().split('§')[-1]))
+                periods.append((period, 'PULSE of ' + line.split()[0].casefold().split('§')[-1]))
+        for arguments in re.findall(r'(?i)\bSINE?\s*\(([^)]*)\)', line):
+            fields = arguments.replace(',', ' ').split()
+            frequency = spice_number(fields[2]) if len(fields) > 2 else None
+            if frequency:
+                periods.append((1 / frequency, 'SINE of ' + line.split()[0].casefold().split('§')[-1]))
     for name, inverse in (('ts', False), ('tsw', False), ('fsw', True), ('fs', True)):
         if parameters.get(name):
             return (1 / parameters[name] if inverse else parameters[name]), f'.param {name}'
-    if pulses:
-        period, source = min(pulses)
-        return period, f'PULSE of {source}'
-    raise StageError('declare', 'the root sheet declares no switching period (ts, tsw, fsw, fs or a PULSE period)')
+    if periods:
+        return min(periods)
+    raise StageError('declare', 'the root sheet declares no switching period (ts, tsw, fsw, fs, or a PULSE or SINE period)')
+
+
+def recorded_period(times, reference, window):
+    """Median cycle in seconds of the LTspice recording: the median of the traces, each with its own median cycle.
+
+    A cycle starts when a root voltage rises through 75% of its range, after it was below 25%. The first 1% of the
+    recording is the startup and does not count."""
+    start, stop = window
+    times = on_bounds(times, start, stop)
+    keep = np.append(True, np.diff(times) > 0)
+    times, start, medians = times[keep], start + .01 * (stop - start), []
+    for name in reference:
+        if unit(name) != 'V' or is_internal(name):
+            continue
+        values = np.asarray(reference[name], float)[keep]
+        settled = values[times >= start]
+        least, most = settled.min(), settled.max()
+        if most - least > .01 * max(abs(least), abs(most)):
+            periods = _cycles((times, values), start, stop, least + .25 * (most - least), least + .75 * (most - least), 0)[1]
+            if len(periods) >= LEAST_CYCLES:
+                medians.append(float(np.median(periods)))
+    if not medians:
+        raise StageError('declare', f'no reference voltage has {LEAST_CYCLES} cycles, so the recording gives no switching period')
+    return float(np.median(medians))
+
+
+def case_period(case, netlist, window, times, reference):
+    """Switching period in seconds of one case, and where it comes from."""
+    if case in NOT_SWITCHING:
+        return (window[1] - window[0]) / 100, 'no switching: 1/100 of the recording'
+    if case in VARIABLE_FREQUENCY:
+        return recorded_period(times, reference, window), 'median cycle of the LTspice recording'
+    return switching_period(netlist)
+
+
+def edge_tolerance(directive, ts):
+    """Time in seconds that an edge can move (user decision on #206): two steps of the reference, at most Ts / 100.
+
+    The step is dTmax of the `.tran` directive. Without dTmax, only Ts / 100 applies."""
+    fields = [spice_number(field) for field in directive.split()[1:5]]
+    step = fields[3] if len(fields) > 3 else None
+    return min(2 * step, ts / 100) if step else ts / 100
+
+
+def fine_directive(directive, ts):
+    """The `.tran` directive with a maximum LTspice step of Ts / 200. Two of these steps are the largest edge tolerance."""
+    start, stop = transient_window(directive)
+    modifiers = [field for field in directive.split()[1:] if spice_number(field) is None]
+    return ' '.join(['.tran 0', repr(stop), repr(start), repr(ts / 200), *modifiers])
+
+
+def fine_netlist(netlist, ts):
+    """The netlist with its one `.tran` directive replaced by `fine_directive`, and that directive."""
+    found = re.findall(r'(?im)^\.tran\b.*$', netlist)
+    if len(found) != 1:
+        raise StageError('ltspice', f'a finer reference needs one .tran directive, not {len(found)}')
+    fine = fine_directive(found[0], ts)
+    return netlist.replace(found[0], fine), fine
+
+
+def gecko_step(ts):
+    """Largest Gecko step in seconds for a switching period."""
+    return min(ts / STEPS_PER_PERIOD, LARGEST_STEP)
 
 
 def read_transient_raw(path):
-    from spicelib import RawRead
-    data = RawRead(str(path), verbose=False)
-    if data.raw_params.get('Plotname') != 'Transient Analysis':
-        raise StageError('ltspice', f'RAW is not a transient plot: {data.raw_params.get("Plotname")}')
-    if len(data.get_steps()) != 1:
+    """Times and traces of a transient RAW file. The traces stay in the file: a long run has more than 1 GB."""
+    with open(path, 'rb') as stream:
+        head = stream.read(1 << 20)
+    marker = 'Binary:\n'.encode('utf-16-le')
+    if marker not in head:
+        raise StageError('ltspice', 'RAW has no binary section')
+    size = head.index(marker) + len(marker)
+    lines = head[:size].decode('utf-16-le').split('\n')
+    fields = dict(line.split(':', 1) for line in lines if ':' in line and not line.startswith('\t'))
+    flags = fields['Flags'].split()
+    if fields['Plotname'].strip() != 'Transient Analysis':
+        raise StageError('ltspice', f'RAW is not a transient plot: {fields["Plotname"].strip()}')
+    if 'stepped' in flags:
         raise StageError('ltspice', 'stepped transient RAW is unsupported')
-    names = data.get_trace_names()
-    # LTspice marks some compressed points with a negative time.
-    times = [abs(value) for value in data.get_trace(names[0]).get_wave().tolist()]
-    return times, {name: data.get_trace(name).get_wave().tolist() for name in names[1:]}
+    if 'fastaccess' in flags or 'complex' in flags:
+        raise StageError('ltspice', f'RAW layout is unsupported: {" ".join(flags)}')
+    names = [line.split('\t')[2] for line in lines if line.startswith('\t')]
+    columns = np.dtype([(str(index), '<f8' if index == 0 or 'double' in flags else '<f4') for index in range(len(names))])
+    data = np.memmap(path, columns, 'r', size, (int(fields['No. Points']),))
+    # LTspice marks some compressed points with a negative time. The times count from the start of the recording.
+    times = float(fields.get('Offset') or 0) + abs(data['0'])
+    return times, {name: data[str(index)] for index, name in enumerate(names) if index}
+
+
+def gate_pins(name, pins):
+    """Pins of the source that the importer makes for one output of an LTspice A device: `BA1_Q` or `BA1_NQ` of `A1`."""
+    gate = re.fullmatch(r'b(a.*)_(n?q)', name)
+    nodes = pins.get(gate[1], []) if gate else []
+    return [nodes[6 if gate[2] == 'q' else 5], nodes[7]] if len(nodes) > 7 else []
 
 
 def label_nodes(terminals, netlist):
@@ -372,49 +512,58 @@ def label_nodes(terminals, netlist):
     pins = root_pins(netlist)
     found = defaultdict(set)
     for name, labels in terminals.items():
-        for label, node in zip(labels, pins.get(name.casefold(), [])):
-            found[label].add(node)
+        key = name.casefold()
+        for label, node in zip(labels, pins.get(key) or gate_pins(key, pins)):
+            if label:
+                found[label].add(node)
     conflicts = sorted(sorted(nodes) for nodes in found.values() if len(nodes) > 1)
     if conflicts:
         raise StageError('compare', f'Gecko node maps to several LTspice nodes: {conflicts[0]}')
     return {label: nodes.pop() for label, nodes in found.items()}
 
 
-def read_gecko_csv(path, labels):
-    """Recorded `V_<label>` columns of RunTransient, named with LTspice trace keys."""
-    with open(path, newline='') as stream:
-        rows = csv.reader(stream)
-        header = next(rows)
-        columns = list(zip(*([float(value) for value in row] for row in rows))) or [()] * len(header)
-    traces = {f'v({labels[name[2:]]})': list(column) for name, column in zip(header[1:], columns[1:])
-              if name.startswith('V_') and name[2:] in labels}
-    return list(columns[0]), traces
+def read_gecko_signals(path, labels):
+    """Recorded `V_<label>` signals of RunTransient, named with LTspice trace keys. The values stay in the file."""
+    with open(path, 'rb') as stream:
+        count, *header = stream.readline().decode().rstrip('\n').split(',')
+        count, start = int(count), stream.tell()
+    # A net that only blocks connect has no device. Both tools give it the name of its flag. `N<number>` is generated.
+    nodes = [labels.get(name[2:]) or (not re.fullmatch(r'N\d+', name[2:]) and name[2:].casefold())
+             if name.startswith('V_') else None for name in header]
+    column = lambda index: np.memmap(path, '>f4', 'r', start + 8 * count + 4 * count * index, (count,))
+    return (np.fromfile(path, '>f8', count, offset=start).astype(float),
+            {f'v({node})': column(index) for index, node in enumerate(nodes) if node})
 
 
 def on_bounds(times, start, stop):
     """Move a first or last sample that differs from a declared bound only by rounding onto the bound."""
-    times = list(times)
+    times = np.array(times, float)
     for index, bound in ((0, start), (-1, stop)):
-        if times and abs(times[index] - bound) <= TIME_RTOL * stop:
+        if len(times) and abs(times[index] - bound) <= TIME_RTOL * stop:
             times[index] = bound
     return times
 
 
 def metric_ratios(metrics):
     """(error / limit, metric name) for every check of one transient signal."""
+    if metrics.get('cycles', {}).get('checks'):
+        return [(item['error'] / item['limit'], f'cycle {name}') for name, item in metrics['cycles']['checks'].items()]
     checks = [('peak', metrics['peak'])] + [(f'full {name}', item) for name, item in metrics['full'].items()]
     checks += [(f'{row["duration"]:g} s window {name}', item)
                for row in metrics['sliding'] for name, item in row['worst'].items()]
+    if metrics['edges']['worst']:
+        checks.append(('edge timing', metrics['edges']['worst']))
     return [((item['error'] / item['limit'] if item['limit'] else math.inf if item['error'] else 0.0), name)
             for name, item in checks]
 
 
-def score_transient(times, reference, gecko_times, candidate, window, ts):
+def score_transient(times, reference, gecko_times, candidate, window, ts, tolerance, oscillator=False):
     """Compare every reference node voltage that Gecko also recorded, on the declared window.
 
     Returns (score fields, files to keep, failure message or None). Gecko records no branch current in
     transient, so reference currents are listed and not compared (user decision on #228). A reference
-    voltage that Gecko lacks fails the case; LTspice-only subcircuit internals are listed and not compared."""
+    voltage that Gecko lacks fails the case; LTspice-only subcircuit internals are listed and not compared.
+    In an oscillator, a trace that fails at its time points is compared cycle by cycle."""
     start, stop = window
     times, gecko_times = on_bounds(times, start, stop), on_bounds(gecko_times, start, stop)
     voltages = [name for name in reference if unit(name) == 'V' and not is_internal(name)]
@@ -425,14 +574,20 @@ def score_transient(times, reference, gecko_times, candidate, window, ts):
                ltspice_only_internal=sorted(name for name in reference if is_internal(name)),
                currents_not_recorded=sorted(name for name in reference if unit(name) == 'A' and not is_internal(name)),
                gecko_only=sorted(set(candidate) - keys), worst_trace=None, worst_ratio=None, failing_traces=[],
-               policy=TRANSIENT_POLICY, window=[start, stop])
+               policy=TRANSIENT_POLICY, window=[start, stop], edge_tolerance=tolerance)
     files = {}
     if shared:
-        atol = ATOL_FRACTION * max(abs(value) for name in shared for value in reference[name])
+        atol = ATOL_FRACTION * float(max(abs(np.asarray(reference[name])).max() for name in shared))
         try:
-            signals = {name: compare_transient(zip(times, reference[name]), zip(gecko_times, candidate[trace_key(name)]),
-                                               start=start, stop=stop, ts=ts, atol=atol, policy=TRANSIENT_POLICY)
+            signals = {name: compare_transient((times, np.asarray(reference[name])), (gecko_times, np.asarray(candidate[trace_key(name)])),
+                                               start=start, stop=stop, ts=ts, atol=atol, policy=TRANSIENT_POLICY,
+                                               edge_tolerance=tolerance)
                        for name in shared}
+            for name in shared if oscillator else ():
+                if not signals[name]['passed']:
+                    cycles = compare_cycles((times, np.asarray(reference[name])), (gecko_times, np.asarray(candidate[trace_key(name)])),
+                                            start=start, stop=stop, ts=ts, atol=atol)
+                    signals[name].update(cycles=cycles, passed=cycles['passed'])
         except ValueError as error:
             raise StageError('compare', str(error)) from None
         files['compare.json'] = json.dumps(dict(policy=TRANSIENT_POLICY, start=start, stop=stop, ts=ts,
@@ -441,7 +596,10 @@ def score_transient(times, reference, gecko_times, candidate, window, ts):
         worst = {name: max(metric_ratios(metrics)) for name, metrics in signals.items()}
         name = max(worst, key=worst.get)
         row.update(worst_trace=name, worst_ratio=worst[name][0], worst_metric=worst[name][1], absolute_tolerance=atol,
-                   failing_traces=sorted(name for name, metrics in signals.items() if not metrics['passed']))
+                   failing_traces=sorted(name for name, metrics in signals.items() if not metrics['passed']),
+                   cycle_traces=sorted(name for name, metrics in signals.items() if 'cycles' in metrics),
+                   missing_edges={name: len(metrics['edges']['missing']) for name, metrics in signals.items()
+                                  if metrics['edges']['missing']})
     failure = None
     if missing:
         failure = f'Gecko lacks {len(missing)} LTspice traces: {", ".join(missing[:5])}'
@@ -457,22 +615,36 @@ def run_transient(ctx, folder, model, directive, raw, net, row):
     """Stages declare, gecko and compare of one transient case."""
     netlist = net.read_text(encoding='utf-8', errors='replace')
     window = transient_window(directive)
-    ts, origin = switching_period(netlist)
-    row.update(switching_period=ts, switching_period_origin=origin)
     times, reference = read_transient_raw(raw)
+    ts, origin = case_period(row['id'], netlist, window, times, reference)
+    step = gecko_step(ts)
+    row.update(switching_period=ts, switching_period_origin=origin, gecko_step=step)
 
-    signals, terminals = folder / 'gecko-tran.csv', folder / 'gecko-terminals.json'
-    result = execute('gecko', ['java', '-Djava.awt.headless=true', f'-Djava.io.tmpdir={ctx["tmp"]}',
-                               '-cp', f'{ctx["harness"]}:{ctx["jar"]}', 'RunTransient',
-                               str(model), str(signals), str(terminals)], ctx['timeout'])
+    signals, terminals = folder / 'gecko-tran.bin', folder / 'gecko-terminals.json'
+    size = 4 * sum(unit(name) == 'V' for name in reference) * (window[1] - window[0]) / step
+    try:
+        require_free_space(folder, int(size))
+    except RuntimeError as error:
+        raise StageError('gecko', str(error)) from None
+    result = execute('gecko', [*JAVA, f'-Djava.io.tmpdir={ctx["tmp"]}',
+                               '-cp', ':'.join(map(str, (ctx['harness'], ctx['jar'], *ctx['ejml']))), 'RunTransient',
+                               str(model), str(signals), str(terminals), repr(step)], ctx['timeout'])
     if result.returncode:
         raise StageError('gecko', (result.stderr.strip().splitlines() or [f'exit {result.returncode}'])[0])
-    row['raw_sha256']['gecko_csv'] = digest(signals)
-    gecko_times, candidate = read_gecko_csv(signals, label_nodes(json.loads(terminals.read_text()), netlist))
-    return score_transient(times, reference, gecko_times, candidate, window, ts)
+    row['raw_sha256']['gecko_signals'] = digest(signals)
+    gecko_times, candidate = read_gecko_signals(signals, label_nodes(json.loads(terminals.read_text()), netlist))
+    return score_transient(times, reference, gecko_times, candidate, window, ts, edge_tolerance(directive, ts),
+                           oscillator=row['id'] in OSCILLATORS)
 
 
 # ---------------------------------------------------------------- one case, one row
+
+def compress(folder):
+    for path in [p for p in folder.rglob('*') if p.is_file() and p.suffix != '.gz' and p.stat().st_size > KEEP_PLAIN]:
+        with path.open('rb') as plain, gzip.open(f'{path}.gz', 'wb', compresslevel=6) as packed:
+            shutil.copyfileobj(plain, packed)
+        path.unlink()
+
 
 def run_case(ctx, case):
     started = time.monotonic()
@@ -490,11 +662,20 @@ def run_case(ctx, case):
         row['device_models'] = import_case(ctx, source, model)
         row['raw_sha256']['ipes'] = digest(model)
 
-        raw, net, version = run_ltspice(ctx, source, folder / 'ltspice')
+        with LTSPICE_LOCK:
+            raw, net, version = run_ltspice(ctx, source, folder / 'ltspice')
+            directive = case['directive']
+            if ctx['analysis'] == 'tran' and case['id'] in FINE_REFERENCE:
+                netlist = net.read_text(encoding='utf-8', errors='replace')
+                netlist, directive = fine_netlist(netlist, switching_period(netlist)[0])
+                fine = source.with_name(f'{source.stem} - fine.net')
+                fine.write_text(netlist, encoding='utf-8')
+                raw, net, version = run_ltspice(ctx, fine, folder / 'ltspice-fine')
+                row['reference_directive'] = directive
         row['tool_versions']['ltspice'] = version
         row['raw_sha256']['ltspice_raw'] = digest(raw)
         if ctx['analysis'] == 'tran':
-            scored, files, failure = run_transient(ctx, folder, model, case['directive'], raw, net, row)
+            scored, files, failure = run_transient(ctx, folder, model, directive, raw, net, row)
             row.update(scored)
             for name, data in files.items():
                 (folder / name).write_bytes(data)
@@ -504,13 +685,18 @@ def run_case(ctx, case):
             return row
         frequency, reference = read_raw(raw)
 
-        result = execute('gecko', ['java', '-Djava.awt.headless=true', f'-Djava.io.tmpdir={ctx["tmp"]}',
-                                   '-cp', str(ctx['jar']), 'gecko.core.ac.AcMain', str(model)], ctx['timeout'])
-        if result.returncode:
-            raise StageError('gecko', (result.stderr.strip().splitlines() or [f'exit {result.returncode}'])[0])
-        (folder / 'gecko-ac.json').write_text(result.stdout)
-        row['raw_sha256']['gecko_json'] = digest(folder / 'gecko-ac.json')
-        gecko = json.loads(result.stdout)
+        answer = folder / 'gecko-ac.json'
+        try:
+            with answer.open('wb') as output:  # The text of a long sweep does not go through this process.
+                result = execute('gecko', [*JAVA, f'-Djava.io.tmpdir={ctx["tmp"]}', '-cp', str(ctx['jar']),
+                                           'gecko.core.ac.AcMain', str(model)], ctx['timeout'], stdout=output)
+            if result.returncode:
+                raise StageError('gecko', (result.stderr.strip().splitlines() or [f'exit {result.returncode}'])[0])
+        except StageError:
+            answer.unlink()  # An incomplete result is not evidence.
+            raise
+        row['raw_sha256']['gecko_json'] = digest(answer)
+        gecko = read_gecko(answer)
         row['tool_versions']['java'] = gecko['metadata'].get('javaVersion')
         row['gecko_revision'] = gecko['metadata'].get('executionRevision')
 
@@ -523,11 +709,15 @@ def run_case(ctx, case):
         if failure:
             raise StageError('compare', failure)
         row['verdict'] = 'accepted'
+        # The model and the RAW file give these two again. Their size filled the drive.
+        for name in ('gecko-ac.json', 'reference.csv'):
+            (folder / name).unlink()
     except StageError as error:
         row.update(stage=error.stage, message=str(error))
     except Exception as error:  # A defect in one case's data must not stop the batch.
         row.update(stage='harness', message=f'{type(error).__name__}: {error}')
     finally:
+        compress(folder)
         row['elapsed_seconds'] = round(time.monotonic() - started, 3)
         (folder / 'row.json').write_text(json.dumps(row, indent=2, allow_nan=False))
     return row
@@ -579,7 +769,11 @@ def markdown(summary, rows):
 
 def select(inventory, analysis, ids):
     prefix = '.' + analysis
-    wanted = None if ids == 'all' else {int(value) for value in ids.split(',')}
+    if ids in ('A', 'B', 'C'):
+        with TIERS.open(newline='', encoding='utf-8') as stream:
+            wanted = {int(row['id']) for row in csv.DictReader(stream) if row['tier'] == ids and row['type'] == prefix}
+    else:
+        wanted = None if ids == 'all' else {int(value) for value in ids.split(',')}
     cases = []
     for item in inventory:
         directives = [d for d in item['original_analyses'] if d.split()[0].casefold() == prefix]
@@ -593,7 +787,7 @@ def prepare(args):
     if str(out).casefold().startswith('/mnt/c'):
         raise RuntimeError('Write outputs to D:, never C:')
     out.mkdir(parents=True)
-    require_space(out)
+    require_free_space(out)
     author, harness, tmp = out / 'author', out / 'harness', out / 'tmp'
     with zipfile.ZipFile(args.archive) as archive:
         archive.extractall(author)
@@ -618,47 +812,66 @@ def prepare(args):
     from importlib.metadata import version
     versions = dict(python=platform.python_version(), spicelib=version('spicelib'),
                     gecko_core_jar_sha256=digest(args.jar), ltspice_exe_sha256=digest(args.ltspice))
-    return dict(out=out, author=author, harness=harness, tmp=tmp, jar=args.jar.resolve(), stock=stock,
+    ejml = sorted(path for path in args.ejml.glob('**/*.jar') if 'sources' not in path.name)
+    if args.analysis == 'tran' and not ejml:
+        raise RuntimeError(f'No EJML jar in {args.ejml}. Build the core module once.')
+    return dict(out=out, author=author, harness=harness, tmp=tmp, jar=args.jar.resolve(), ejml=ejml, stock=stock,
                 ltspice=args.ltspice, timeout=args.timeout, windows_env=env, commit=commit, versions=versions,
                 analysis=args.analysis)
+
+
+def run_batch(ctx, cases, jobs, run=run_case):
+    """Run the cases in parallel. Returns the rows in case order and the reason of an early stop, or None."""
+    rows, stopped = {}, []
+
+    def guarded(case):
+        if not stopped:
+            try:
+                require_free_space(ctx['out'])
+            except RuntimeError as error:
+                stopped.append(str(error))
+        return None if stopped else run(ctx, case)
+
+    with (ctx['out'] / 'results.jsonl').open('a', encoding='utf-8') as results, ThreadPoolExecutor(jobs) as pool:
+        for done in as_completed([pool.submit(guarded, case) for case in cases]):
+            row = done.result()
+            if row is None:
+                continue
+            rows[row['id']] = row
+            results.write(json.dumps(row, allow_nan=False) + '\n')
+            results.flush()
+            print(f'[{len(rows)}/{len(cases)}] {row["id"]} {row["verdict"]} {row["stage"] or ""} '
+                  f'{row["message"] or ""}'[:200], flush=True)
+    return [rows[case['id']] for case in cases if case['id'] in rows], stopped[0] if stopped else None
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--analysis', choices=['ac', 'tran'], required=True)
-    parser.add_argument('--ids', required=True, help='"all" or comma-separated archive ids, e.g. 106,113')
+    parser.add_argument('--ids', required=True, help='"all", a tier of tiers.csv (A, B, C), or comma-separated archive ids, e.g. 106,113')
     parser.add_argument('--output-dir', type=Path, required=True, help='new folder on D:')
     parser.add_argument('--timeout', type=int, default=300, help='seconds per stage')
-    parser.add_argument('--inventory', type=Path,
-                        default=EVIDENCE / 'archive-import-batch-01' / 'combined-classification.json')
-    parser.add_argument('--archive', type=Path,
-                        default=Path.home() / 'claude_wsl/gecko-verification/m6-evidence-20261124/LTspice_SMPS.zip')
+    parser.add_argument('--jobs', type=int, default=3, help='cases at a time, each with a JVM of at most 2 GB')
+    parser.add_argument('--inventory', type=Path, default=INVENTORY)
+    parser.add_argument('--archive', type=Path, default=ARCHIVE)
     parser.add_argument('--jar', type=Path,
                         default=REPO / 'src/modules/gecko-simulation-core/target/gecko-simulation-core-1.0-SNAPSHOT.jar')
+    parser.add_argument('--ejml', type=Path, default=Path.home() / '.m2/repository/org/ejml',
+                        help='folder of the EJML jars, which the sparse solver of a transient run needs')
     parser.add_argument('--ltspice', type=Path, default=EVIDENCE / 'adi-ltspice-26_1_1' / 'portable' / 'LTspice.exe')
-    parser.add_argument('--ltspice-stock', type=Path, default=EVIDENCE / 'adi-ltspice-26_1_1' / 'stock' / 'lib')
+    parser.add_argument('--ltspice-stock', type=Path, default=LTSPICE_STOCK)
     args = parser.parse_args(argv)
     cases = select(json.loads(args.inventory.read_text(encoding='utf-8')), args.analysis, args.ids)
     if not cases:
         parser.error('no matching case')
+    resource.setrlimit(resource.RLIMIT_DATA, (MEMORY_LIMIT, MEMORY_LIMIT))
     ctx = prepare(args)
-    rows, stopped = [], None
-    with (ctx['out'] / 'results.jsonl').open('a', encoding='utf-8') as results:
-        for number, case in enumerate(cases, 1):
-            try:
-                require_space(ctx['out'])
-            except RuntimeError as error:
-                stopped = str(error)
-                break
-            row = run_case(ctx, case)
-            rows.append(row)
-            results.write(json.dumps(row, allow_nan=False) + '\n')
-            results.flush()
-            print(f'[{number}/{len(cases)}] {row["id"]} {row["verdict"]} {row["stage"] or ""} '
-                  f'{row["message"] or ""}'[:200], flush=True)
+    rows, stopped = run_batch(ctx, cases, args.jobs)
     summary = summarize(rows, stopped)
     (ctx['out'] / 'summary.json').write_text(json.dumps(summary, indent=2))
     (ctx['out'] / 'summary.md').write_text(markdown(summary, rows))
+    for folder in ('tmp', 'windows'):
+        shutil.rmtree(ctx['out'] / folder, ignore_errors=True)
     print(json.dumps({key: summary[key] for key in ('cases', 'accepted', 'failed_by_stage', 'stopped')}))
     return 0 if len(summary['accepted']) == len(cases) else 1
 

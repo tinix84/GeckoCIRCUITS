@@ -12,8 +12,9 @@ import java.util.Set;
  * @param laws the device laws that the import may use
  * @param modelCards the bipolar model card file for an LTspice schematic, or null
  * @param diodeLibrary the diode model library for an LTspice schematic, or null
+ * @param bipolarLibrary the bipolar model library for an LTspice schematic, or null
  */
-public record ImportChoices(Set<OptInLaw> laws, Path modelCards, Path diodeLibrary) {
+public record ImportChoices(Set<OptInLaw> laws, Path modelCards, Path diodeLibrary, Path bipolarLibrary) {
     /** An import with no opt-in law. */
     public static final ImportChoices NONE = of();
 
@@ -47,6 +48,9 @@ public record ImportChoices(Set<OptInLaw> laws, Path modelCards, Path diodeLibra
         }
     }
 
+    /** Selects laws without a bipolar model library. */
+    public ImportChoices(Set<OptInLaw> laws, Path modelCards, Path diodeLibrary) { this(laws, modelCards, diodeLibrary, null); }
+
     /** Selects laws that need no model file. */
     public static ImportChoices of(OptInLaw... laws) {
         return new ImportChoices(Set.of(laws), null, null);
@@ -55,14 +59,14 @@ public record ImportChoices(Set<OptInLaw> laws, Path modelCards, Path diodeLibra
     boolean has(OptInLaw law) { return laws.contains(law); }
 
     void requireNetlist() {
-        if (modelCards != null || diodeLibrary != null) {
+        if (modelCards != null || diodeLibrary != null || bipolarLibrary != null) {
             throw new IllegalArgumentException("Use a model file only with an LTspice schematic.");
         }
     }
 
     void requireSchematic() {
         refuseMosfets();
-        if (has(OptInLaw.BIPOLAR_TRANSISTORS) != (modelCards != null)) {
+        if (has(OptInLaw.BIPOLAR_TRANSISTORS) != (modelCards != null || bipolarLibrary != null)) {
             throw new IllegalArgumentException("Select both the bipolar transistor option and a local model file for ASC input.");
         }
     }
@@ -77,7 +81,8 @@ public record ImportChoices(Set<OptInLaw> laws, Path modelCards, Path diodeLibra
     void requireUse(CircuitModel model) {
         if (model.getAcSettings() != null) return;
         if (has(OptInLaw.BIPOLAR_TRANSISTORS)) throw bipolarWithoutAc();
-        if (has(OptInLaw.EXPONENTIAL_DIODES) && model.getCircuitComponents().stream().noneMatch(
+        // A model library applies to the diodes that a schematic has, if it has any.
+        if (has(OptInLaw.EXPONENTIAL_DIODES) && diodeLibrary == null && model.getCircuitComponents().stream().noneMatch(
                 component -> component.getAcComponent() != null && component.getAcComponent().law()
                         instanceof AcComponent.ExponentialDiode diode && diode.transientLaw())) {
             throw new IllegalArgumentException("Require an AC analysis or a transient exponential diode.");

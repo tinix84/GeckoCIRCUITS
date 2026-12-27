@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 
@@ -156,7 +157,7 @@ public final class PlecsImporter {
                 scopeNodes.put(second, second);
             }
             int before = model.getControlComponents().size();
-            SpiceImporter.addScope(model, scopeNodes);
+            SpiceImporter.addScope(model, scopeNodes, Set.of());
             for (int i = before; i < model.getControlComponents().size(); i++) {
                 positionGenerated(model.getControlComponents().get(i));
             }

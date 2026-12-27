@@ -27,4 +27,21 @@ public record ImportIssue(String code, String domain, String component, String m
                        String sourceLocation, boolean unsupported) {
         this(code, domain, component, message, sourceLocation, unsupported, null);
     }
+
+    /** Code of a block parameter that the child sheet does not read. */
+    public static final String UNUSED_OVERRIDE = "UNUSED_PARAMETER_OVERRIDE";
+
+    /** Code of an analysis option that sets a tolerance, a method or an output format of the source simulator. */
+    public static final String IGNORED_OPTION = "IGNORED_OPTION";
+
+    /** Code of a directive that evaluates results, or gives a start hint for the operating point. */
+    public static final String IGNORED_DIRECTIVE = "IGNORED_DIRECTIVE";
+
+    /** Code of a model parameter that the native law does not use. */
+    public static final String IGNORED_MODEL_PARAMETER = "IGNORED_MODEL_PARAMETER";
+
+    /** True for a conversion note, which records ignored input and does not stop execution. */
+    public boolean note() {
+        return java.util.Set.of(UNUSED_OVERRIDE, IGNORED_OPTION, IGNORED_DIRECTIVE, IGNORED_MODEL_PARAMETER).contains(code);
+    }
 }

@@ -270,17 +270,38 @@ class NativeAcHierarchyTest {
                 .map(input -> input.uses().getFirst().member() + " " + input.uses().getFirst().attribute()).toList());
     }
 
+    @Test void recordsAnUnusedOverrideAsANoteThatDoesNotStopTheAnalysis() throws Exception {
+        var model = fixture(Map.of("root.asc", text -> text.replace("caller={first}", "caller={first} ki={first}")));
+        var note = model.getConversionIssues().getFirst();
+        assertEquals(1, model.getConversionIssues().size());
+        assertTrue(note.note());
+        assertTrue(note.message().contains("ki={first}"), note.message());
+        assertTrue(note.sourceLocation().matches(".*root\\.asc:[0-9]+"), note.sourceLocation());
+        var reopened = roundTrip(model);
+        assertEquals(List.of(note), reopened.getConversionIssues());
+        solve(reopened);
+    }
+
+    @Test void readsARootParameterInANestedChildAndNestedBraces() throws Exception {
+        var model = fixture(Map.of(
+                "root.asc", text -> text.replace("first=1k", "first=1k Ts={2*({first}+{{first}/2})}"),
+                "leaf.asc", text -> text.replace("series=3k shunt=2k", "shunt=2k"),
+                "wrapper.asc", text -> text.replace("series={caller}", "series={Ts}")));
+        assertEquals(List.of(3000.0, 3000.0), seriesSlots(model));
+        assertEquals(List.of(3000.0, 3000.0), seriesSlots(roundTrip(model)));
+    }
+
     @Test void bindsAnOverrideReadOnlyByAnUnsupportedChildElement() throws Exception {
         var model = fixture(Map.of(
                 "wrapper.asc", text -> text.replace("series={caller}", "series={caller} delay=1u"),
                 "leaf.asc", text -> text + """
-                        SYMBOL tline 432 64 R0
+                        SYMBOL ltline 432 64 R0
                         SYMATTR InstName T1
                         SYMATTR Value Td={Delay} Z0=50
                         """));
         assertEquals(List.of(1000.0, 4000.0), seriesSlots(model));
         assertTrue(model.getConversionIssues().stream().anyMatch(issue -> issue.component().equals("T1")
-                && issue.message().contains("tline")), model.getConversionIssues().toString());
+                && issue.message().contains("ltline")), model.getConversionIssues().toString());
     }
 
     @Test void checksRequiredOverridesWhenReadingNativeAcData() throws Exception {
@@ -384,9 +405,12 @@ class NativeAcHierarchyTest {
             Files.writeString(sources.resolve("wrapper.asc"),
                     fixtureText("wrapper.asc").replace("series={caller}", "series={caller} filterCap=" + invalid));
             var invalidImport = new LtspiceImporter().convert(sources.resolve("root.asc"), sources, List.of(sources));
-            assertTrue(invalidImport.getConversionIssues().stream().anyMatch(issue ->
+            // As in LTspice, an AC analysis admits a negative capacitance. It has its own law.
+            boolean negative = invalid.equals("-1");
+            assertEquals(!negative, invalidImport.getConversionIssues().stream().anyMatch(issue ->
                     issue.component().equals("Csh") && issue.message().contains("positive passive component value on Csh")));
-            assertFalse(invalidImport.getCircuitComponents().stream().anyMatch(component -> component.getName().equals("Csh")));
+            assertEquals(negative, invalidImport.getCircuitComponents().stream().anyMatch(component -> component.getName().equals("Csh")
+                    && component.getAcComponent().law() instanceof AcComponent.LossyCapacitor));
             for (var component : model.getCircuitComponents()) {
                 if (!component.getName().equals("Csh")) continue;
                 var law = component.getAcComponent();

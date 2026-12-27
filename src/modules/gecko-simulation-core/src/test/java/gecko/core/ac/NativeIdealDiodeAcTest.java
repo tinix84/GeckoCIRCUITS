@@ -53,6 +53,29 @@ class NativeIdealDiodeAcTest {
         }
     }
 
+    /** LTspice 26.1.1 values of the card D(Vfwd=.6 Vrev=5 Ron=.1 Roff=1k Rrev=2). A blank Rrev is Ron. */
+    @ParameterizedTest
+    @CsvSource({"-7, Rrev=2, -1.005, 0.5", "-6, Rrev=2, -0.505, 0.5", "-4, Rrev=2, -0.004, 0.001", "0.3, Rrev=2, 0.0003, 0.001",
+        "1, Rrev=2, 4.0006, 10", "-6, '', -10.005, 10"})
+    void solvesTheReverseBreakdownSegment(double volts, String reverse, double current, double conductance) throws Exception {
+        for (String extra : List.of("", "B1 z 0 V=V(a)*V(a)\nR1 z 0 1k\n")) {
+            var importer = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES));
+            var model = roundTrip(importer.convert("V1 a 0 " + volts + " AC 1\nD1 a 0 clamp\n" + extra
+                    + ".model clamp D(Vfwd=.6 Vrev=5 Ron=.1 Roff=1k " + reverse + ")\n.ac dec 1 10 100\n.end\n", "reverse.cir"));
+            var plan = new AcExecutionPlan(model);
+            var point = plan.diodeOperatingPoints().getFirst();
+            assertEquals(current, point.currentA(), 1e-12);
+            assertEquals(conductance, point.conductanceS(), 1e-15);
+            near(new Complex(conductance, 0), current(plan.execute(), "D1", 0));
+        }
+    }
+
+    @Test
+    void refusesABiasAtTheReverseThreshold() {
+        var model = importDeck("V1 a 0 -5 AC 1\nD1 a 0 clamp\n.model clamp D(Vfwd=.6 Vrev=5 Ron=.1 Roff=1k)\n");
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> new AcExecutionPlan(model)).getMessage().contains("nonsmooth"));
+    }
+
     @Test
     void adjudicatesTwoOpposingClampsAndUsesDcCurrentAndStaticGain() {
         String deck = """
@@ -87,11 +110,50 @@ class NativeIdealDiodeAcTest {
         var reverse = new AcExecutionPlan(importDeck("V1 n 0 -2 AC 1\nD1 0 n clamp\n" + MODEL));
         assertTrue(reverse.diodeOperatingPoints().getFirst().forward());
         assertTrue(current(reverse.execute(), "D1", 0).real() < 0);
-        for (String options : List.of("Is=1p", "Vfwd=.5 epsilon=1m", "Vfwd=.5 Vrev=10",
+        for (String options : List.of("Is=1p", "Vfwd=.5 epsilon=1m", "Vfwd=.5 Rrev=10", "Vfwd=.5 Vrev=-1",
                 "Vfwd=.5 Vfwd=.7", "Vfwd=.5 Ron=1meg Roff=10", "Vfwd=.5 Ron=1e-999 Roff=1meg")) {
             var model = importDeck("V1 n 0 1 AC 1\nD1 n 0 clamp\n.model clamp D(" + options + ")\n");
             assertTrue(model.getImportIssues().stream().anyMatch(issue -> issue.component().equals("D1")), options);
         }
+    }
+
+    /** The usual clamp of an averaged model: a source reads a node that an ideal diode holds (ADR-0039). */
+    @Test
+    void solvesIdealAndExponentialDiodesWithABehaviouralSource() throws Exception {
+        var model = roundTrip(new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES, OptInLaw.EXPONENTIAL_DIODES)).convert("""
+                .ac dec 1 10 100
+                V1 rail 0 5 AC 1
+                R1 rail leaf 1k
+                D1 leaf 0 clamp
+                B1 square 0 V=10*v(leaf)*v(leaf)
+                R2 square knee 1k
+                D2 knee 0 junction
+                .model junction D(Is=10f)
+                """ + MODEL, "mixed.cir"));
+        var plan = new AcExecutionPlan(model);
+        var result = plan.execute();
+        // (5 - v) / 1k = 0.5 / 1meg + (v - 0.5) / 10
+        double leaf = (5e-3 - 0.5e-6 + 0.05) / (1e-3 + 0.1), slope = 1e-3 / (1e-3 + 0.1);
+        near(new Complex(slope, 0), voltage(result, "D1", 1, 0));
+        near(new Complex(20 * leaf * slope, 0), voltage(result, "R2", 1, 0));
+        var knee = plan.diodeOperatingPoints().getLast();
+        assertEquals("D2", knee.instance());
+        assertEquals((10 * leaf * leaf - knee.voltageV()) / 1000, knee.currentA(), 1e-11);
+        near(voltage(result, "R2", 1, 0).scale(1 / (1 + 1000 * knee.conductanceS())), voltage(result, "D2", 1, 0));
+    }
+
+    @Test
+    void findsTheSegmentOfMoreThanTwoIdealDiodes() {
+        var plan = new AcExecutionPlan(importDeck("""
+                V1 a 0 5 AC 1
+                R1 a b 1k
+                D1 b 0 clamp
+                R2 a c 1k
+                D2 0 c clamp
+                R3 a d 1k
+                D3 d b clamp
+                """ + MODEL));
+        assertEquals(List.of(true, false, true), plan.diodeOperatingPoints().stream().map(point -> point.forward()).toList());
     }
 
     @Test

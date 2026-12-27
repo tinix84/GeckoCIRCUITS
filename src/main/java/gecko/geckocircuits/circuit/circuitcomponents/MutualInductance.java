@@ -72,14 +72,14 @@ public final class MutualInductance extends AbstractCircuitBlockInterface implem
             Color origColor = graphics.getColor();
             graphics.setColor(Color.green);
             if (_componentCoupling._coupledElements[0] != null) {
-                final InductorCoupable lkop = (InductorCoupable) _componentCoupling._coupledElements[0];
+                final AbstractBlockInterface lkop = _componentCoupling._coupledElements[0];
                 graphics.drawLine(0, 0,
                         (int) (dpix * (lkop.getSheetPosition().x - getSheetPosition().x)),
                         (int) (dpix * (lkop.getSheetPosition().y - getSheetPosition().y)));  // Verbindungslinie zu L1
             }
 
             if (_componentCoupling._coupledElements[1] != null) {
-                final InductorCoupable lkop = (InductorCoupable) _componentCoupling._coupledElements[1];
+                final AbstractBlockInterface lkop = _componentCoupling._coupledElements[1];
                 graphics.drawLine(0, 0,
                         (int) (dpix * (lkop.getSheetPosition().x - getSheetPosition().x)),
                         (int) (dpix * (lkop.getSheetPosition().y - getSheetPosition().y)));  // Verbindungslinie zu L1

@@ -45,7 +45,7 @@ jobs:
         run: mvn spotbugs:check --no-transfer-progress
 
       - name: Install test dependencies and start native persistence services
-        run: bash scripts/start-native-persistence-ci.sh xvfb build-essential
+        run: bash scripts/start-native-persistence-ci.sh xvfb build-essential python3-numpy
 
       - name: Build native test libraries
         run: |

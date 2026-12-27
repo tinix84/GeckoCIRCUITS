@@ -6,7 +6,9 @@ import gecko.core.io.CircuitFileWriter;
 import gecko.core.io.CircuitModel;
 import gecko.core.io.HierarchyIndex;
 import gecko.core.io.SavedCircuitBlock;
+import gecko.core.io.importer.ImportChoices;
 import gecko.core.io.importer.LtspiceImporter;
+import gecko.core.io.importer.ImportChoices.OptInLaw;
 import gecko.core.io.importer.SpiceImporter;
 import gecko.core.preparation.CircuitPreparation;
 import gecko.core.preparation.ExecutionOptions;
@@ -47,8 +49,6 @@ class TransientOccurrenceTest {
         var preparation = new CircuitPreparation();
         assertTrue(preparation.configurationFields(preparation.capture(ac)).stream()
                 .anyMatch(field -> field.component().equals("Rseries")));
-        ac.setAcSettings(null);
-        assertUnsupported(ac, Map.of());
         var model = importTransient();
         assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
         var probe = model.getControlComponents().stream().filter(component -> component.getType() == 1)
@@ -127,8 +127,7 @@ class TransientOccurrenceTest {
     }
 
     enum UnsupportedChange {
-        INDUCTOR, NON_CONSTANT_SOURCE, UNCAPTURED_RESOURCE, UIC, DISABLED_COMPONENT, DISABLED_OCCURRENCE,
-        CHILD_PROBE, ROOT_CONTROL_ALGORITHM, ROOT_LEGACY_CONTAINER
+        UNCAPTURED_RESOURCE, DISABLED_COMPONENT, DISABLED_OCCURRENCE, CHILD_PROBE, ROOT_LEGACY_CONTAINER
     }
 
     @ParameterizedTest
@@ -138,35 +137,27 @@ class TransientOccurrenceTest {
         var model = roundTrip(importTransient());
         var hierarchy = new HierarchyIndex(model);
         switch (change) {
-            case INDUCTOR -> {
-                var inductor = new CircuitModel.ComponentData(2, "Lload");
-                inductor.setNumericParameters(new double[]{1e-6, 0, 0, 0, 0});
-                inductor.setTerminalXLabels(new String[]{"outA"});
-                inductor.setTerminalYLabels(new String[]{"0"});
-                model.getCircuitComponents().add(inductor);
-            }
-            case NON_CONSTANT_SOURCE -> {
-                var source = component(model, hierarchy, "Vdrive");
-                var values = source.getNumericParameters().clone();
-                values[0] = 402;
-                source.setNumericParameters(values);
-            }
             case UNCAPTURED_RESOURCE -> model.getResourceFailures().put(7L,
                     new gecko.core.io.CircuitResourceFailure(7, "waveform.txt", List.of(), "Resource bytes unavailable"));
-            case UIC -> model.setTransientUic(true);
             case DISABLED_COMPONENT -> replaceSavedToken(component(model, hierarchy, R1), "enabledShorted", "0");
             case DISABLED_OCCURRENCE -> replaceSavedToken(model.getSpecialComponents().getFirst(), "enabledShorted", "0");
             case CHILD_PROBE -> replaceSavedToken(model.getControlComponents().getFirst(), "parentSheetIdentifier",
                     Long.toString(model.getSpecialComponents().getFirst().getSavedBlock().uniqueObjectIdentifier()));
-            case ROOT_CONTROL_ALGORITHM -> model.getControlComponents().add(new CircuitModel.ComponentData(4, "SIGNAL.test"));
             case ROOT_LEGACY_CONTAINER -> model.getSpecialComponents().add(new CircuitModel.ComponentData(27, "LocalSheet"));
         }
         assertUnsupported(model, Map.of());
     }
 
     @Test
-    void doesNotAdmitAConstantSourceSwitchedToAWaveformByAnOverride() throws Exception {
-        assertUnsupported(roundTrip(importTransient()), Map.of("Vdrive.sourceType", 1.0));
+    void admitsInductorsUicAndAWaveformSourceInAHierarchy() throws Exception {
+        var model = roundTrip(importTransient());
+        var inductor = new CircuitModel.ComponentData(2, "Lload");
+        inductor.setNumericParameters(new double[]{1e-6, 0, 0, 0, 0});
+        inductor.setTerminalXLabels(new String[]{"outA"});
+        inductor.setTerminalYLabels(new String[]{"0"});
+        model.getCircuitComponents().add(inductor);
+        model.setTransientUic(true);
+        ready(model, Map.of("Vdrive.sourceType", 402.0));
     }
 
     private static void assertUnsupported(CircuitModel model, Map<String, Double> overrides) {
@@ -189,7 +180,7 @@ class TransientOccurrenceTest {
     }
 
     @Test
-    void rejectsAnExecutionAliasCollisionAndUnsupportedResources() throws Exception {
+    void rejectsAnExecutionAliasCollision() throws Exception {
         var model = importTransient();
         var conflicting = new CircuitModel.ComponentData(1, R1);
         conflicting.setNumericParameters(new double[]{1000, 0, 0});
@@ -200,12 +191,156 @@ class TransientOccurrenceTest {
         var result = preparation.prepare(preparation.capture(model), new PreparationRequest(solver(), Map.of()));
         assertTrue(result.report().diagnostics().stream().anyMatch(d -> d.code().equals("INVALID_TOPOLOGY")
                 && d.message().contains("Duplicate component name")), result.report().diagnostics().toString());
+    }
 
-        model.getResources().put(7L, new gecko.core.io.CircuitResource(7L, "waveform.txt", "waveform.txt",
-                new byte[]{1}, List.of()));
-        var resource = preparation.prepare(preparation.capture(model), new PreparationRequest(solver(), Map.of()));
-        assertInstanceOf(PreparationResult.Rejected.class, resource);
-        assertTrue(resource.report().diagnostics().stream().anyMatch(d -> d.code().equals("UNSUPPORTED_TRANSIENT_LAW")));
+    /** A behavioural source, a gain source and a model card two sheets deep run like the same circuit on one sheet. */
+    @Test
+    void childDeviceLawsMatchTheFlatCircuit() throws Exception {
+        for (String kind : List.of("e", "diode")) {
+            Files.writeString(inputs.resolve(kind + ".asy"), kind.equals("e")
+                    ? symbol("E", "0 16", "0 96", "-48 32", "-48 80") : symbol("D", "16 0", "16 64"));
+        }
+        importTransient();
+        Files.writeString(inputs.resolve("leaf.asc"), Files.readString(inputs.resolve("leaf.asc")) + """
+                FLAG 320 160 RET
+                SYMBOL bv 320 64 R0
+                SYMATTR InstName B1
+                SYMATTR Value V=V(IN,out)*{series}/2k
+                FLAG 480 80 M
+                FLAG 480 160 RET
+                FLAG 432 96 IN
+                FLAG 432 144 OUT
+                SYMBOL e 480 64 R0
+                SYMATTR InstName E1
+                SYMATTR Value {series/4k}
+                FLAG 560 80 M
+                FLAG 640 80 OUT
+                SYMBOL res 544 96 R270
+                SYMATTR InstName Re
+                SYMATTR Value 1k
+                FLAG 720 80 OUT
+                FLAG 720 144 RET
+                SYMBOL diode 704 80 R0
+                SYMATTR InstName D1
+                SYMATTR Value clamp
+                TEXT 0 260 Left 2 !.model clamp D(Vfwd=1.5 Ron=10 Roff=1Meg)
+                """);
+        var importer = new LtspiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES));
+        var model = importer.convert(inputs.resolve("root.asc"), inputs, List.of(inputs));
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+        var flat = new SpiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES)).convert("""
+                Vdrive in 0 5
+                RA in outA 1k
+                CA outA 0 10n IC=1
+                RSA outA 0 2k
+                RNA outA nA 1k
+                BA nA 0 V=V(in,outA)*1k/2k
+                EA mA 0 in outA 0.25
+                REA mA outA 1k
+                DA outA 0 clamp
+                RB in outB 4k
+                CB outB 0 10n IC=1
+                RSB outB 0 2k
+                RNB outB nB 1k
+                BB nB 0 V=V(in,outB)*4k/2k
+                EB mB 0 in outB 1
+                REB mB outB 1k
+                DB outB 0 clamp
+                .model clamp D(Vfwd=1.5 Ron=10 Roff=1Meg)
+                .tran 1u 8u
+                """, "flat-laws.cir");
+        assertTrue(flat.getConversionIssues().isEmpty(), flat.getConversionIssues().toString());
+        var expected = trace(ready(flat, Map.of()), "RA", "RB", "CA", "CB", null);
+        var actual = trace(ready(roundTrip(model), Map.of()), R1, R2, C1, C2, null);
+        for (int i = 0; i < expected.size(); i++) assertArrayEquals(expected.get(i), actual.get(i), 1e-9);
+        assertNotEquals(expected.getLast()[1], expected.getLast()[2]);
+    }
+
+    /**
+     * A child pulse source, line and hysteresis switch, with the switch card on the root sheet, and a coupled pair with
+     * Rser. The expected voltages are from LTspice 26.1.1.
+     */
+    @Test
+    void childSwitchesLinesAndSourcesMatchLtspice() throws Exception {
+        importTransient();
+        Files.writeString(inputs.resolve("sw.asy"), symbol("S", "0 16", "0 96", "-48 80", "-48 32"));
+        Files.writeString(inputs.resolve("ind.asy"), symbol("L", "16 16", "16 96"));
+        Files.writeString(inputs.resolve("tline.asy"), symbol("T", "-48 -16", "-48 16", "48 -16", "48 16"));
+        Files.writeString(inputs.resolve("cell.asy"), "Version 4\nSymbolType BLOCK\nPIN 0 0 LEFT 8\nPINATTR PinName a\n"
+                + "PINATTR SpiceOrder 1\nPIN 0 32 LEFT 8\nPINATTR PinName b\nPINATTR SpiceOrder 2\nPIN 0 64 LEFT 8\n"
+                + "PINATTR PinName d\nPINATTR SpiceOrder 3\n");
+        Files.writeString(inputs.resolve("cell.asc"), "Version 4\nSHEET 1 880 680\n"
+                + place("voltage", "V1", "PULSE(0 1 100n 1n 1n 10u 20u)", 0, 0, "0 16 s", "0 96 0")
+                + place("res", "R1", "25", 200, 0, "16 16 s", "16 96 a")
+                + place("tline", "T1", "Td=50n Z0=50", 400, 0, "-48 -16 a", "-48 16 0", "48 -16 b", "48 16 0")
+                + place("res", "R2", "100", 600, 0, "16 16 b", "16 96 0")
+                + place("voltage", "V2", "PWL(0 0 1u 4 2u 0)", 800, 0, "0 16 c", "0 96 0")
+                + place("voltage", "V3", "1", 1000, 0, "0 16 e", "0 96 0")
+                + place("sw", "S1", "SW1", 1200, 0, "0 16 e", "0 96 d", "-48 80 c", "-48 32 0")
+                + place("res", "R3", "1k", 1400, 0, "16 16 d", "16 96 0"));
+        Files.writeString(inputs.resolve("bench.asc"), "Version 4\nSHEET 1 880 680\n"
+                + place("cell", "X1", null, 0, 0, "0 0 na", "0 32 nb", "0 64 nd")
+                + place("voltage", "V4", "SINE(0 1 1Meg)", 400, 0, "0 16 p", "0 96 0")
+                + place("ind", "L1", "100u Rser=1", 600, 0, "16 16 p", "16 96 0")
+                + place("ind", "L2", "25u Rser=0", 800, 0, "16 16 q", "16 96 0")
+                + place("res", "R4", "50", 1000, 0, "16 16 q", "16 96 0")
+                // A saved behavioural source on the root sheet has no label tokens.
+                + place("bv", "B1", "V=2*V(nb)", 1800, 0, "0 16 twice", "0 96 0")
+                + place("res", "R8", "1k", 2000, 0, "16 16 twice", "16 96 0")
+                // The result records only the nodes of root parts.
+                + place("res", "R5", "1G", 1200, 0, "16 16 na", "16 96 0")
+                + place("res", "R6", "1G", 1400, 0, "16 16 nb", "16 96 0")
+                + place("res", "R7", "1G", 1600, 0, "16 16 nd", "16 96 0")
+                + "TEXT 0 400 Left 2 !K1 L1 L2 0.9\n"
+                + "TEXT 0 420 Left 2 !.model SW1 SW(Ron=1 Roff=1Meg Vt=2 Vh=1)\n"
+                + "TEXT 0 440 Left 2 !.tran 0 2u 0 1n uic\n");
+        var model = new LtspiceImporter(ImportChoices.of(OptInLaw.BEHAVIOURAL_SOURCES))
+                .convert(inputs.resolve("bench.asc"), inputs, List.of(inputs));
+        assertTrue(model.getConversionIssues().isEmpty(), model.getConversionIssues().toString());
+        var preparation = new CircuitPreparation();
+        var prepared = preparation.prepare(preparation.capture(roundTrip(model)), PreparationRequest.defaults());
+        var execution = assertInstanceOf(PreparationResult.Ready.class, prepared, prepared.toString()).execution();
+        var result = new HeadlessSimulationEngine().runSimulation(execution, ExecutionOptions.defaults(), () -> false);
+        assertTrue(result.isSuccess(), result.getErrorMessage());
+        var names = List.of(result.getSignalNames());
+        assertTrue(names.containsAll(List.of("V_na", "V_nb", "V_nd", "V_q")), names.toString());
+        double[][] expected = {
+            // time, V(a), V(b), V(d), V(q)
+            {90e-9, 0, 0, 0.000999, 0.087335}, {140e-9, 0.66667, 0, 0.000999, 0.17476},
+            {175e-9, 0.66667, 0.88889, 0.000999, 0.23683}, {240e-9, 0.81481, 0.88889, 0.000999, 0.3336},
+            {290e-9, 0.81481, 0.79012, 0.000999, 0.37847}, {740e-9, 0.8, 0.8, 0.000999, -0.3191},
+            {760e-9, 0.8, 0.8, 0.999, -0.34378}, {1740e-9, 0.8, 0.8, 0.999, -0.31931}, {1760e-9, 0.8, 0.8, 0.000999, -0.34394}};
+        double[] time = result.getTimeArray();
+        for (double[] row : expected) {
+            int index = java.util.stream.IntStream.range(0, time.length).filter(i -> time[i] >= row[0] - 1e-13).findFirst().orElseThrow();
+            var labels = List.of("na", "nb", "nd", "q");
+            for (int i = 0; i < 4; i++) {
+                if (i == 1) assertEquals(2 * row[2], result.getSignalData(names.indexOf("V_twice"))[index], 8e-3);
+                assertEquals(row[i + 1], result.getSignalData(names.indexOf("V_" + labels.get(i)))[index], 4e-3,
+                        labels.get(i) + " at " + row[0]);
+            }
+        }
+    }
+
+    /** A symbol, and one net label at each pin. */
+    private static String place(String symbol, String name, String value, int x, int y, String... pins) {
+        var text = new StringBuilder("SYMBOL " + symbol + " " + x + " " + y + " R0\nSYMATTR InstName " + name + "\n");
+        if (value != null) text.append("SYMATTR Value ").append(value).append('\n');
+        for (String pin : pins) {
+            String[] fields = pin.split(" ");
+            text.append("FLAG ").append(x + Integer.parseInt(fields[0])).append(' ').append(y + Integer.parseInt(fields[1]))
+                    .append(' ').append(fields[2]).append('\n');
+        }
+        return text.toString();
+    }
+
+    private static String symbol(String prefix, String... pins) {
+        var text = new StringBuilder("Version 4\nSymbolType CELL\nSYMATTR Prefix " + prefix + "\n");
+        for (int i = 0; i < pins.length; i++) {
+            text.append("PIN ").append(pins[i]).append(" NONE 0\nPINATTR PinName p").append(i + 1)
+                    .append("\nPINATTR SpiceOrder ").append(i + 1).append('\n');
+        }
+        return text.toString();
     }
 
     private static PreparationResult.Ready ready(CircuitModel model, Map<String, Double> overrides) {

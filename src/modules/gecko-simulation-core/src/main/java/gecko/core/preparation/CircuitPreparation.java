@@ -76,7 +76,7 @@ public final class CircuitPreparation {
         if ((hierarchy && !supportsTransientHierarchy(model)) || inductor.isPresent()) {
             return new PreparationResult.Rejected(new ReadinessReport(ReadinessReport.Outcome.UNSUPPORTED,
                     List.of(new Diagnostic("UNSUPPORTED_TRANSIENT_LAW", Diagnostic.Category.CAPABILITY, Diagnostic.Severity.ERROR,
-                            hierarchy ? "Transient hierarchy requires ordinary R/C, constant electrical sources and root voltage observation."
+                            hierarchy ? "A transient hierarchy requires enabled components, root CONTROL blocks and no thermal circuit."
                                     : inductor.get().law().refusal(AcComponent.RunMode.CORE_TRANSIENT, inductor.get().instance()),
                             "LK", null, "analysis", model.getFilePath()))));
         }
@@ -122,7 +122,7 @@ public final class CircuitPreparation {
         CircuitConfiguration.derive(model);
         if (model.getHierarchy() != null && !supportsTransientHierarchy(model)) {
             diagnostics.add(new Diagnostic("UNSUPPORTED_TRANSIENT_LAW", Diagnostic.Category.CAPABILITY,
-                    Diagnostic.Severity.ERROR, "The configured hierarchy uses a source or element outside the transient subset.",
+                    Diagnostic.Severity.ERROR, "The configured hierarchy uses an element outside the transient subset.",
                     "LK", null, "analysis", model.getFilePath()));
             return new PreparationResult.Rejected(new ReadinessReport(ReadinessReport.Outcome.UNSUPPORTED, diagnostics));
         }
@@ -159,14 +159,14 @@ public final class CircuitPreparation {
         return new PreparationResult.Ready(snapshot, new PreparedCircuit(snapshot, settings.features()), report);
     }
 
-    /** Checks the parameters of each transient semiconductor law against the root parameters. */
+    /** Checks the parameters of each transient semiconductor law against the parameters of its sheet. */
     private static List<Diagnostic> lawIssues(CircuitModel execution) {
         var issues = new ArrayList<Diagnostic>();
         for (var component : execution.getCircuitComponents()) {
             var owned = component.getAcComponent();
             if (owned == null || !SolverOptionRules.needsDeviceIteration(owned.law())) continue;
             try {
-                owned.law().validate(execution.rootParameterMap());
+                owned.law().validate(execution.lawScope(component));
             } catch (IllegalArgumentException error) {
                 issues.add(invalidSetting(component.getName(), error.getMessage()));
             }
@@ -174,28 +174,18 @@ public final class CircuitPreparation {
         return issues;
     }
 
+    /** Admits a hierarchy that {@link CircuitSnapshot#executionModel()} can replace with flat rows (ADR-0043). */
     private static boolean supportsTransientHierarchy(CircuitModel model) {
-        if (!model.getThermalComponents().isEmpty() || !model.getResources().isEmpty()
-                || !model.getResourceFailures().isEmpty() || !model.getStructuralComponents().isEmpty()
-                || model.isTransientUic()) return false;
-        if (model.getSpecialComponents().isEmpty() || model.getSpecialComponents().stream().anyMatch(component ->
-                component.getType() != 27 || component.getSavedBlock() == null
-                        || !component.getSavedBlock().sections().isEmpty()
-                        || !component.getSavedBlock().tokens().containsKey(HierarchyMetadataCodec.OCCURRENCE)
-                        || component.getSavedBlock().enabledState() != 1)) return false;
-        return model.getCircuitComponents().stream().allMatch(component -> {
-            if (!enabled(component) || component.getAcComponent() != null) return false;
-            if (component.getType() == 1 || component.getType() == 3) return true;
-            if (component.getType() == 29) {
-                var saved = component.getSavedBlock();
-                return HierarchyIndex.parent(saved) != 0
-                        && saved.tokens().containsKey(HierarchyMetadataCodec.BOUNDARY_LOCATION);
-            }
-            double[] values = component.getNumericParameters();
-            return (component.getType() == 4 || component.getType() == 5) && values.length > 0
-                    && (values[0] == 0 || values[0] == 401);
-        }) && model.getControlComponents().stream().allMatch(component ->
-                (component.getType() == 1 || component.getType() == 5) && enabled(component)
+        return model.getThermalComponents().isEmpty() && model.getResourceFailures().isEmpty()
+                && model.getStructuralComponents().isEmpty() && !model.getSpecialComponents().isEmpty()
+                && model.getSpecialComponents().stream().allMatch(component -> component.getType() == 27
+                        && component.getSavedBlock() != null && component.getSavedBlock().sections().isEmpty()
+                        && component.getSavedBlock().tokens().containsKey(HierarchyMetadataCodec.OCCURRENCE)
+                        && enabled(component))
+                && model.getCircuitComponents().stream().allMatch(component -> enabled(component)
+                        && (component.getType() != 29 || HierarchyIndex.parent(component.getSavedBlock()) != 0
+                        && component.getSavedBlock().tokens().containsKey(HierarchyMetadataCodec.BOUNDARY_LOCATION)))
+                && model.getControlComponents().stream().allMatch(component -> enabled(component)
                         && HierarchyIndex.parent(component.getSavedBlock()) == 0);
     }
 

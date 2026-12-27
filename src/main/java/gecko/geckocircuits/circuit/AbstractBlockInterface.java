@@ -504,6 +504,7 @@ public abstract class AbstractBlockInterface extends AbstractCircuitSheetCompone
             case VOLTAGE -> new AcComponent.Voltage(Double.toString(values[1]), "", "0", "0");
             case E -> new AcComponent.Controlled(Double.toString(values[0]), false);
             case G -> new AcComponent.Transconductance(Double.toString(values[0]));
+            case TLINE -> new AcComponent.TransmissionLine("50", "50n");
             default -> null;
         };
         return law == null ? null : new AcComponent(getStringID(), List.of(), false, law);

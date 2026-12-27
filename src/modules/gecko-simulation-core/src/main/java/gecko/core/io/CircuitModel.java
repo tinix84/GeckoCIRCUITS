@@ -64,6 +64,11 @@ public class CircuitModel {
         return acSettings == null ? CircuitHierarchy.parameters(rootParameterDefinitions) : acSettings.parameterMap();
     }
 
+    /** @return the parameters that the device law of a component reads */
+    public Map<String, String> lawScope(ComponentData component) {
+        return component.getLawScope() == null ? rootParameterMap() : component.getLawScope();
+    }
+
     public void materializeScalarBindings(HierarchyIndex index) {
         if (hasScalarBindings() || acSettings == null && hierarchy != null) {
             materializeScalarBindings(index, rootParameterMap());
@@ -523,6 +528,12 @@ public class CircuitModel {
         private String[] parameterStrings = new String[0]; // parameterString[]
         private double[] numericParameters = new double[0]; // parameter[] raw values
         private Map<Integer, String> scalarBindings = Map.of();
+
+        private Map<String, String> lawScope;
+
+        /** @return the parameters that the device law reads in a flat execution model, or null for the root parameters */
+        public Map<String, String> getLawScope() { return lawScope; }
+        public void setLawScope(Map<String, String> scope) { lawScope = scope; }
 
         private boolean parsedInput;
         private boolean configurationNormalized;

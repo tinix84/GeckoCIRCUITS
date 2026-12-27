@@ -89,7 +89,7 @@ public final class AcMain {
         for (int i = 1; i < result.residualEta().size(); i++) {
             if (result.residualEta().get(i) > result.residualEta().get(worst)) worst = i;
         }
-        String schema = result.hierarchy() == null ? "gecko-ac-result-v1" : "gecko-ac-result-v2";
+        String schema = result.hierarchy() == null ? "gecko-ac-result-v1" : "gecko-ac-result-v3";
         return "{\"schema\":" + json(schema) + ",\"metadata\":" + metadata
                 + ",\"frequencyHz\":" + result.frequencyHz()
                 + ",\"groups\":" + array(result.groups(), group -> "{\"id\":" + json(group.id())
@@ -118,9 +118,6 @@ public final class AcMain {
         return "{\"groups\":" + array(hierarchy.groups(), group -> "{\"voltageTraceId\":" + json(group.voltageTraceId())
                 + ",\"ground\":" + group.ground() + ",\"members\":" + array(group.members(), AcMain::member) + "}")
                 + ",\"localGroups\":" + array(hierarchy.localGroups(), AcMain::localGroup)
-                + ",\"currents\":" + array(hierarchy.currents(), branch -> "{\"positive\":" + member(branch.positive())
-                    + ",\"negative\":" + member(branch.negative())
-                    + ",\"currentA\":" + array(branch.currentA(), AcMain::sample) + "}")
                 + ",\"ports\":" + array(hierarchy.ports(), port -> "{\"external\":" + member(port.external())
                     + ",\"internal\":" + member(port.internal())
                     + ",\"externalGroup\":" + localGroup(port.externalGroup())
