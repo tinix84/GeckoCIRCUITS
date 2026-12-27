@@ -31,29 +31,5 @@
       "Read",
       "Write"
     ]
-  },
-  "hooks": {
-    "PostToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/home/tinix/claude_wsl/agents_pool/hooks/post-commit-remind.sh",
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "/home/tinix/claude_wsl/agents_pool/hooks/post-tool-regen-docs.sh",
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "/home/tinix/claude_wsl/agents_pool/hooks/post-tool-build-mkdocs.sh",
-            "timeout": 10
-          }
-        ]
-      }
-    ]
   }
 }
