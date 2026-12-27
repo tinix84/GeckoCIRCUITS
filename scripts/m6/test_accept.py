@@ -174,6 +174,18 @@ class BatchTest(TestCase):
         self.assertEqual([row['id'] for row in rows], ['001', '002'])
         self.assertEqual((len(written), stopped), (2, 'full'))
 
+    def test_the_import_command_ends_with_the_law_flags(self):
+        ctx = dict(tmp=Path('t'), harness=Path('h'), jar=Path('j'), stock=Path('s'), author=Path('a'), timeout=1)
+        for analysis in ('ac', 'tran'):
+            with patch('accept.execute') as execute:
+                execute.return_value.configure_mock(returncode=0, stdout='{"ipes_parse":"passed"}', stderr='')
+                accept.import_case(dict(ctx, analysis=analysis), Path('x.asc'), Path('x.ipes'))
+            options = execute.call_args.args[1]
+            options = options[options.index('--symbols'):]
+            laws = [index for index, option in enumerate(options) if option.endswith(('-sources', '-diodes', '-transistors'))]
+            self.assertEqual(laws, list(range(len(options) - len(laws), len(options))), analysis)
+            self.assertEqual((len(options) - len(laws)) % 2, 0, analysis)
+
     def test_large_case_files_are_compressed(self):
         with TemporaryDirectory() as name:
             folder = Path(name)
