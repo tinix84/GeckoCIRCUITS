@@ -3,6 +3,7 @@ package gecko.core.simulation;
 import gecko.core.control.StatelessCalculation;
 import gecko.core.control.calculators.*;
 import gecko.core.io.CircuitModel;
+import gecko.core.io.CircuitTopology;
 import gecko.core.preparation.CircuitConfiguration;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +60,33 @@ public record ControlBlockDescriptor(int type, int inputPorts, int outputPorts, 
         if (type == 22) return 0;
         if (type == 23) return externalWidth(data, data.getTerminalYLabels().length);
         return outputPorts < 0 ? data.getTerminalYLabels().length : outputPorts;
+    }
+
+    /**
+     * Gets the position of one terminal relative to the block anchor, before the block is rotated.
+     * The positions are those of the desktop blocks. ControlTerminalLayoutTest compares them.
+     *
+     * @param side the input or output side
+     * @param port the zero-based port index
+     * @return the offset to the right and the offset upward, in grid units
+     */
+    public int[] terminalOffset(CircuitTopology.Side side, int port) {
+        if (side == CircuitTopology.Side.INPUT) {
+            return switch (type) {
+                case 4 -> new int[] {-1, -port - 2}; // External SIGNAL inputs are below the source.
+                case 11, 27 -> port == 0 ? new int[] {-2, 0} : new int[] {-1, -port - 1}; // External limits.
+                case 76 -> new int[] {-3, -port};
+                case 85 -> new int[] {-2, -1};
+                default -> new int[] {-2, -port};
+            };
+        }
+        return switch (type) {
+            case 1, 2, 3, 4, 16, 17, 58, 59, 77 -> new int[] {2, -port};
+            case 76 -> new int[] {3, -port};
+            case 84 -> new int[] {2, -1};
+            case ProbeReference.TYPE -> new int[] {2, port}; // Probe outputs extend upward from the anchor.
+            default -> new int[] {1, -port};
+        };
     }
 
     /** @return the minimum configured input count supported by the calculation. */
