@@ -46,3 +46,4 @@
 | 2026-12-25 | [ADR-0043: Flatten the detached execution copy for a transient run](0043-flat-transient-execution-copy.md) |
 | 2026-12-25 | [ADR-0044: Import the stock digital gates as behavioural sources](0044-digital-gates-as-behavioural-sources.md) |
 | 2026-12-25 | [ADR-0045: Settle a transient with nonlinear devices to its DC start](0045-dc-start-with-nonlinear-devices.md) |
+| 2026-12-29 | [ADR-0046: Replace the desktop with a web frontend in steps, and run user code in the backend](0046-web-frontend-beside-desktop.md) |

@@ -1,6 +1,6 @@
 # Replace the desktop with a web frontend in steps, and run user code in the backend
 
-ADR-0046 · Claude Fable 5.2 and Claude Opus 5.6 for tinix84 · 2026-12-25, changed 2026-12-29 · Status: Proposed · Version 0.7
+ADR-0046 · Claude Fable 5.2 and Claude Opus 5.6 for tinix84 · 2026-12-25, changed 2026-12-29 · Status: Accepted · Version 1.0
 Audience: Simulation Core, REST and frontend maintainers.
 
 **Decision:** A web frontend replaces the desktop in steps. Until then, the two exist side by side. The Simulation core runs on a JVM, and the browser is a client of the REST API. The web editor reads and writes the circuit model of the core. It gets each symbol and each parameter from one Component catalog in the core. Local mode comes first, and it uses the same technology as hosted mode. The backend compiles the C blocks. It runs C blocks and Python scripts in processes that are separate from the simulator.
@@ -105,7 +105,7 @@ A measurement on 2026-12-29 sent 8 input values to a C controller and got 4 outp
 
 ## Consequences
 
-- The last sentence of ADR-0013 no longer applies: a browser UI is accepted, and it replaces the desktop later. The other decisions of ADR-0013 stay.
+- The rejection of a browser UI in ADR-0013 no longer applies: a browser UI is accepted, and it replaces the desktop later. The other decisions of ADR-0013 stay.
 - The REST contract gets three new parts: the circuit model, the catalog and the session resource. The OpenAPI snapshot changes with each part.
 - The web frontend does not simulate while the user draws. The user starts each run. The display of a live run is at most one poll behind the Simulation session.
 - The web frontend runs fewer circuits than the desktop while the Core backend supports fewer components. Each such gap is a gap of the Simulation core, not of the web frontend.
@@ -119,12 +119,12 @@ A measurement on 2026-12-29 sent 8 input values to a C controller and got 4 outp
 - The user's machine needs a Python interpreter to run scripts in local mode.
 - The web frontend does not run GeckoSCRIPT source. A user must write each existing script again in Python.
 - While the desktop keeps its paint code, a test must compare the catalog with the desktop for each component type.
-- `CONTEXT.md` needs the terms "Web frontend", "Component catalog", "Hosted mode", "Local mode", "C block" and "Worker process".
 
 ## Open points
 
-The owner must confirm the proposals that "Status" lists. The time of one call to the worker is not measured on Windows. The exchange method must be measured there before the C block is implemented.
+The time of one call to the worker is not measured on Windows. The exchange method must be measured there before the C block is implemented.
 
 ## Status
 
-Proposed by Claude Fable 5.2 on 2026-12-25 after a read-only review of the repository. The owner decided the sequence of the two modes on 2026-12-25. Version 0.3 adds the evidence from the spike of 2026-12-27. On 2026-12-29 the owner decided that the web frontend replaces the desktop, and that C blocks and scripts are necessary and belong in the backend. The worker process, the C block interface and the rule for hosted mode are proposals of version 0.4. The exchange through shared memory is a proposal of version 0.7, after the worker measurement. Later on 2026-12-29 the owner decided that scripts use Python through the REST API (version 0.5), and that the user installs the C compiler in local mode (version 0.6). No issue is linked. No review is claimed.
+Accepted by the owner (tinix84) on 2026-12-29. This includes the worker process for each session, the C block interface, the rule for user code in hosted mode and the exchange through shared memory.
+Claude Fable 5.2 wrote the first proposal on 2026-12-25 after a read-only review of the repository. No independent review of the text or of the measurements is claimed.

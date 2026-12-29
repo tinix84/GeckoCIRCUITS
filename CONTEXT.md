@@ -172,3 +172,31 @@ _Avoid_: Import flag, import option
 **Run mode**:
 One way to solve a circuit: AC analysis, a transient on the Core backend, or a transient on the Legacy backend. A device law states the run modes that admit it.
 _Avoid_: Simulation type, capability flag
+
+**Web frontend**:
+The browser application in which a user edits a circuit, runs it and views the results.
+_Avoid_: Web GUI, browser engine, desktop
+
+**Component catalog**:
+The one description of each component type: its simulation domain, terminals, parameters and symbol.
+_Avoid_: Component library, parts list, stored circuits
+
+**Local mode**:
+Use of the Web frontend with a backend on the user's own machine, for one user.
+_Avoid_: Desktop, offline mode
+
+**Hosted mode**:
+Use of the Web frontend with a backend on a server, for many users with their own circuits and results.
+_Avoid_: Cloud version, remote desktop
+
+**C block**:
+A CONTROL block whose behavior the user writes as C source text. It calculates its outputs once at each sample of its CONTROL subsystem.
+_Avoid_: C-Script, native block, script
+
+**Script**:
+A user program that prepares, runs and evaluates simulations from outside the circuit.
+_Avoid_: C block, GeckoSCRIPT
+
+**Worker process**:
+A process, separate from the simulator, that runs user code. A fault in it does not stop the simulator.
+_Avoid_: Worker thread, simulation job
