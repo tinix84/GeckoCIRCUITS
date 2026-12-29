@@ -60,6 +60,17 @@ class SavedControlGeometryTest {
     }
 
     @Test
+    void abuttingLimitUsesItsSavedExternalLimitPositions() throws Exception {
+        String text = block(3, "source", 6, 10, 503, "", "NIX_NIX_NIX", "9")
+                + block(3, "minimum", 7, 12, 503, "", "NIX_NIX_NIX", "2")
+                + block(3, "maximum", 7, 13, 503, "", "NIX_NIX_NIX", "5")
+                + block(27, "limit", 10, 10, 503, "NIX_NIX_NIX/NIX_NIX_NIX/NIX_NIX_NIX", "NIX_NIX_NIX", "-1 1 1")
+                + block(32, "absolute", 13, 10, 503, "NIX_NIX_NIX", "result", "")
+                + block(5, "scope", 30, 30, 503, "result", "", "");
+        assertEquals(5, sample(text), 1e-6);
+    }
+
+    @Test
     void aDisabledAnonymousBlockCannotJoinActiveNamedSignals() throws Exception {
         String active = block(3, "first", 10, 10, 503, "", "first", "2")
                 + block(3, "second", 10, 10, 503, "", "second", "4")
