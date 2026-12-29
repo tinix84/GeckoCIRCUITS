@@ -601,10 +601,8 @@ public final class CircuitTopology {
         for (var component : model.getControlComponents()) {
             var saved = component.getSavedBlock();
             if (saved == null || !component.getTerminalData().isEmpty()) continue;
-            int type = component.getType();
-            // RegelBlock and AbstractReglerVariableInputs use these standard terminal layouts.
-            if (!Set.of(1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 14, 18, 19, 21, 25, 64, 91).contains(type)) continue;
-            var descriptor = ControlBlockDescriptor.find(type);
+            var descriptor = ControlBlockDescriptor.find(component.getType());
+            if (descriptor == null) continue; // Readiness reports unsupported blocks separately.
             for (Side side : Side.values()) {
                 String[] labels = portLabels(component, side);
                 int count;
@@ -613,14 +611,9 @@ public final class CircuitTopology {
                 for (int port = 0; port < Math.min(labels.length, count); port++) {
                     var terminal = new TerminalIdentity(identities.get(component), side, port);
                     if (!admitted.contains(terminal)) continue;
-                    int dx = side == Side.INPUT ? -2 : type <= 4 ? 2 : 1;
-                    int dy = -port;
-                    // Probe outputs extend upward from the saved anchor.
-                    if (type == 91) { dx = 2; dy = port; }
-                    // Expanded SIGNAL inputs are below the source, as in ReglerSignalSource.setExpanded().
-                    if (type == 4 && side == Side.INPUT) { dx = -1; dy = -port - 2; }
-                    // Expanded HYS has one threshold input below its ordinary signal input.
-                    if (type == 11 && side == Side.INPUT && port == 1) { dx = -1; dy = -2; }
+                    int[] offset = descriptor.terminalOffset(side, port);
+                    int dx = offset[0];
+                    int dy = offset[1];
                     int x = component.getPosition()[0];
                     int y = component.getPosition()[1];
                     switch (component.getOrientation()) {
