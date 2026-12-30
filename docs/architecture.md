@@ -10,7 +10,7 @@ This page only points to where things are. The code shows how they work, [ADRs](
 | `pom-reactor.xml` | Reactor build covering the desktop, simulation core and REST API |
 | `src/modules/gecko-simulation-core/` | GUI-free simulation core ([ADR-0013](adr/0013-gui-free-simulation-core.md)) |
 | `src/modules/gecko-rest-api/` | Spring Boot REST API |
-| `.github/workflows/` | CI, docs deploy, release and upstream sync |
+| `.github/workflows/` | CI, docs deploy and release |
 
 ## Desktop (`src/main/java/gecko/`)
 
