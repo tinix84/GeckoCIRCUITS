@@ -6,6 +6,7 @@ import gecko.core.simulation.ControlBlockDescriptor;
 import gecko.core.simulation.ProbeReference;
 import gecko.core.simulation.SolverOptionRules;
 import gecko.core.allg.SolverSettingsCore;
+import gecko.core.catalog.ComponentCatalog;
 import gecko.core.circuit.circuitcomponents.CircuitTypCore;
 import gecko.core.circuit.matrix.StamperRegistry;
 import gecko.core.circuit.netlist.CircuitNetlist;
@@ -91,13 +92,16 @@ final class CircuitReadiness {
     private static void checkComponentModes(CircuitModel model, List<Diagnostic> diagnostics) {
         for (var component : model.getCircuitComponents()) {
             int type = component.getType();
-            if (type == 8 && savedValue(component, "reverserecoverydelay", 9) != 0) {
+            if (type == 8 && savedValue(component, "reverserecoverydelay",
+                    ComponentCatalog.circuitSlot(type, "reverserecoverydelay")) != 0) {
                 unsupportedField(component, "reverserecoverydelay", diagnostics);
             }
-            if (type == 10 && savedValue(component, "satCurEnabled", 10) > 0.5) {
+            if (type == 10 && savedValue(component, "satCurEnabled",
+                    ComponentCatalog.circuitSlot(type, "satCurEnabled")) > 0.5) {
                 unsupportedField(component, "satCurEnabled", diagnostics);
             }
-            if (Set.of(6, 7, 8, 10, 28).contains(type) && savedValue(component, "numberParalleled", 12) > 1) {
+            if (Set.of(6, 7, 8, 10, 28).contains(type) && savedValue(component, "numberParalleled",
+                    ComponentCatalog.circuitSlot(type, "numberParalleled")) > 1) {
                 unsupportedField(component, "numberParalleled", diagnostics);
             }
             for (String token : List.of("nonlinear", "isNonlinear", "useNonlinearChar")) {
