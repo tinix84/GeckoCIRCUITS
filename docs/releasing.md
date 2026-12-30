@@ -21,10 +21,7 @@ git tag -a vX.Y.Z -m "vX.Y.Z: summary"
 git push origin vX.Y.Z
 ```
 
-A `v*` tag triggers two workflows:
-
-- `.github/workflows/release.yml` builds the platform packages and creates the GitHub release.
-- `.github/workflows/sync-to-upstream.yml` opens a PR from `main` to `geckocircuits/main_gecko2026`. It needs the `UPSTREAM_PAT` repository secret: a token that can open PRs on the upstream repository.
+A `v*` tag triggers `.github/workflows/release.yml`, which builds the platform packages and creates the GitHub release.
 
 ## After
 

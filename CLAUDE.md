@@ -4,53 +4,28 @@
 
 ## Branch & Repository Strategy
 
-### Repositories
-
-| Repo | Purpose |
-|------|---------|
-| [geckocircuits/GeckoCIRCUITS](https://github.com/geckocircuits/GeckoCIRCUITS) | **Upstream** — original repository, community contributions via PR |
-| [tinix84/GeckoCIRCUITS](https://github.com/tinix84/GeckoCIRCUITS) | **Fork** — primary development, releases, and experimentation |
+[tinix84/GeckoCIRCUITS](https://github.com/tinix84/GeckoCIRCUITS) is the only repository of this project. It is independent.
+GitHub still shows it as a fork of `geckocircuits/GeckoCIRCUITS`. That repository is dismissed: do not open issues or PRs there, and do not sync to it.
+Always pass `--repo tinix84/GeckoCIRCUITS` to `gh`.
 
 ### Branches
 
-| Branch | Package | Description | CI gates |
-|--------|---------|-------------|----------|
-| [geckocircuits/main](https://github.com/geckocircuits/GeckoCIRCUITS/tree/main) | `ch.technokrat.gecko` | Upstream stable v2.02 baseline. Reference-quality codebase. Contributions via PR only. | Compile + unit tests + 21 regression |
-| [geckocircuits/dev](https://github.com/geckocircuits/GeckoCIRCUITS/tree/dev) | `ch.technokrat.gecko` | Upstream hotfix/maintenance branch. PRs to main only after CI passes. | Compile + unit tests |
-| [geckocircuits/main_gecko2026](https://github.com/geckocircuits/GeckoCIRCUITS/tree/main_gecko2026) | `gecko` | Mirror of `tinix84/main`. Experimental branch for community contributions. **Never merged to upstream main.** | Compile + all modules + 21 regression tests + static analysis |
-| [tinix84/main](https://github.com/tinix84/GeckoCIRCUITS/tree/main) | `gecko` | Fork stable branch. Releases are tagged here. Code has passed regression testing. | Compile + all modules + 21 regression tests |
-| [tinix84/dev](https://github.com/tinix84/GeckoCIRCUITS/tree/dev) | `gecko` | Fork development branch. Active development, fixes, features. | Compile + unit tests + 21 regression tests |
+| Branch | Description | CI gates |
+|--------|-------------|----------|
+| [main](https://github.com/tinix84/GeckoCIRCUITS/tree/main) | Stable branch. Releases are tagged here. Code has passed regression testing. | Compile + all modules + 21 regression tests |
+| [dev](https://github.com/tinix84/GeckoCIRCUITS/tree/dev) | Development branch. Active development, fixes, features. | Compile + unit tests + 21 regression tests |
 
 ### Merge Flow
 
-```
-tinix84/dev ──PR──> tinix84/main ──sync (v* tag)──> geckocircuits/main_gecko2026
-                                                           ↑
-                                                community PRs
-
-geckocircuits/dev ──PR──> geckocircuits/main
-        ↑
-   hotfix PRs (e.g., #49)
-```
-
-- `tinix84/dev` → `tinix84/main`: via PR, gated by 21 regression tests (1% tolerance vs v2.02 golden refs)
-- `tinix84/main` → `main_gecko2026`: automated via `.github/workflows/sync-to-upstream.yml` on `v*` tags (requires `UPSTREAM_PAT` secret)
-- `geckocircuits/dev` → `geckocircuits/main`: via PR (hotfixes + regression framework ported to `ch.technokrat.gecko`)
-- Community → `main_gecko2026`: via PR with CI gates
-- Community → `geckocircuits/main`: via PR, must not break v2.02 compatibility
+- `dev` → `main`: via PR, gated by 21 regression tests (1% tolerance vs v2.02 golden refs)
+- A release is a `v*` tag on `main`
 
 ### Package History
 
 | Codebase | Java package | Java version | Notes |
 |----------|-------------|--------------|-------|
-| geckocircuits/main, geckocircuits/dev | `ch.technokrat.gecko` | Java 8 | Original package structure, v2.02 era |
-| tinix84/dev, tinix84/main, main_gecko2026 | `gecko` | Java 21 | Refactored package (post-v2.02) |
-
-### Archive Branches
-
-| Branch | SHA | Purpose |
-|--------|-----|---------|
-| [geckocircuits/main_gecko2026_old](https://github.com/geckocircuits/GeckoCIRCUITS/tree/main_gecko2026_old) | `fde75701` | Backup of original `main_gecko2026` (`ch.technokrat.gecko` package, pre-restructure) |
+| GeckoCIRCUITS v2.02 | `ch.technokrat.gecko` | Java 8 | Original package structure. Source of the golden references |
+| This repository | `gecko` | Java 21 | Refactored package (post-v2.02) |
 
 ## Build & Test
 ```bash
