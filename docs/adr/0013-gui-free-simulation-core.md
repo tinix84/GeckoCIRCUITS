@@ -12,4 +12,6 @@ The default constructors keep using the desktop adapter, so existing desktop cal
 
 Replacing the desktop with a browser UI was rejected because power users depend on its editor, oscilloscope and Simulink integration.
 
+[ADR-0046](0046-web-frontend-beside-desktop.md) replaces this rejection: a web frontend replaces the desktop in steps.
+
 Related: [local simulation session](0007-local-simulation-session.md), [pull-based frontend](0010-pull-based-frontend-single-owner-session.md).

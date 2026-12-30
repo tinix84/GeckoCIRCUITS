@@ -4,6 +4,8 @@
 
 Originally developed at ETH Zurich's Power Electronic Systems Laboratory by Andreas Muesing, Andrija Stupar, and Uwe Drofenik.
 
+This repository is independent. GitHub shows it as a fork of `geckocircuits/GeckoCIRCUITS`, but it does not sync with that repository. Open issues and pull requests here.
+
 ## Key Features
 
 - **Multi-domain simulation** -- electrical + thermal + EMI in a single environment
