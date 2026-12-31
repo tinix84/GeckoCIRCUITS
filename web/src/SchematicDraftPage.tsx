@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { DragEvent, PointerEvent } from 'react';
-import { Alert, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, Chip, LinearProgress, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { api, requireData } from './api/client';
 import type { components } from './api/schema';
 import { errorMessage } from './errors';
-import { symbols } from './CircuitSchematic';
+import { ComponentSymbol, useCatalog, visibleTerminals } from './catalog';
+import type { ComponentType } from './catalog';
 
 type Request = components['schemas']['SchematicDraftRequest'];
 type Part = NonNullable<Request['parts']>[number];
@@ -14,45 +15,53 @@ type Terminal = NonNullable<Wire['from']>;
 type Kind = NonNullable<Part['kind']>;
 type Point = [number, number];
 
-const palette: Record<Kind, { label: string; prefix: string; value: number; unit: string }> = {
-  RESISTOR: { label: 'Resistor', prefix: 'R', value: 1000, unit: 'Resistance (Ω)' },
-  INDUCTOR: { label: 'Inductor', prefix: 'L', value: 0.001, unit: 'Inductance (H)' },
-  CAPACITOR: { label: 'Capacitor', prefix: 'C', value: 0.000001, unit: 'Capacitance (F)' },
-  VOLTAGE_SOURCE: { label: 'Voltage source', prefix: 'V', value: 5, unit: 'Voltage (V)' },
-  CURRENT_SOURCE: { label: 'Current source', prefix: 'I', value: 0.005, unit: 'Current (A)' },
-  DIODE: { label: 'Diode', prefix: 'D', value: 0, unit: '' },
-  SWITCH: { label: 'Switch', prefix: 'S', value: 1, unit: 'State (0 open, 1 closed)' },
-  TRANSFORMER: { label: 'Transformer', prefix: 'T', value: 2, unit: 'Turns ratio' },
-  GROUND: { label: 'Ground', prefix: 'GND', value: 0, unit: '' },
+// `symbol` is the prefix of an electrical type in the Component catalog.
+// `ports` gives the catalog terminal of each draft port, if the draft contract has a different order.
+const palette: Record<Kind, {
+  label: string; prefix: string; value: number; unit: string; symbol: string; ports?: number[];
+}> = {
+  RESISTOR: { label: 'Resistor', prefix: 'R', value: 1000, unit: 'Resistance (Ω)', symbol: 'R' },
+  INDUCTOR: { label: 'Inductor', prefix: 'L', value: 0.001, unit: 'Inductance (H)', symbol: 'L' },
+  CAPACITOR: { label: 'Capacitor', prefix: 'C', value: 0.000001, unit: 'Capacitance (F)', symbol: 'C' },
+  VOLTAGE_SOURCE: { label: 'Voltage source', prefix: 'V', value: 5, unit: 'Voltage (V)', symbol: 'U' },
+  CURRENT_SOURCE: { label: 'Current source', prefix: 'I', value: 0.005, unit: 'Current (A)', symbol: 'I' },
+  DIODE: { label: 'Diode', prefix: 'D', value: 0, unit: '', symbol: 'D' },
+  SWITCH: { label: 'Switch', prefix: 'S', value: 1, unit: 'State (0 open, 1 closed)', symbol: 'S' },
+  TRANSFORMER: {
+    label: 'Transformer', prefix: 'T', value: 2, unit: 'Turns ratio', symbol: 'Trans', ports: [1, 0, 3, 2],
+  },
+  // The catalog has no ground. All grounds are one net, as for a global terminal.
+  GROUND: { label: 'Ground', prefix: 'GND', value: 0, unit: '', symbol: 'CKT_GLOBAL' },
 };
 
-const portOffsets: Record<'ground' | 'twoPort' | 'transformer', Point[]> = {
-  ground: [[0, 0]],
-  twoPort: [[0, -2], [0, 2]],
-  transformer: [[-1, 2], [-1, -2], [1, 2], [1, -2]],
-};
+type Drawing = { type: ComponentType; ports: Point[] };
+type Drawings = Record<Kind, Drawing>;
 
-function offsets(part: Part) {
-  return portOffsets[part.kind === 'GROUND' ? 'ground' : part.kind === 'TRANSFORMER' ? 'transformer' : 'twoPort'];
+function drawingsFrom(catalog: ComponentType[]) {
+  return Object.fromEntries(Object.entries(palette).map(([kind, { symbol, ports }]) => {
+    const type = catalog.find(({ group, prefix }) => group === 'CIRCUIT' && prefix === symbol)!;
+    const terminals = visibleTerminals(type).map(({ x, y }): Point => [x, y]);
+    return [kind, { type, ports: ports?.map((terminal) => terminals[terminal]) ?? terminals }];
+  })) as Drawings;
 }
 
-function portPoint(part: Part, port: number): Point {
-  const [dx, dy] = offsets(part)[port];
+function portPoint(drawings: Drawings, part: Part, port: number): Point {
+  const [dx, dy] = drawings[part.kind!].ports[port];
   return [(part.x ?? 0) + dx, (part.y ?? 0) + dy];
 }
 
-function wirePoints(wire: Wire, parts: Map<string | undefined, Part>): Point[] {
+function wirePoints(drawings: Drawings, wire: Wire, parts: Map<string | undefined, Part>): Point[] {
   const first = parts.get(wire.from?.part);
   const second = parts.get(wire.to?.part);
   if (!first || !second || wire.from?.port === undefined || wire.to?.port === undefined) return [];
-  const from = portPoint(first, wire.from.port);
-  const to = portPoint(second, wire.to.port);
+  const from = portPoint(drawings, first, wire.from.port);
+  const to = portPoint(drawings, second, wire.to.port);
   return from[0] === to[0] || from[1] === to[1] ? [from, to] : [from, [to[0], from[1]], to];
 }
 
-function blockedLayout(parts: Part[], wires: Wire[], byName: Map<string | undefined, Part>) {
+function blockedLayout(drawings: Drawings, parts: Part[], wires: Wire[], byName: Map<string | undefined, Part>) {
   const key = (terminal?: Terminal) => terminal?.part + ':' + terminal?.port;
-  const terminals = parts.flatMap((part) => offsets(part).map((_, port) => ({ part: part.name, port })));
+  const terminals = parts.flatMap((part) => drawings[part.kind!].ports.map((_, port) => ({ part: part.name, port })));
   const parents = new Map(terminals.map((terminal) => [key(terminal), key(terminal)]));
   function root(terminal: string): string {
     const parent = parents.get(terminal);
@@ -71,8 +80,8 @@ function blockedLayout(parts: Part[], wires: Wire[], byName: Map<string | undefi
     layout.set(position, node);
     return false;
   }
-  return terminals.some((terminal) => conflicts(portPoint(byName.get(terminal.part)!, terminal.port), terminal))
-    || wires.some((wire) => wirePoints(wire, byName).some((point) => conflicts(point, wire.from)));
+  return terminals.some((terminal) => conflicts(portPoint(drawings, byName.get(terminal.part)!, terminal.port), terminal))
+    || wires.some((wire) => wirePoints(drawings, wire, byName).some((point) => conflicts(point, wire.from)));
 }
 
 const layoutError = 'Wires or terminals on different nets share a grid point. Move a part or connect in the opposite order.';
@@ -81,14 +90,18 @@ function sameTerminal(first: Terminal | undefined, second: Terminal | undefined)
   return Boolean(first && second && first.part === second.part && first.port === second.port);
 }
 
-const symbolType: Record<Kind, number> = {
-  RESISTOR: 1, INDUCTOR: 2, CAPACITOR: 3, VOLTAGE_SOURCE: 4, CURRENT_SOURCE: 5,
-  DIODE: 6, SWITCH: 7, TRANSFORMER: 23, GROUND: 0,
-};
 const maxX = 44;
 const maxY = 28;
 
 export function SchematicDraftPage() {
+  const { catalog, error } = useCatalog();
+  if (error) return <Alert severity="error">{error}</Alert>;
+  if (!catalog) return <LinearProgress aria-label="Loading component symbols" />;
+  return <DraftEditor catalog={catalog} />;
+}
+
+function DraftEditor({ catalog }: { catalog: ComponentType[] }) {
+  const drawings = useMemo(() => drawingsFrom(catalog), [catalog]);
   const [parts, setParts] = useState<Part[]>([]);
   const [wires, setWires] = useState<Wire[]>([]);
   const [kind, setKind] = useState<Kind>();
@@ -106,7 +119,7 @@ export function SchematicDraftPage() {
 
   const activePart = parts.find(({ name }) => name === selected);
   const byName = new Map(parts.map((part) => [part.name, part]));
-  const layoutBlocked = blockedLayout(parts, wires, byName);
+  const layoutBlocked = blockedLayout(drawings, parts, wires, byName);
 
   function coordinates(clientX: number, clientY: number): Point {
     const matrix = board.current?.getScreenCTM();
@@ -151,7 +164,7 @@ export function SchematicDraftPage() {
       );
       if (!duplicate && wires.length < 256) {
         const updated = [...wires, { from: terminal, to: next }];
-        if (blockedLayout(parts, updated, byName)) setError(layoutError);
+        if (blockedLayout(drawings, parts, updated, byName)) setError(layoutError);
         else {
           setError('');
           setWires(updated);
@@ -236,11 +249,12 @@ export function SchematicDraftPage() {
             <rect width={maxX} height={maxY} fill="url(#draw-grid)" />
             {wires.map((wire, index) => (
               <polyline key={index} data-testid="draft-wire"
-                points={wirePoints(wire, byName).map((point) => point.join(',')).join(' ')}
+                points={wirePoints(drawings, wire, byName).map((point) => point.join(',')).join(' ')}
                 fill="none" stroke="#38685b" strokeWidth=".14" />
             ))}
             {parts.map((part) => <g key={part.name} transform={'translate(' + part.x + ',' + part.y + ')'}>
               <g role="button" tabIndex={0} aria-label={part.name}
+                className={'schematic-component' + (selected === part.name ? ' selected' : '')}
                 onPointerDown={(event) => {
                   event.stopPropagation();
                   if (saving || event.button !== 0 || !part.name) return;
@@ -253,16 +267,13 @@ export function SchematicDraftPage() {
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') setSelected(part.name ?? '');
                 }}>
-                {part.kind === 'GROUND'
-                  ? <path d="M0 0v.35M-.8 .35h1.6M-.55 .58h1.1M-.27 .8h.54" fill="none" stroke="#315e51" strokeWidth=".13" />
-                  : <>
-                    <rect x="-1.15" y="-1.5" width="2.3" height="3" rx=".15"
-                      fill={selected === part.name ? '#c7eade' : 'transparent'} />
-                    <path d={symbols[symbolType[part.kind!]]} fill="none" stroke="#315e51" strokeWidth=".15" />
-                  </>}
+                <ComponentSymbol type={drawings[part.kind!].type} />
                 <text x="1.2" y="-0.15" fontSize=".74" fill="#18372d">{part.name}</text>
               </g>
-              {offsets(part).map(([x, y], port) => {
+            </g>)}
+            {/* The terminals are on top, because the area of a part can cover the terminals of another part. */}
+            {parts.map((part) => <g key={part.name} transform={'translate(' + part.x + ',' + part.y + ')'}>
+              {drawings[part.kind!].ports.map(([x, y], port) => {
                 const label = part.name + ' terminal ' + (port + 1);
                 const endpoint = { part: part.name, port };
                 return <circle key={port} role="button" tabIndex={0} aria-label={label} cx={x} cy={y} r=".27"
