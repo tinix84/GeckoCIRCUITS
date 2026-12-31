@@ -2,10 +2,10 @@ package gecko.geckocircuits.control;
 
 import gecko.core.catalog.ComponentCatalog;
 import gecko.core.catalog.ComponentCatalog.Component;
+import gecko.core.catalog.ComponentCatalog.ComponentTerminal;
 import gecko.core.catalog.ComponentCatalog.Group;
 import gecko.core.catalog.ComponentCatalog.Parameter;
 import gecko.core.catalog.ComponentCatalog.Shape;
-import gecko.core.catalog.ComponentCatalog.Terminal;
 import gecko.core.catalog.ComponentCatalog.Text;
 import gecko.core.catalog.ComponentCatalog.ValueKind;
 import gecko.geckocircuits.circuit.AbstractBlockInterface;
@@ -129,13 +129,13 @@ class ComponentCatalogParityTest {
         var block = type.build();
         assertNotNull(block, "The desktop cannot build " + type);
         var symbol = new SymbolRecorder(block);
-        var terminals = new ArrayList<Terminal>();
+        var terminals = new ArrayList<ComponentTerminal>();
         for (var side : List.of(block.XIN, block.YOUT)) {
             for (AbstractTerminal terminal : side) {
                 symbol.paintLead(terminal);
                 // A fixed position is the zero-temperature node, which is not on the sheet.
                 boolean hidden = terminal instanceof TerminalFixedPosition || terminal instanceof TerminalHiddenSubcircuit;
-                terminals.add(new Terminal(side == block.YOUT, hidden, hidden ? 0 : terminal.getPosition().x,
+                terminals.add(new ComponentTerminal(side == block.YOUT, hidden, hidden ? 0 : terminal.getPosition().x,
                         hidden ? 0 : terminal.getPosition().y, terminal.getCategory().name(), symbol.label(terminal)));
             }
         }

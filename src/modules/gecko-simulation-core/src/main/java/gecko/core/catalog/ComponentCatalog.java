@@ -47,7 +47,7 @@ public final class ComponentCatalog {
      * @param texts the texts of the symbol, on top of the shapes
      */
     public record Component(Group group, int type, String prefix, String domain, String title,
-            List<Terminal> terminals, List<Parameter> parameters, List<Shape> shapes, List<Text> texts) {
+            List<ComponentTerminal> terminals, List<Parameter> parameters, List<Shape> shapes, List<Text> texts) {
         public Component {
             terminals = List.copyOf(terminals);
             parameters = List.copyOf(parameters);
@@ -66,7 +66,7 @@ public final class ComponentCatalog {
      * @param domain the domain of the connection, which can be different from the domain of the component
      * @param label the text at the terminal, or an empty text
      */
-    public record Terminal(boolean output, boolean hidden, int x, int y, String domain, String label) { }
+    public record ComponentTerminal(boolean output, boolean hidden, int x, int y, String domain, String label) { }
 
     /**
      * A parameter of a component type.
@@ -128,7 +128,7 @@ public final class ComponentCatalog {
     /** Reads tab-separated lines. A {@code component} line starts a type, and the other lines add to it. */
     static List<Component> parse(List<String> lines) {
         var components = new ArrayList<Component>();
-        var terminals = new ArrayList<Terminal>();
+        var terminals = new ArrayList<ComponentTerminal>();
         var parameters = new ArrayList<Parameter>();
         var shapes = new ArrayList<Shape>();
         var texts = new ArrayList<Text>();
@@ -138,7 +138,7 @@ public final class ComponentCatalog {
             String[] f = line.split("\t", -1);
             for (int i = 0; i < f.length; i++) f[i] = f[i].translateEscapes();
             switch (f[0]) {
-                case "terminal" -> terminals.addFirst(new Terminal(f[1].equals("out"), f[2].equals("hidden"),
+                case "terminal" -> terminals.addFirst(new ComponentTerminal(f[1].equals("out"), f[2].equals("hidden"),
                         Integer.parseInt(f[3]), Integer.parseInt(f[4]), f[5], f[6]));
                 case "parameter" -> parameters.addFirst(new Parameter(f[1], Integer.parseInt(f[2]),
                         ValueKind.valueOf(f[3]), f[4], f[5], f[6], f[7]));
