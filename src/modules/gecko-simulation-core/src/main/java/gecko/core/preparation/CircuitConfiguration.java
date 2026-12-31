@@ -1,6 +1,7 @@
 package gecko.core.preparation;
 
 import gecko.core.ac.AcComponent;
+import gecko.core.catalog.ComponentCatalog;
 import gecko.core.circuit.SourceType;
 import gecko.core.io.CircuitModel;
 import gecko.core.io.ImportIssue;
@@ -73,23 +74,28 @@ public final class CircuitConfiguration {
     record Component(String domain, CircuitModel.ComponentData data) {}
     record Binding(Component component, Field field) {}
 
+    /** The Component catalog owns the slot of each electrical parameter. */
+    private static Field field(int type, String name, Rule rule, String... aliases) {
+        return new Field(name, ComponentCatalog.circuitSlot(type, name), rule, aliases);
+    }
+
     static List<Field> fields(Component component) {
         if (component.domain().equals("LK")) {
             int type = component.data().getType();
             return switch (type) {
-                case 1, 24, 46 -> List.of(new Field("resistance", 0, Rule.NON_NEGATIVE));
-                case 2, 12 -> List.of(new Field("inductance", 0, component.data().getType() == 12 ? Rule.POSITIVE : Rule.NON_NEGATIVE),
-                        new Field("initialCurrent", 1, Rule.FINITE));
-                case 3, 47 -> List.of(new Field("capacitance", 0, Rule.POSITIVE), new Field("initVoltage", 1, Rule.FINITE, "initialVoltage"));
-                case 6, 8, 10 -> List.of(new Field("forwardVoltageDrop", 1, Rule.NON_NEGATIVE),
-                        new Field("onResistance", 2, Rule.POSITIVE), new Field("offResistance", 3, Rule.POSITIVE));
-                case 28 -> List.of(new Field("onResistance", 2, Rule.POSITIVE), new Field("offResistance", 3, Rule.POSITIVE));
-                case 7 -> List.of(new Field("onResistance", 1, Rule.POSITIVE), new Field("offResistance", 2, Rule.POSITIVE));
-                case 9 -> List.of(new Field("couplingCoefficient", 0, Rule.SIGNED_UNIT_INTERVAL, "k"));
-                case 4, 5, 26, 44, 45 -> List.of(new Field("sourceType", 0,
-                        type == 4 || type == 5 ? Rule.ELECTRICAL_SOURCE_MODE : Rule.SOURCE_MODE), new Field("dcValue", 1, Rule.FINITE),
-                        new Field("frequency", 2, Rule.NON_NEGATIVE), new Field("offset", 3, Rule.FINITE),
-                        new Field("phaseDegrees", 4, Rule.FINITE, "phase"), new Field("amplitude", 20, Rule.FINITE));
+                case 1, 24, 46 -> List.of(field(type, "resistance", Rule.NON_NEGATIVE));
+                case 2, 12 -> List.of(field(type, "inductance", type == 12 ? Rule.POSITIVE : Rule.NON_NEGATIVE),
+                        field(type, "initialCurrent", Rule.FINITE));
+                case 3, 47 -> List.of(field(type, "capacitance", Rule.POSITIVE), field(type, "initVoltage", Rule.FINITE, "initialVoltage"));
+                case 6, 8, 10 -> List.of(field(type, "forwardVoltageDrop", Rule.NON_NEGATIVE),
+                        field(type, "onResistance", Rule.POSITIVE), field(type, "offResistance", Rule.POSITIVE));
+                case 28 -> List.of(field(type, "onResistance", Rule.POSITIVE), field(type, "offResistance", Rule.POSITIVE));
+                case 7 -> List.of(field(type, "onResistance", Rule.POSITIVE), field(type, "offResistance", Rule.POSITIVE));
+                case 9 -> List.of(field(type, "couplingCoefficient", Rule.SIGNED_UNIT_INTERVAL, "k"));
+                case 4, 5, 26, 44, 45 -> List.of(field(type, "sourceType",
+                        type == 4 || type == 5 ? Rule.ELECTRICAL_SOURCE_MODE : Rule.SOURCE_MODE), field(type, "dcValue", Rule.FINITE),
+                        field(type, "frequency", Rule.NON_NEGATIVE), field(type, "offset", Rule.FINITE),
+                        field(type, "phaseDegrees", Rule.FINITE, "phase"), field(type, "amplitude", Rule.FINITE));
                 default -> List.of();
             };
         }
@@ -107,15 +113,15 @@ public final class CircuitConfiguration {
         int type = component.data().getType();
         List<Field> result = new ArrayList<>();
         if (List.of(6, 7, 8, 10, 28).contains(type)) {
-            result.addAll(List.of(new Field("kON", 6, Rule.FINITE), new Field("kOFF", 7, Rule.FINITE),
-                    new Field("numberParalleled", 12, Rule.FINITE), new Field("uSWnorm", -1, Rule.FINITE)));
+            result.addAll(List.of(field(type, "kON", Rule.FINITE), field(type, "kOFF", Rule.FINITE),
+                    field(type, "numberParalleled", Rule.FINITE), field(type, "uSWnorm", Rule.FINITE)));
         }
         result.addAll(switch (type) {
-            case 28 -> List.of(new Field("antiParallelDiodeRon", -1, Rule.FINITE),
-                    new Field("antiParallelDiodeRoff", -1, Rule.FINITE), new Field("antiParallelDiodeUF", -1, Rule.FINITE));
-            case 6 -> List.of(new Field("useNonlinearChar", -1, Rule.FINITE));
-            case 8 -> List.of(new Field("reverserecoverydelay", 9, Rule.FINITE, "reverseRecoveryDelay"));
-            case 10 -> List.of(new Field("satCurEnabled", 10, Rule.FINITE), new Field("saturationCurrent", 11, Rule.FINITE));
+            case 28 -> List.of(field(type, "antiParallelDiodeRon", Rule.FINITE),
+                    field(type, "antiParallelDiodeRoff", Rule.FINITE), field(type, "antiParallelDiodeUF", Rule.FINITE));
+            case 6 -> List.of(field(type, "useNonlinearChar", Rule.FINITE));
+            case 8 -> List.of(field(type, "reverserecoverydelay", Rule.FINITE, "reverseRecoveryDelay"));
+            case 10 -> List.of(field(type, "satCurEnabled", Rule.FINITE), field(type, "saturationCurrent", Rule.FINITE));
             default -> List.of();
         });
         return List.copyOf(result);
@@ -232,7 +238,7 @@ public final class CircuitConfiguration {
             if (isSource(entry)) Arrays.fill(values, 6, 10, 0);
             if (entry.domain().equals("LK") && (component.getType() == 7 || component.getType() == 28
                     || component.getType() == 6 || component.getType() == 8 || component.getType() == 10)) {
-                values[0] = values[component.getType() == 7 ? 2 : 3];
+                values[0] = values[ComponentCatalog.circuitSlot(component.getType(), "offResistance")];
                 values[4] = 0;
                 values[5] = 0;
                 values[8] = 0;
@@ -258,7 +264,8 @@ public final class CircuitConfiguration {
         for (var component : model.getCircuitComponents()) {
             if (component.getType() == 7 || component.getType() == 28
                     || component.getType() == 6 || component.getType() == 8 || component.getType() == 10) {
-                double off = component.getNumericParameters()[component.getType() == 7 ? 2 : 3];
+                double off = component.getNumericParameters()[
+                        ComponentCatalog.circuitSlot(component.getType(), "offResistance")];
                 component.getNumericParameters()[0] = off;
                 component.setParameter("param0", off);
             }
