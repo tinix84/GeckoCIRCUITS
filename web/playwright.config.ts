@@ -12,6 +12,8 @@ export default defineConfig({
         'java -Xmx1g -jar ../src/modules/gecko-rest-api/target/gecko-rest-api-1.0.0.jar',
         '--server.address=127.0.0.1 --server.port=18081',
         '--gecko.api.auth-enabled=true --gecko.api.keys=gecko-web-test-key',
+        // The browser tests use one key and send more than the default 100 requests in one minute.
+        '--gecko.api.rate-limit=1000',
         '--gecko.api.jwt.enabled=true',
         '--gecko.api.jwt.secret=loopback-playwright-fixture-signing-secret',
       ].join(' '),
