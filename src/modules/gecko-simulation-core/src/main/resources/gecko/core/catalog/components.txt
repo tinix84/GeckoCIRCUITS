@@ -1,0 +1,1751 @@
+# Component catalog. ComponentCatalogParityTest writes this file. Do not edit it.
+
+component	CIRCUIT	1	R	LK	Resistor R [Ohm]
+terminal	in	visible	0	-2	LK	
+terminal	out	visible	0	2	LK	
+parameter	resistance	0	NUMBER	ohm	1000.0	R	Resistor R [Ohm]
+line	foreground	0.0625	M0 2L0 -2
+area	background	M-0.3125 -0.75L0.375 -0.75L0.375 0.8125L-0.3125 0.8125L-0.3125 -0.75Z
+line	foreground	0.0625	M-0.3125 -0.75L0.375 -0.75L0.375 0.8125L-0.3125 0.8125L-0.3125 -0.75Z
+
+component	CIRCUIT	2	L	LK	Inductor L [H]
+terminal	in	visible	0	-2	LK	
+terminal	out	visible	0	2	LK	
+parameter	isNonlinear	-1	BOOLEAN		false	isNonlinear	If true, use nonlinear characteristic of circuit component
+parameter	inductance	0	NUMBER	H	3.0E-4	L	inductance
+parameter	initialCurrent	1	NUMBER	A	0.0	iL(0)	initial current
+line	foreground	0.0625	M0 -2L0 -1
+line	foreground	0.0625	M0 2L0 1
+line	foreground	0.125	M0 -1C-0.2761 -1 -0.5 -0.8881 -0.5 -0.75C-0.5 -0.6119 -0.2761 -0.5 0 -0.5
+line	foreground	0.125	M0 -0.5C-0.2761 -0.5 -0.5 -0.3881 -0.5 -0.25C-0.5 -0.1119 -0.2761 0 0 0
+line	foreground	0.125	M0 0C-0.2761 0 -0.5 0.1119 -0.5 0.25C-0.5 0.3881 -0.2761 0.5 0 0.5
+line	foreground	0.125	M0 0.5C-0.2761 0.5 -0.5 0.6119 -0.5 0.75C-0.5 0.8881 -0.2761 1 0 1
+
+component	CIRCUIT	3	C	LK	Capacitor C [F]
+terminal	in	visible	0	-2	LK	
+terminal	out	visible	0	2	LK	
+parameter	isNonlinear	-1	BOOLEAN		false	isNonlinear	If true, use nonlinear characteristic of circuit component
+parameter	capacitance	0	NUMBER	F	1.0E-7	C	Capacitor C [F]
+parameter	initVoltage	1	NUMBER	V	0.0	uC(0)	initial voltage
+line	foreground	0.0625	M0 2L0 -2
+line	foreground	0.0625	M0 2L0 -2
+area	foreground	M-0.875 -0.375L0.875 -0.375L0.875 0.375L-0.875 0.375L-0.875 -0.375Z
+area	#ffffff	M-0.875 -0.1875L0.875 -0.1875L0.875 0.125L-0.875 0.125L-0.875 -0.1875Z
+
+component	CIRCUIT	4	U	LK	Voltage Source U[V]
+terminal	in	visible	0	-2	LK	
+terminal	out	visible	0	2	LK	
+parameter	dcValue	1	NUMBER	V	10.0	uDC	DC (constant) value of source component
+parameter	sourceType	0	CHOICE		QUELLE_DC	type	type of source (AC/DC, ...)
+parameter	frequency	2	NUMBER	Hz	50.0	f	frequency
+parameter	phaseDegrees	4	NUMBER	degrees	0.0	phase	phase shift of waveform
+parameter	directPotentialGain	11	NUMBER		1.0	gain	Gain for direct potential control
+parameter	didtInitialCurrent	15	NUMBER		0.0	non-accessibe	non-accessible
+parameter	offset	3	NUMBER	V	0.0	offset	offset of waveform from zero
+parameter	amplitude	20	NUMBER	V	325.0	uMAX	Peak amplitude (sinus/triangle/rect)
+parameter	lowerLimit	12	NUMBER	V	4.9E-324	lowerLimit	voltage limitation min.
+parameter	upperLimit	13	NUMBER	V	1.7976931348623157E308	upperLimit	voltage limitation max.
+line	foreground	0.0625	M0 2L0 -2
+area	background	M0.875 0C0.875 0.4832 0.4832 0.875 0 0.875C-0.4832 0.875 -0.875 0.4832 -0.875 0C-0.875 -0.4832 -0.4832 -0.875 0 -0.875C0.4832 -0.875 0.875 -0.4832 0.875 0Z
+line	foreground	0.0625	M0.875 0C0.875 0.4832 0.4832 0.875 0 0.875C-0.4832 0.875 -0.875 0.4832 -0.875 0C-0.875 -0.4832 -0.4832 -0.875 0 -0.875C0.4832 -0.875 0.875 -0.4832 0.875 0Z
+line	foreground	0.0625	M-1 -1.5L-0.5 -1.5
+line	foreground	0.0625	M-0.75 -1.25L-0.75 -1.75
+line	foreground	0.0625	M-1 1.5L-0.5 1.5
+
+component	CIRCUIT	5	I	LK	Current Source I[A]
+terminal	in	visible	0	-2	LK	
+terminal	out	visible	0	2	LK	
+parameter	dcValue	1	NUMBER	A	10.0	iMAX	DC (constant) value of source component
+parameter	sourceType	0	CHOICE		QUELLE_DC	type	type of source (AC/DC, ...)
+parameter	frequency	2	NUMBER	Hz	50.0	f	frequency
+parameter	phaseDegrees	4	NUMBER	degrees	0.0	phase	phase shift of waveform
+parameter	directPotentialGain	11	NUMBER		1.0	gain	Gain for direct potential control
+parameter	didtInitialCurrent	15	NUMBER		0.0	non-accessibe	non-accessible
+parameter	offset	3	NUMBER	A	0.0	offset	offset of waveform from zero
+parameter	amplitude	20	NUMBER	A	1.0	ampl	Peak amplitude (sinus/triangle/rect)
+line	foreground	0.0625	M0 2L0 -2
+area	background	M0.875 0C0.875 0.4832 0.4832 0.875 0 0.875C-0.4832 0.875 -0.875 0.4832 -0.875 0C-0.875 -0.4832 -0.4832 -0.875 0 -0.875C0.4832 -0.875 0.875 -0.4832 0.875 0Z
+line	foreground	0.0625	M0.875 0C0.875 0.4832 0.4832 0.875 0 0.875C-0.4832 0.875 -0.875 0.4832 -0.875 0C-0.875 -0.4832 -0.4832 -0.875 0 -0.875C0.4832 -0.875 0.875 -0.4832 0.875 0Z
+area	foreground	M0 0.6875L0.3125 0L-0.3125 0Z
+area	foreground	M-0.0625 -0.5625L0.0625 -0.5625L0.0625 0.0625L-0.0625 0.0625L-0.0625 -0.5625Z
+
+component	CIRCUIT	6	D	LK	Diode
+terminal	in	visible	0	-2	LK	
+terminal	out	visible	0	2	LK	
+parameter	onResistance	2	NUMBER	Ohm	0.01	rON	on resistance
+parameter	offResistance	3	NUMBER	Ohm	1.0E7	rOFF	off resistance
+parameter	kON	6	NUMBER	Ws/A	2.0E-5	k_on	current dependent coefficient for turn-on losses
+parameter	kOFF	7	NUMBER	Ws/A	3.0E-5	k_off	current dependent coefficient for turn-off losses
+parameter	numberParalleled	12	INTEGER	unitless	1	paralleled	Number of devices connected in parallel implementing this component
+parameter	uSWnorm	-1	NUMBER	V	400.0	uK	Blocking voltage for switching loss constants k_on and k_off
+parameter	forwardVoltageDrop	1	NUMBER	V	0.6	uF	Forward voltage drop
+parameter	useNonlinearChar	-1	BOOLEAN		false	useNonlinearChar	If true, use nonlinear characteristic of circuit component
+line	foreground	0.0625	M0 2L0 -2
+area	background	M0 0.5625L-0.5 -0.5625L0.5 -0.5625Z
+line	foreground	0.0625	M0 0.5625L-0.5 -0.5625L0.5 -0.5625Z
+area	foreground	M-0.5 0.4375L0.5 0.4375L0.5 0.5625L-0.5 0.5625L-0.5 0.4375Z
+
+component	CIRCUIT	7	S	LK	Ideal Switch
+terminal	in	visible	0	-2	LK	
+terminal	out	visible	0	2	LK	
+parameter	onResistance	1	NUMBER	Ohm	0.01	rON	on resistance
+parameter	offResistance	2	NUMBER	Ohm	1.0E7	rOFF	off resistance
+parameter	kON	6	NUMBER	Ws/A	2.0E-5	k_on	current dependent coefficient for turn-on losses
+parameter	kOFF	7	NUMBER	Ws/A	3.0E-5	k_off	current dependent coefficient for turn-off losses
+parameter	numberParalleled	12	INTEGER	unitless	1	paralleled	Number of devices connected in parallel implementing this component
+parameter	uSWnorm	-1	NUMBER	V	400.0	uK	Blocking voltage for switching loss constants k_on and k_off
+line	foreground	0.0625	M0 2L0 1
+line	foreground	0.0625	M0 -2L0 -1
+line	foreground	0.0625	M0 -2L0 -0.75
+line	foreground	0.0625	M0 2L0 0.75
+area	foreground	M0 -0.75L0.1875 -0.875L1 0.6875L0.75 0.75Z
+
+component	CIRCUIT	8	THYR	LK	Thyristor
+terminal	in	visible	0	-2	LK	
+terminal	out	visible	0	2	LK	
+parameter	onResistance	2	NUMBER	Ohm	0.01	rON	on resistance
+parameter	offResistance	3	NUMBER	Ohm	1.0E7	rOFF	off resistance
+parameter	kON	6	NUMBER	Ws/A	2.0E-5	k_on	current dependent coefficient for turn-on losses
+parameter	kOFF	7	NUMBER	Ws/A	3.0E-5	k_off	current dependent coefficient for turn-off losses
+parameter	numberParalleled	12	INTEGER	unitless	1	paralleled	Number of devices connected in parallel implementing this component
+parameter	uSWnorm	10	NUMBER	V	400.0	uK	Blocking voltage for switching loss constants k_on and k_off
+parameter	forwardVoltageDrop	1	NUMBER	V	0.6	uF	Forward voltage drop
+parameter	reverserecoverydelay	9	NUMBER	sec	0.0	t_rr	reverse recovery delay
+line	foreground	0.0625	M0 2L0 -2
+area	foreground	M-0.625 -0.0625L0 -0.0625L0 0.125L-0.625 0.125L-0.625 -0.0625Z
+area	background	M0 0.5625L-0.5 -0.5625L0.5 -0.5625Z
+line	foreground	0.0625	M0 0.5625L-0.5 -0.5625L0.5 -0.5625Z
+area	foreground	M-0.5 0.4375L0.5 0.4375L0.5 0.5625L-0.5 0.5625L-0.5 0.4375Z
+
+component	CIRCUIT	9	K	LK	Magnetic Coupling k
+parameter	couplingCoefficient	0	NUMBER	unitless	0.98	k	Magnetic Coupling k
+parameter	showInductorLine	-1	BOOLEAN		false	showLines	show lines
+area	background	M-0.5 -0.5L0.5 -0.5L0.5 0.5L-0.5 0.5L-0.5 -0.5Z
+line	foreground	0.0625	M-0.5 -0.5L0.5 -0.5L0.5 0.5L-0.5 0.5L-0.5 -0.5Z
+text	start	-0.1875	0.25	k
+
+component	CIRCUIT	10	IGBT	LK	IGBT
+terminal	in	visible	0	-2	LK	
+terminal	out	visible	0	2	LK	
+parameter	onResistance	2	NUMBER	Ohm	0.01	rON	on resistance
+parameter	offResistance	3	NUMBER	Ohm	1.0E7	rOFF	off resistance
+parameter	kON	6	NUMBER	Ws/A	3.0E-5	k_on	current dependent coefficient for turn-on losses
+parameter	kOFF	7	NUMBER	Ws/A	1.5E-5	k_off	current dependent coefficient for turn-off losses
+parameter	numberParalleled	12	INTEGER	unitless	1	paralleled	Number of devices connected in parallel implementing this component
+parameter	uSWnorm	-1	NUMBER	V	400.0	uK	Blocking voltage for switching loss constants k_on and k_off
+parameter	forwardVoltageDrop	1	NUMBER	V	0.6	uF	Forward voltage drop
+parameter	satCurEnabled	10	BOOLEAN		false	iSAT_enabled	if 0: iSAT diabled, if 1: iSAT enabled
+parameter	saturationCurrent	11	NUMBER	A	10.0	iSAT	IGBT saturation current value
+line	foreground	0.0625	M0 -2L0 -1L-0.6875 -1L-0.6875 1L0 1L0 2
+line	foreground	0.0625	M-1 -1L-1 1L-1.375 1
+area	foreground	M-0.6875 0.6875L-0.6875 1L0 1Z
+
+component	CIRCUIT	12	Lc	LK	Inductor Coupling Lc [H]
+terminal	in	visible	0	-2	LK	
+terminal	out	visible	0	2	LK	
+parameter	isNonlinear	-1	BOOLEAN		false	isNonlinear	If true, use nonlinear characteristic of circuit component
+parameter	inductance	0	NUMBER	H	3.0E-4	L	inductance
+parameter	initialCurrent	1	NUMBER	A	0.0	iL(0)	initial current
+line	foreground	0.0625	M0 -2L0 -1
+line	foreground	0.0625	M0 2L0 1
+line	foreground	0.125	M0 -1C-0.2761 -1 -0.5 -0.8881 -0.5 -0.75C-0.5 -0.6119 -0.2761 -0.5 0 -0.5
+line	foreground	0.125	M0 -0.5C-0.2761 -0.5 -0.5 -0.3881 -0.5 -0.25C-0.5 -0.1119 -0.2761 0 0 0
+line	foreground	0.125	M0 0C-0.2761 0 -0.5 0.1119 -0.5 0.25C-0.5 0.3881 -0.2761 0.5 0 0.5
+line	foreground	0.125	M0 0.5C-0.2761 0.5 -0.5 0.6119 -0.5 0.75C-0.5 0.8881 -0.2761 1 0 1
+area	foreground	M0.6875 1.2188C0.6875 1.305 0.6175 1.375 0.5312 1.375C0.445 1.375 0.375 1.305 0.375 1.2188C0.375 1.1325 0.445 1.0625 0.5312 1.0625C0.6175 1.0625 0.6875 1.1325 0.6875 1.2188Z
+
+component	CIRCUIT	13	LISN	LK	LISN
+terminal	in	visible	-3	-1	LK	
+terminal	in	visible	-3	0	LK	
+terminal	in	visible	-3	1	LK	
+terminal	out	visible	2	-1	LK	
+terminal	out	visible	2	0	LK	
+terminal	out	visible	2	1	LK	
+terminal	out	visible	-2	3	LK	
+terminal	out	visible	1	3	LK	
+terminal	out	visible	0	3	LK	
+terminal	out	visible	-1	3	LK	
+line	foreground	0.0625	M-3 -1L2 -1
+line	foreground	0.0625	M-3 0L2 0
+line	foreground	0.0625	M-3 1L2 1
+line	foreground	0.0625	M-2 3L-2 0
+line	foreground	0.0625	M1 3L1 0
+line	foreground	0.0625	M0 3L0 0
+line	foreground	0.0625	M-1 3L-1 0
+area	background	M-2.5 -1.5L1.5 -1.5L1.5 2.5L-2.5 2.5L-2.5 -1.5Z
+line	foreground	0.0625	M-2.5 -1.5L1.5 -1.5L1.5 2.5L-2.5 2.5L-2.5 -1.5Z
+text	start	-2.375	-0.6875	R
+text	start	-2.375	0.3125	S
+text	start	-2.375	1.3125	T
+text	start	0.75	-0.6875	U
+text	start	0.75	0.3125	V
+text	start	0.75	1.3125	W
+text	start	-2.3125	2.3125	n
+text	start	0.6875	2.3125	a
+text	start	-0.3125	2.3125	b
+text	start	-1.3125	2.3125	c
+
+component	CIRCUIT	14	M-DC	LK	DC Machine
+terminal	in	visible	-2	0	LK	
+terminal	in	visible	-2	-2	LK	
+terminal	out	visible	2	0	LK	
+terminal	out	visible	-2	-1	LK	
+parameter	polePairs	-1	NUMBER	unitless	1.0	p	pole pairs
+parameter	inertia	16	NUMBER	Nms2	1.0	J	inertia
+parameter	initialRotationalSpeed	20	NUMBER	1/s	0.0	omega	initial rotational speed
+parameter	frictionCoefficient	15	NUMBER	Nms	0.1	fr	friction coefficient
+parameter	initialRotorPosition	-1	NUMBER	rad	0.0	theta	initial rotor position
+parameter	initialArmaturecurrent	18	NUMBER	A	0.0	I_La	initial armature current
+parameter	armatureInductance	9	NUMBER	H	3.0E-5	La	armature inductance
+parameter	armatureResistance	10	NUMBER	ohm	0.01	Ra	armature resistance
+parameter	fieldInductance	11	NUMBER	H	0.005	Le	field inductance
+parameter	fieldResistance	12	NUMBER	ohm	0.02	Re	field resistance
+parameter	fieldWindings	13	NUMBER	unitless	100.0	Ne	field windings
+parameter	initialFieldCurrent	19	NUMBER	A	0.0	I_Le	initial field current
+parameter	machineConstant	14	NUMBER	unitless	1.0	c	machine constant
+area	foreground	M-1.25 -0.25L1.3125 -0.25L1.3125 0.3125L-1.25 0.3125L-1.25 -0.25Z
+line	foreground	0.0625	M-2 0L2 0
+line	foreground	0.0625	M-2 -1L-1 -1
+line	foreground	0.0625	M-2 -2L0.25 -2
+line	foreground	0.0625	M-1 -1L-1 -1.5
+line	foreground	0.0625	M-1 -1.5L0.25 -1.5
+area	foreground	M-0.25 -2L0.3125 -2L0.3125 -1.5L-0.25 -1.5L-0.25 -2Z
+area	background	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+line	foreground	0.0625	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+
+component	CIRCUIT	15	PMSM	LK	PMSM
+terminal	in	visible	-2	-1	LK	
+terminal	in	visible	-2	0	LK	
+terminal	in	visible	-2	1	LK	
+parameter	polePairs	11	NUMBER	unitless	1.0	p	pole pairs
+parameter	inertia	9	NUMBER	Nms2	1.0	J	inertia
+parameter	initialRotationalSpeed	17	NUMBER	1/s	0.0	omega	initial rotational speed
+parameter	frictionCoefficient	8	NUMBER	Nms	0.1	fr	friction coefficient
+parameter	initialRotorPosition	18	NUMBER	rad	0.0	theta	initial rotor position
+parameter	statorResistance	12	NUMBER	ohm	0.5	Rs	stator resistance
+parameter	initialStatorCurrentA	15	NUMBER	A	0.0	i_sa	initial stator current A
+parameter	initialStatorCurrentB	16	NUMBER	A	0.0	i_sb	initial stator current B
+parameter	inducedbythepermanentMagnet	7	NUMBER	Wb	0.15	Psi	flux linkage
+parameter	statorInductanceD	13	NUMBER	H	0.002	Ld	stator inductance D
+parameter	statorInductanceQ	14	NUMBER	H	0.002	Lq	stator inductance Q
+line	foreground	0.0625	M-1 -1L-2 -1
+line	foreground	0.0625	M-1 -1L0 0
+line	foreground	0.0625	M-1 0L-2 0
+line	foreground	0.0625	M-1 0L0 0
+line	foreground	0.0625	M-1 1L-2 1
+line	foreground	0.0625	M-1 1L0 0
+area	background	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+line	foreground	0.0625	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+
+component	CIRCUIT	16	SM-SAL	LK	SM-SAL
+terminal	in	visible	-2	-1	LK	
+terminal	in	visible	-2	0	LK	
+terminal	in	visible	-2	1	LK	
+terminal	out	visible	2	-1	LK	
+terminal	out	visible	2	1	LK	
+parameter	polePairs	16	NUMBER	unitless	1.0	p	pole pairs
+parameter	inertia	14	NUMBER	Nms2	1.0	J	inertia
+parameter	initialRotationalSpeed	29	NUMBER	1/s	0.0	omega	initial rotational speed
+parameter	frictionCoefficient	13	NUMBER	Nms	0.1	fr	friction coefficient
+parameter	initialRotorPosition	30	NUMBER	rad	0.0	theta	initial rotor position
+parameter	statorResistance	17	NUMBER	ohm	0.5	Rs	stator resistance
+parameter	initialStatorCurrentA	31	NUMBER	A	0.0	i_sa	initial stator current A
+parameter	initialStatorCurrentB	32	NUMBER	A	0.0	i_sb	initial stator current B
+parameter	statorLeakageInductance	18	NUMBER	H	0.001	Ls_leak	stator leakage inductance
+parameter	fluxAtSaturationTransition	21	NUMBER	H	0.25	flux_st	flux at saturation transition
+parameter	tightnessOfSaturationTransition	22	NUMBER	unitless	0.9	t_st	tightness of saturation transition
+parameter	fieldResistance	23	NUMBER	ohm	0.1	Rf	field resistance
+parameter	fieldLeakageInductance	24	NUMBER	H	5.0E-4	Lf_leak	field leakage inductance
+parameter	damperResistanceD	25	NUMBER	ohm	0.1	Rdamp_d	damper resistance
+parameter	initialStatorFluxD	34	NUMBER	A	0.0	fluxS_d	initial stator flux D
+parameter	initialStatorFluxQ	35	NUMBER	A	0.0	fluxS_q	initial stator flux Q
+parameter	initialFieldCurrent	33	NUMBER	A	0.0	if	initial field current
+parameter	damperLeakageInductanceD	27	NUMBER	H	0.0015	Ldamp_leak_d	damper leakage inductance D
+parameter	damperLeakageInductanceQ	28	NUMBER	H	0.003	Ldamp_leak_q	damper leakage inductance Q
+parameter	damperResistanceQ	26	NUMBER	ohm	0.2	Rdamp_q	damper resistance
+parameter	unsaturatedMagnetizingInductance	19	NUMBER	H	0.01	Lm0	unsaturated magnetizing inductance
+parameter	saturatedMagnetizingInductance	36	NUMBER	H	0.002	Lm_sat	saturated magnetizing inductance
+parameter	unsaturatedMagnetizingInductanceQ	20	NUMBER	H	0.003	Lm0_q	unsaturated magnetizing inductance
+line	foreground	0.0625	M-1 -1L-2 -1
+line	foreground	0.0625	M-1 -1L0 0
+line	foreground	0.0625	M-1 0L-2 0
+line	foreground	0.0625	M-1 0L0 0
+line	foreground	0.0625	M-1 1L-2 1
+line	foreground	0.0625	M-1 1L0 0
+line	foreground	0.0625	M1 1L2 1
+line	foreground	0.0625	M1 1L0 0
+line	foreground	0.0625	M1 -1L0 0
+line	foreground	0.0625	M1 -1L2 -1
+area	background	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+line	foreground	0.0625	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+
+component	CIRCUIT	17	SM-RO	LK	SM-RO
+terminal	in	visible	-2	-1	LK	
+terminal	in	visible	-2	0	LK	
+terminal	in	visible	-2	1	LK	
+terminal	out	visible	2	-1	LK	
+terminal	out	visible	2	1	LK	
+parameter	polePairs	16	NUMBER	unitless	1.0	p	pole pairs
+parameter	inertia	14	NUMBER	Nms2	1.0	J	inertia
+parameter	initialRotationalSpeed	31	NUMBER	1/s	0.0	omega	initial rotational speed
+parameter	frictionCoefficient	13	NUMBER	Nms	0.1	fr	friction coefficient
+parameter	initialRotorPosition	32	NUMBER	rad	0.0	theta	initial rotor position
+parameter	statorResistance	17	NUMBER	ohm	0.5	Rs	stator resistance
+parameter	initialStatorCurrentA	33	NUMBER	A	0.0	i_sa	initial stator current A
+parameter	initialStatorCurrentB	34	NUMBER	A	0.0	i_sb	initial stator current B
+parameter	statorLeakageInductance	18	NUMBER	H	0.001	Ls_leak	stator leakage inductance
+parameter	fluxAtSaturationTransition	21	NUMBER	H	0.25	flux_st	flux at saturation transition
+parameter	tightnessOfSaturationTransition	22	NUMBER	unitless	0.9	t_st	tightness of saturation transition
+parameter	fieldResistance	23	NUMBER	ohm	0.1	Rf	field resistance
+parameter	fieldLeakageInductance	24	NUMBER	H	5.0E-4	Lf_leak	field leakage inductance
+parameter	damperResistanceD	25	NUMBER	ohm	0.1	Rdamp_d	damper resistance
+parameter	initialStatorFluxD	37	NUMBER	A	0.0	fluxS_d	initial stator flux D
+parameter	initialStatorFluxQ	38	NUMBER	A	0.0	fluxS_q	initial stator flux Q
+parameter	initialFieldCurrent	35	NUMBER	A	0.0	if	initial field current
+parameter	damperLeakageInductanceD	28	NUMBER	H	0.0015	Ldamp_leak_d	damper leakage inductance D
+parameter	damperLeakageInductanceQ	29	NUMBER	H	0.003	Ldamp_leak_q	damper leakage inductance Q
+parameter	damperResistanceQ	26	NUMBER	ohm	0.2	Rdamp_q	damper resistance
+parameter	unsaturatedMagnetizingInductance	19	NUMBER	H	0.01	Lm0	unsaturated magnetizing inductance
+parameter	saturatedMagnetizingInductance	20	NUMBER	H	0.002	Lm_sat	saturated magnetizing inductance
+parameter	damperResistanceQ2	27	NUMBER	ohm	0.2	Rdamp_q2	damper resistance
+parameter	damperLeakageInductanceQ2	30	NUMBER	H	0.002	Ldamp_leak_q2	damper leakage inductance Q
+parameter	initialDamperCurrent	36	NUMBER	A	0.0	ikq1	initial damper current
+line	foreground	0.0625	M-1 -1L-2 -1
+line	foreground	0.0625	M-1 -1L0 0
+line	foreground	0.0625	M-1 0L-2 0
+line	foreground	0.0625	M-1 0L0 0
+line	foreground	0.0625	M-1 1L-2 1
+line	foreground	0.0625	M-1 1L0 0
+line	foreground	0.0625	M1 1L2 1
+line	foreground	0.0625	M1 1L0 0
+line	foreground	0.0625	M1 -1L0 0
+line	foreground	0.0625	M1 -1L2 -1
+area	background	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+line	foreground	0.0625	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+
+component	CIRCUIT	18	IM-CAGE	LK	IM-CAGE
+terminal	in	visible	-2	-1	LK	
+terminal	in	visible	-2	0	LK	
+terminal	in	visible	-2	1	LK	
+parameter	polePairs	16	NUMBER	unitless	1.0	p	pole pairs
+parameter	inertia	14	NUMBER	Nms2	1.0	J	inertia
+parameter	initialRotationalSpeed	24	NUMBER	1/s	0.0	omega	initial rotational speed
+parameter	frictionCoefficient	13	NUMBER	Nms	0.1	fr	friction coefficient
+parameter	initialRotorPosition	25	NUMBER	rad	0.0	theta	initial rotor position
+parameter	statorResistance	17	NUMBER	ohm	0.5	Rs	stator resistance
+parameter	initialStatorCurrentA	22	NUMBER	A	0.0	i_sa	initial stator current A
+parameter	initialStatorCurrentB	23	NUMBER	A	0.0	i_sb	initial stator current B
+parameter	statorLeakageInductance	18	NUMBER	H	0.001	Ls_leak	stator leakage inductance
+parameter	rotorResistance	19	NUMBER	ohm	1.0	Rr	rotor resistance
+parameter	rotorLeakageInductance	20	NUMBER	H	0.0018	Lr_leak	rotor leakage inductance
+parameter	initialStatorFluxD	26	NUMBER	A	0.0	fluxS_d	initial stator flux D
+parameter	initialStatorFluxQ	27	NUMBER	A	0.0	fluxS_q	initial stator flux Q
+parameter	magnetizingInductance	21	NUMBER	H	0.05	Lm	magnetizing inductance
+line	foreground	0.0625	M-1 -1L-2 -1
+line	foreground	0.0625	M-1 -1L0 0
+line	foreground	0.0625	M-1 0L-2 0
+line	foreground	0.0625	M-1 0L0 0
+line	foreground	0.0625	M-1 1L-2 1
+line	foreground	0.0625	M-1 1L0 0
+area	background	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+line	foreground	0.0625	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+line	foreground	0.0625	M0.8125 0C0.8125 0.4487 0.4487 0.8125 0 0.8125C-0.4487 0.8125 -0.8125 0.4487 -0.8125 0C-0.8125 -0.4487 -0.4487 -0.8125 0 -0.8125C0.4487 -0.8125 0.8125 -0.4487 0.8125 0Z
+
+component	CIRCUIT	20	IM	LK	Induction Machine
+terminal	in	visible	-2	-1	LK	
+terminal	in	visible	-2	0	LK	
+terminal	in	visible	-2	1	LK	
+terminal	out	visible	2	-1	LK	
+terminal	out	visible	2	0	LK	
+terminal	out	visible	2	1	LK	
+parameter	polePairs	16	NUMBER	unitless	1.0	p	pole pairs
+parameter	inertia	14	NUMBER	Nms2	1.0	J	inertia
+parameter	initialRotationalSpeed	24	NUMBER	1/s	0.0	omega	initial rotational speed
+parameter	frictionCoefficient	13	NUMBER	Nms	0.1	fr	friction coefficient
+parameter	initialRotorPosition	25	NUMBER	rad	0.0	theta	initial rotor position
+parameter	statorResistance	17	NUMBER	ohm	0.5	Rs	stator resistance
+parameter	initialStatorCurrentA	22	NUMBER	A	0.0	i_sa	initial stator current A
+parameter	initialStatorCurrentB	23	NUMBER	A	0.0	i_sb	initial stator current B
+parameter	statorLeakageInductance	18	NUMBER	H	0.001	Ls_leak	stator leakage inductance
+parameter	rotorResistance	19	NUMBER	ohm	1.0	Rr	rotor resistance
+parameter	rotorLeakageInductance	20	NUMBER	H	0.0018	Lr_leak	rotor leakage inductance
+parameter	initialStatorFluxD	26	NUMBER	A	0.0	fluxS_d	initial stator flux D
+parameter	initialStatorFluxQ	27	NUMBER	A	0.0	fluxS_q	initial stator flux Q
+parameter	magnetizingInductance	21	NUMBER	H	0.05	Lm	magnetizing inductance
+line	foreground	0.0625	M-1 -1L-2 -1
+line	foreground	0.0625	M-1 -1L0 0
+line	foreground	0.0625	M-1 0L-2 0
+line	foreground	0.0625	M-1 0L0 0
+line	foreground	0.0625	M-1 1L-2 1
+line	foreground	0.0625	M-1 1L0 0
+line	foreground	0.0625	M1 -1L0 0
+line	foreground	0.0625	M1 -1L2 -1
+line	foreground	0.0625	M1 0L2 0
+line	foreground	0.0625	M1 0L0 0
+line	foreground	0.0625	M1 1L2 1
+line	foreground	0.0625	M1 1L0 0
+area	background	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+line	foreground	0.0625	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+line	foreground	0.0625	M0.8125 0C0.8125 0.4487 0.4487 0.8125 0 0.8125C-0.4487 0.8125 -0.8125 0.4487 -0.8125 0C-0.8125 -0.4487 -0.4487 -0.8125 0 -0.8125C0.4487 -0.8125 0.8125 -0.4487 0.8125 0Z
+
+component	CIRCUIT	21	IM-SAT	LK	IM-SAT
+terminal	in	visible	-2	-1	LK	
+terminal	in	visible	-2	0	LK	
+terminal	in	visible	-2	1	LK	
+terminal	out	visible	2	-1	LK	
+terminal	out	visible	2	0	LK	
+terminal	out	visible	2	1	LK	
+parameter	polePairs	16	NUMBER	unitless	1.0	p	pole pairs
+parameter	inertia	14	NUMBER	Nms2	1.0	J	inertia
+parameter	initialRotationalSpeed	27	NUMBER	1/s	0.0	omega	initial rotational speed
+parameter	frictionCoefficient	13	NUMBER	Nms	0.1	fr	friction coefficient
+parameter	initialRotorPosition	28	NUMBER	rad	0.0	theta	initial rotor position
+parameter	statorResistance	17	NUMBER	ohm	0.5	Rs	stator resistance
+parameter	initialStatorCurrentA	25	NUMBER	A	0.0	i_sa	initial stator current A
+parameter	initialStatorCurrentB	26	NUMBER	A	0.0	i_sb	initial stator current B
+parameter	statorLeakageInductance	18	NUMBER	H	0.001	Ls_leak	stator leakage inductance
+parameter	rotorResistance	19	NUMBER	ohm	1.0	Rr	rotor resistance
+parameter	rotorLeakageInductance	20	NUMBER	H	0.0018	Lr_leak	rotor leakage inductance
+parameter	initialStatorFluxD	29	NUMBER	A	0.0	fluxS_d	initial stator flux D
+parameter	initialStatorFluxQ	30	NUMBER	A	0.0	fluxS_q	initial stator flux Q
+parameter	unsaturatedMagnetizingInductance	21	NUMBER	H	0.05	Lm0	unsaturated magnetizing inductance
+parameter	saturatedMagnetizingInductance	22	NUMBER	H	0.05	Lm_sat	saturated magnetizing inductance
+parameter	fluxatSaturationTransition	23	NUMBER	H	0.25	flux_st	flux at saturation transition
+parameter	tightnessofSaturationTransition	24	NUMBER	unitless	0.9	t_st	tightness of saturation transition
+line	foreground	0.0625	M-1 -1L-2 -1
+line	foreground	0.0625	M-1 -1L0 0
+line	foreground	0.0625	M-1 0L-2 0
+line	foreground	0.0625	M-1 0L0 0
+line	foreground	0.0625	M-1 1L-2 1
+line	foreground	0.0625	M-1 1L0 0
+line	foreground	0.0625	M1 -1L0 0
+line	foreground	0.0625	M1 -1L2 -1
+line	foreground	0.0625	M1 0L2 0
+line	foreground	0.0625	M1 0L0 0
+line	foreground	0.0625	M1 1L2 1
+line	foreground	0.0625	M1 1L0 0
+area	background	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+line	foreground	0.0625	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+line	foreground	0.0625	M0.8125 0C0.8125 0.4487 0.4487 0.8125 0 0.8125C-0.4487 0.8125 -0.8125 0.4487 -0.8125 0C-0.8125 -0.4487 -0.4487 -0.8125 0 -0.8125C0.4487 -0.8125 0.8125 -0.4487 0.8125 0Z
+line	foreground	0.0625	M-0.375 0.375L-0.0625 0.375
+line	foreground	0.0625	M0.375 -0.375L0.0625 -0.375
+line	foreground	0.0625	M-0.0625 0.375L0.0625 -0.375
+
+component	CIRCUIT	22	OP-AMP	LK	Operational Amplifier
+terminal	in	visible	-2	-1	LK	
+terminal	in	visible	-2	1	LK	
+terminal	out	visible	3	0	LK	
+terminal	out	visible	1	2	LK	
+parameter	inputResistance	0	NUMBER	ohm	90000.0	rIN	input resistance
+parameter	outputResistance	1	NUMBER	ohm	0.12	rOUT	output resistance
+parameter	frequencyDependency	4	NUMBER	1/(ohmF)	100000.0	fp	frequency dependency
+parameter	gainValue	5	NUMBER	V/V	10000.0	gain	GAIN
+parameter	voltageLimitMax.	7	NUMBER	V	12.0	U_max	voltage limitation max.
+parameter	voltageLimitatMin.	8	NUMBER	V	-12.0	U_min	voltage limitation min.
+parameter	voltageDividerRa	13	NUMBER	ohm	1.0	Ra	voltage divider
+parameter	voltageDividerRb	14	NUMBER	ohm	100.0	Rb	voltage divider
+line	foreground	0.0625	M-2 1L-1 1
+line	foreground	0.0625	M-2 -1L-1 -1
+line	foreground	0.0625	M0 0L3 0
+line	foreground	0.0625	M1 0L1 2
+area	background	M-1 1.5L-1 -1.5L2 0Z
+line	foreground	0.0625	M-1 1.5L-1 -1.5L2 0Z
+line	foreground	0.0625	M-0.5 -0.3125L-0.5 -0.6875
+line	foreground	0.0625	M-0.6875 -0.5L-0.3125 -0.5
+line	foreground	0.0625	M-0.6875 0.5L-0.3125 0.5
+
+component	CIRCUIT	23	Trans	LK	Ideal Transformer
+terminal	in	visible	-1	-2	LK	
+terminal	in	visible	-1	2	LK	
+terminal	out	visible	1	-2	LK	
+terminal	out	visible	1	2	LK	
+parameter	windingsRatio	-1	NUMBER	unit-less	5.0	ratio	Ratio of windings primary side / secondary side
+parameter	windings1	0	NUMBER	turns	10.0	n1	Winding number primary side
+parameter	windings2	1	NUMBER	turns	2.0	n2	Winding number secondary side
+parameter	reversed	2	NUMBER		-1.0	reversed	Reverse magnetic coupling
+line	foreground	0.125	M1 -1C0.7239 -1 0.5 -0.8881 0.5 -0.75C0.5 -0.6119 0.7239 -0.5 1 -0.5
+line	foreground	0.125	M1 -0.5C0.7239 -0.5 0.5 -0.3881 0.5 -0.25C0.5 -0.1119 0.7239 0 1 0
+line	foreground	0.125	M1 0C0.7239 0 0.5 0.1119 0.5 0.25C0.5 0.3881 0.7239 0.5 1 0.5
+line	foreground	0.125	M1 0.5C0.7239 0.5 0.5 0.6119 0.5 0.75C0.5 0.8881 0.7239 1 1 1
+line	foreground	0.125	M-1 -1C-0.7239 -1 -0.5 -0.8881 -0.5 -0.75C-0.5 -0.6119 -0.7239 -0.5 -1 -0.5
+line	foreground	0.125	M-1 -0.5C-0.7239 -0.5 -0.5 -0.3881 -0.5 -0.25C-0.5 -0.1119 -0.7239 0 -1 0
+line	foreground	0.125	M-1 0C-0.7239 0 -0.5 0.1119 -0.5 0.25C-0.5 0.3881 -0.7239 0.5 -1 0.5
+line	foreground	0.125	M-1 0.5C-0.7239 0.5 -0.5 0.6119 -0.5 0.75C-0.5 0.8881 -0.7239 1 -1 1
+line	foreground	0.2	M0 0.75L0 -1
+line	foreground	0.0625	M-1 1L-1 2
+line	foreground	0.0625	M-1 -1L-1 -2
+line	foreground	0.0625	M1 1L1 2
+line	foreground	0.0625	M1 -1L1 -2
+area	foreground	M-0.25 -1.375C-0.25 -1.2714 -0.3339 -1.1875 -0.4375 -1.1875C-0.5411 -1.1875 -0.625 -1.2714 -0.625 -1.375C-0.625 -1.4786 -0.5411 -1.5625 -0.4375 -1.5625C-0.3339 -1.5625 -0.25 -1.4786 -0.25 -1.375Z
+area	foreground	M0.625 -1.375C0.625 -1.2714 0.5411 -1.1875 0.4375 -1.1875C0.3339 -1.1875 0.25 -1.2714 0.25 -1.375C0.25 -1.4786 0.3339 -1.5625 0.4375 -1.5625C0.5411 -1.5625 0.625 -1.4786 0.625 -1.375Z
+text	start	-2.5	0.1875	10.0
+text	start	1.5	0.1875	2.0
+
+component	CIRCUIT	24	Rel	RELUCTANCE	Reluctance
+terminal	in	visible	0	-2	RELUCTANCE	
+terminal	out	visible	0	2	RELUCTANCE	
+parameter	resistance	0	NUMBER	Amp-Turns/Weber	1000.0	Rel	Reluctance
+line	foreground	0.0625	M0 2L0 -2
+area	background	M-0.3125 -0.75L0.375 -0.75L0.375 0.8125L-0.3125 0.8125L-0.3125 -0.75Z
+line	foreground	0.0625	M-0.3125 -0.75L0.375 -0.75L0.375 0.8125L-0.3125 0.8125L-0.3125 -0.75Z
+
+component	CIRCUIT	25	LRel	LK_AND_RELUCTANCE	Inductor-Reluctance
+terminal	in	visible	-1	-2	LK	
+terminal	in	visible	-1	2	LK	
+terminal	out	visible	1	-2	RELUCTANCE	
+terminal	out	visible	1	2	RELUCTANCE	
+parameter	turns	0	NUMBER	turns	2.0	n	Winding number
+parameter	initCurrent	1	NUMBER	A	0.0	i0	initial current
+parameter	inputReversed	3	BOOLEAN		false	ir	Input reversed
+parameter	outputReversed	4	BOOLEAN		false	or	Output reversed
+line	foreground	0.0625	M-1 1L-0.5 1
+line	foreground	0.0625	M-1 -1L-0.5 -1
+line	foreground	0.0625	M-0.5 -1L-0.5 1
+line	#886a08	0.0625	M1 1L1 2
+line	#886a08	0.0625	M1 -1L1 -2
+line	#886a08	0.0625	M0 1L1 1
+line	#886a08	0.0625	M0 -1L1 -1
+line	#886a08	0.125	M0 1L0 -1
+line	foreground	0.125	M-0.171 -0.9849C-0.4305 -0.9377 -0.5643 -0.7942 -0.4698 -0.6645C-0.3754 -0.5348 -0.0885 -0.4679 0.171 -0.5151C0.4305 -0.5623 0.5643 -0.7058 0.4698 -0.8355
+line	foreground	0.125	M-0.171 -0.4849C-0.4305 -0.4377 -0.5643 -0.2942 -0.4698 -0.1645C-0.3754 -0.0348 -0.0885 0.0321 0.171 -0.0151C0.4305 -0.0623 0.5643 -0.2058 0.4698 -0.3355
+line	foreground	0.125	M-0.171 0.0151C-0.4305 0.0623 -0.5643 0.2058 -0.4698 0.3355C-0.3754 0.4652 -0.0885 0.5321 0.171 0.4849C0.4305 0.4377 0.5643 0.2942 0.4698 0.1645
+line	foreground	0.125	M-0.171 0.5151C-0.4305 0.5623 -0.5643 0.7058 -0.4698 0.8355C-0.3754 0.9652 -0.0885 1.0321 0.171 0.9849C0.4305 0.9377 0.5643 0.7942 0.4698 0.6645
+line	foreground	0.0625	M-1 1L-1 2
+line	foreground	0.0625	M-1 -1L-1 -2
+
+component	CIRCUIT	26	MMF	RELUCTANCE	MMF [amp-turns]
+terminal	in	visible	0	-2	RELUCTANCE	
+terminal	out	visible	0	2	RELUCTANCE	
+parameter	dcValue	1	NUMBER	A	10.0	MMF_DC	DC (constant) value of source component
+parameter	sourceType	0	CHOICE		QUELLE_DC	type	type of source (AC/DC, ...)
+parameter	frequency	2	NUMBER	Hz	50.0	f	frequency
+parameter	phaseDegrees	4	NUMBER	degrees	0.0	phase	phase shift of waveform
+parameter	directPotentialGain	11	NUMBER		1.0	gain	Gain for direct potential control
+parameter	didtInitialCurrent	15	NUMBER		0.0	non-accessibe	non-accessible
+parameter	offset	3	NUMBER	A	0.0	offset	offset of waveform from zero
+parameter	amplitude	20	NUMBER	A	325.0	MMF_MAX	Peak amplitude (sinus/triangle/rect)
+parameter	lowerLimit	12	NUMBER	A	4.9E-324	lowerLimit	voltage limitation min.
+parameter	upperLimit	13	NUMBER	A	1.7976931348623157E308	upperLimit	voltage limitation max.
+line	foreground	0.0625	M0 2L0 -2
+area	background	M0.875 0C0.875 0.4832 0.4832 0.875 0 0.875C-0.4832 0.875 -0.875 0.4832 -0.875 0C-0.875 -0.4832 -0.4832 -0.875 0 -0.875C0.4832 -0.875 0.875 -0.4832 0.875 0Z
+line	foreground	0.0625	M0.875 0C0.875 0.4832 0.4832 0.875 0 0.875C-0.4832 0.875 -0.875 0.4832 -0.875 0C-0.875 -0.4832 -0.4832 -0.875 0 -0.875C0.4832 -0.875 0.875 -0.4832 0.875 0Z
+line	foreground	0.0625	M-1 -1.5L-0.5 -1.5
+line	foreground	0.0625	M-0.75 -1.25L-0.75 -1.75
+line	foreground	0.0625	M-1 1.5L-0.5 1.5
+
+component	CIRCUIT	28	MOSFET	LK	MOSFET
+terminal	in	visible	0	-2	LK	
+terminal	out	visible	0	2	LK	
+parameter	onResistance	2	NUMBER	Ohm	0.01	rON	on resistance
+parameter	offResistance	3	NUMBER	Ohm	1.0E7	rOFF	off resistance
+parameter	kON	6	NUMBER	Ws/A	3.0E-5	k_on	current dependent coefficient for turn-on losses
+parameter	kOFF	7	NUMBER	Ws/A	1.5E-5	k_off	current dependent coefficient for turn-off losses
+parameter	numberParalleled	12	INTEGER	unitless	1	paralleled	Number of devices connected in parallel implementing this component
+parameter	uSWnorm	-1	NUMBER	V	400.0	uK	Blocking voltage for switching loss constants k_on and k_off
+parameter	antiParallelDiodeRon	-1	NUMBER	Ohm	0.01	ad_rON	On-resistanceof the antiparallel diode
+parameter	antiParallelDiodeRoff	-1	NUMBER	Ohm	1.0E7	ad_rOFF	Off-resistanceof the antiparallel diode
+parameter	antiParallelDiodeUF	-1	NUMBER	Ohm	0.6	ad_uF	Forward voltage drop of the antiparallel diode
+line	foreground	0.0625	M0 -2L0 -1L-0.6875 -1
+line	foreground	0.0625	M-0.6875 1L0 1L0 2
+line	foreground	0.0625	M-1 -1L-1 1L-1.375 1
+line	foreground	0.0625	M-0.6875 0.25L-0.6875 -0.25
+line	foreground	0.0625	M-0.6875 1.25L-0.6875 0.6875
+line	foreground	0.0625	M-0.6875 -0.6875L-0.6875 -1.25
+line	foreground	0.0625	M0 0L0 1
+line	foreground	0.0625	M0 0L-0.6875 0
+area	foreground	M-0.125 -0.25L-0.125 0.25L-0.5 0Z
+line	foreground	0.0625	M0 -1L0.6875 -1L0.6875 1L0 1
+line	foreground	0.0625	M0.375 -0.25L1 -0.25
+area	foreground	M0.6875 -0.25L0.375 0.25L1 0.25Z
+
+component	CIRCUIT	29	CIRCUIT_TERMINAL	LK	Circuit Terminal
+terminal	in	visible	0	0	LK	
+terminal	out	hidden	0	0	LK	
+area	background	M0.5 -0.0312C0.5 0.2622 0.2622 0.5 -0.0312 0.5C-0.3247 0.5 -0.5625 0.2622 -0.5625 -0.0312C-0.5625 -0.3247 -0.3247 -0.5625 -0.0312 -0.5625C0.2622 -0.5625 0.5 -0.3247 0.5 -0.0312Z
+area	foreground	M0.25 -0.0312C0.25 0.1241 0.1241 0.25 -0.0312 0.25C-0.1866 0.25 -0.3125 0.1241 -0.3125 -0.0312C-0.3125 -0.1866 -0.1866 -0.3125 -0.0312 -0.3125C0.1241 -0.3125 0.25 -0.1866 0.25 -0.0312Z
+
+component	CIRCUIT	30	RELUCTANCE_TERMINAL	RELUCTANCE	Reluctance Terminal
+terminal	in	visible	0	0	RELUCTANCE	
+terminal	out	hidden	0	0	RELUCTANCE	
+area	background	M0.5 -0.0312C0.5 0.2622 0.2622 0.5 -0.0312 0.5C-0.3247 0.5 -0.5625 0.2622 -0.5625 -0.0312C-0.5625 -0.3247 -0.3247 -0.5625 -0.0312 -0.5625C0.2622 -0.5625 0.5 -0.3247 0.5 -0.0312Z
+area	foreground	M0.25 -0.0312C0.25 0.1241 0.1241 0.25 -0.0312 0.25C-0.1866 0.25 -0.3125 0.1241 -0.3125 -0.0312C-0.3125 -0.1866 -0.1866 -0.3125 -0.0312 -0.3125C0.1241 -0.3125 0.25 -0.1866 0.25 -0.0312Z
+
+component	CIRCUIT	31	CKT_GLOBAL	LK	Global Circuit Terminal
+terminal	in	visible	0	0	LK	
+terminal	out	hidden	0	0	LK	
+area	background	M-0.5625 -0.5625L0.5 -0.5625L0.5 0.5L-0.5625 0.5L-0.5625 -0.5625Z
+area	foreground	M0.25 -0.0312C0.25 0.1241 0.1241 0.25 -0.0312 0.25C-0.1866 0.25 -0.3125 0.1241 -0.3125 -0.0312C-0.3125 -0.1866 -0.1866 -0.3125 -0.0312 -0.3125C0.1241 -0.3125 0.25 -0.1866 0.25 -0.0312Z
+
+component	CIRCUIT	32	REL_GLOBAL	RELUCTANCE	Global Reluctance Terminal
+terminal	in	visible	0	0	RELUCTANCE	
+terminal	out	hidden	0	0	RELUCTANCE	
+area	background	M-0.5625 -0.5625L0.5 -0.5625L0.5 0.5L-0.5625 0.5L-0.5625 -0.5625Z
+area	foreground	M0.25 -0.0312C0.25 0.1241 0.1241 0.25 -0.0312 0.25C-0.1866 0.25 -0.3125 0.1241 -0.3125 -0.0312C-0.3125 -0.1866 -0.1866 -0.3125 -0.0312 -0.3125C0.1241 -0.3125 0.25 -0.1866 0.25 -0.0312Z
+
+component	CIRCUIT	33	BJT	LK	Bipolar Transistor
+terminal	in	visible	0	-2	LK	
+terminal	in	visible	-2	0	LK	
+terminal	out	visible	0	2	LK	
+parameter	forwardBeta	0	NUMBER		100.0	beta1	Forward amplification factor
+parameter	backwardBeta	1	NUMBER		60.0	beta2	Backward amplification factor
+parameter	baseResistance	2	NUMBER	ohm	0.1	rB	Internal base resistance
+parameter	emitterResistance	-1	NUMBER	ohm	0.01	rE	Internal emitter resistance
+parameter	collectorResistance	-1	NUMBER	ohm	0.01	rC	Internal collector resistance
+parameter	forwardVoltage	5	NUMBER	V	0.6	uF	Semiconductor forward voltage drop
+parameter	isNpn	6	BOOLEAN		true	NPN	If true, NPN type is used, otherwise PNP
+line	foreground	0.0625	M0 -2L0 -1
+line	foreground	0.0625	M0 2L0 1
+line	foreground	0.0625	M-0.75 0.25L0 1
+line	foreground	0.0625	M-0.75 -0.25L0 -1
+line	foreground	0.0625	M-2 0L-0.75 0
+area	foreground	M-0.5 0.75L-0.3125 0.5L0 1Z
+line	foreground	0.1875	M-0.75 0.75L-0.75 -0.75
+
+component	CIRCUIT	41	Pv	THERMAL	Component Loss [W]
+terminal	in	hidden	0	0	THERMAL	
+terminal	out	visible	2	0	THERMAL	
+line	foreground	0.0625	M-2 0L2 0
+line	foreground	0.0625	M-2 0L-2 0.5625
+area	background	M-1.1875 0.5625L1.1875 0.5625L1.5625 0L1.1875 -0.5625L-1.1875 -0.5625Z
+line	foreground	0.0625	M-1.1875 0.5625L1.1875 0.5625L1.5625 0L1.1875 -0.5625L-1.1875 -0.5625Z
+area	foreground	M-2.5 0.5625L-1.5 0.5625L-1.5 0.75L-2.5 0.75L-2.5 0.5625Z
+text	start	-0.9375	0.25	Loss
+
+component	CIRCUIT	42	MOD	THERMAL	Power module thermal model
+line	foreground	0.0625	M1 -3L0.3125 -3
+line	foreground	0.0625	M1 -2L0.3125 -2
+line	foreground	0.0625	M0 1L0 2
+area	#404040	M-1.6875 -0.3125L-1.25 -0.25L-1.3125 -0.125L-1.75 -0.25Z
+area	#404040	M-1.6875 -0.3125L-1.25 -0.25L-0.875 -0.75L-1.5625 -0.9375L-1.6875 -0.875Z
+area	#404040	M1.875 1.3125L2.25 0.6875L1.5 0.5L1.4375 0.5625L1.6875 0.625L1.8125 0.75Z
+area	#404040	M2.25 0.6875L1.5 0.5L1.5 -0.0625L2.25 0.0625L2.25 0.1875Z
+area	#404040	M1.5 -0.0625L1.5 0.5L1.4375 0.5625L1.0625 0.4375Z
+area	#808080	M1.5 0.9375L1.625 1.0625L1.625 1.6875L1.5625 1.75L-2.3125 0.625L-2.3125 0L-2.1875 0Z
+area	#808080	M1.5 0.9375L1.75 0.625L1.0625 0.4375L1.5 -0.0625L2.125 0.0625L2.3125 -0.125L2.25 -0.25L-1.3125 -1.25L-1.5 -0.9375L-0.875 -0.75L-1.3125 -0.125L-2 -0.375L-2.1875 0Z
+area	#808080	M1.5 0.9375L1.625 1.0625L1.625 1.6875L2.375 0.6875L2.375 0L2.3125 -0.125L2.125 0.0625L2.25 0.1875L2.25 0.6875L1.875 1.25L1.8125 0.75L1.6875 0.625Z
+area	#808080	M-1.6875 -0.3125L-1.25 -0.25L-1.3125 -0.125L-1.75 -0.25Z
+area	#808080	M-2.1875 0L-2.3125 0L-2.0625 -0.3125L-1.9375 -0.3125Z
+line	foreground	0.0625	M1.875 1.3125L2.25 0.6875L1.5 0.5L1.4375 0.5625L1.6875 0.625L1.8125 0.75Z
+line	foreground	0.0625	M2.25 0.6875L1.5 0.5L1.5 -0.0625L2.25 0.0625L2.25 0.1875Z
+line	foreground	0.0625	M1.5 -0.0625L1.5 0.5L1.4375 0.5625L1.0625 0.4375Z
+line	foreground	0.0625	M-1.6875 -0.3125L-1.25 -0.25L-0.875 -0.75L-1.5625 -0.9375L-1.6875 -0.875Z
+line	foreground	0.0625	M-1.6875 -0.3125L-1.25 -0.25L-1.3125 -0.125L-1.75 -0.25Z
+line	foreground	0.0625	M-1.625 -0.875L-1.5625 -0.9375L-1.3125 -1.25L-1.375 -1.25Z
+line	foreground	0.0625	M-2.1875 0L-2.3125 0L-2.0625 -0.3125L-1.9375 -0.3125Z
+line	foreground	0.0625	M1.5 0.9375L1.75 0.625L1.0625 0.4375L1.5 -0.0625L2.125 0.0625L2.3125 -0.125L2.25 -0.25L-1.3125 -1.25L-1.5 -0.9375L-0.875 -0.75L-1.3125 -0.125L-2 -0.375L-2.1875 0Z
+line	foreground	0.0625	M1.5 0.9375L1.625 1.0625L1.625 1.6875L2.375 0.6875L2.375 0L2.3125 -0.125L2.125 0.0625L2.25 0.1875L2.25 0.6875L1.875 1.25L1.8125 0.75L1.6875 0.625Z
+line	foreground	0.0625	M1.5 0.9375L1.625 1.0625L1.625 1.6875L1.5625 1.75L-2.3125 0.625L-2.3125 0L-2.1875 0Z
+area	#c0c0c0	M-0.3125 -3.5L0.3125 -3.5L0.3125 -1.5L-0.3125 -1.5L-0.3125 -3.5Z
+line	#404040	0.0625	M-0.3125 -3.5L0.3125 -3.5L0.3125 -1.5L-0.3125 -1.5L-0.3125 -3.5Z
+line	foreground	0.0625	M0 0L0 -1.5
+
+component	CIRCUIT	44	HEAT-SOURCE	THERMAL	Heat Source [W]
+terminal	in	visible	0	-2	THERMAL	
+terminal	out	visible	0	2	THERMAL	
+parameter	dcValue	1	NUMBER	W	10.0	Pv	DC (constant) value of source component
+parameter	sourceType	0	CHOICE		QUELLE_DC	type	type of source (AC/DC, ...)
+parameter	frequency	2	NUMBER	Hz	50.0	f	frequency
+parameter	phaseDegrees	4	NUMBER	degrees	0.0	phase	phase shift of waveform
+parameter	directPotentialGain	11	NUMBER		1.0	gain	Gain for direct potential control
+parameter	didtInitialCurrent	15	NUMBER		0.0	non-accessibe	non-accessible
+parameter	offset	3	NUMBER	W	0.0	offset	offset of waveform from zero
+parameter	amplitude	20	NUMBER	W	1.0	ampl	Peak amplitude (sinus/triangle/rect)
+line	foreground	0.0625	M0 2L0 -2
+area	background	M0.875 0C0.875 0.4832 0.4832 0.875 0 0.875C-0.4832 0.875 -0.875 0.4832 -0.875 0C-0.875 -0.4832 -0.4832 -0.875 0 -0.875C0.4832 -0.875 0.875 -0.4832 0.875 0Z
+line	foreground	0.0625	M0.875 0C0.875 0.4832 0.4832 0.875 0 0.875C-0.4832 0.875 -0.875 0.4832 -0.875 0C-0.875 -0.4832 -0.4832 -0.875 0 -0.875C0.4832 -0.875 0.875 -0.4832 0.875 0Z
+area	foreground	M0 0.6875L0.3125 0L-0.3125 0Z
+area	foreground	M-0.0625 -0.5625L0.0625 -0.5625L0.0625 0.0625L-0.0625 0.0625L-0.0625 -0.5625Z
+
+component	CIRCUIT	45	DT	THERMAL	Defined Temperature [°C]
+terminal	in	visible	0	-2	THERMAL	
+terminal	out	visible	0	2	THERMAL	
+parameter	dcValue	1	NUMBER	K	10.0	T_DC	DC (constant) value of source component
+parameter	sourceType	0	CHOICE		QUELLE_DC	type	type of source (AC/DC, ...)
+parameter	frequency	2	NUMBER	Hz	50.0	f	frequency
+parameter	phaseDegrees	4	NUMBER	degrees	0.0	phase	phase shift of waveform
+parameter	directPotentialGain	11	NUMBER		1.0	gain	Gain for direct potential control
+parameter	didtInitialCurrent	15	NUMBER		0.0	non-accessibe	non-accessible
+parameter	offset	3	NUMBER	K	0.0	offset	offset of waveform from zero
+parameter	amplitude	20	NUMBER	K	325.0	T_MAX	Peak amplitude (sinus/triangle/rect)
+parameter	lowerLimit	12	NUMBER	K	4.9E-324	lowerLimit	voltage limitation min.
+parameter	upperLimit	13	NUMBER	K	1.7976931348623157E308	upperLimit	voltage limitation max.
+line	foreground	0.0625	M0 2L0 -2
+area	background	M0.875 0C0.875 0.4832 0.4832 0.875 0 0.875C-0.4832 0.875 -0.875 0.4832 -0.875 0C-0.875 -0.4832 -0.4832 -0.875 0 -0.875C0.4832 -0.875 0.875 -0.4832 0.875 0Z
+line	foreground	0.0625	M0.875 0C0.875 0.4832 0.4832 0.875 0 0.875C-0.4832 0.875 -0.875 0.4832 -0.875 0C-0.875 -0.4832 -0.4832 -0.875 0 -0.875C0.4832 -0.875 0.875 -0.4832 0.875 0Z
+line	foreground	0.0625	M-1 -1.5L-0.5 -1.5
+line	foreground	0.0625	M-0.75 -1.25L-0.75 -1.75
+line	foreground	0.0625	M-1 1.5L-0.5 1.5
+
+component	CIRCUIT	46	Rth	THERMAL	Resistor Rth [K/W]
+terminal	in	visible	0	-2	THERMAL	
+terminal	out	visible	0	2	THERMAL	
+parameter	resistance	0	NUMBER	K/W	1000.0	Rth	Resistor Rth [K/W]
+line	foreground	0.0625	M0 2L0 -2
+area	background	M-0.3125 -0.75L0.375 -0.75L0.375 0.8125L-0.3125 0.8125L-0.3125 -0.75Z
+line	foreground	0.0625	M-0.3125 -0.75L0.375 -0.75L0.375 0.8125L-0.3125 0.8125L-0.3125 -0.75Z
+
+component	CIRCUIT	47	Cth	THERMAL	Capacitor Cth [J/K]
+terminal	in	visible	0	-2	THERMAL	
+terminal	out	visible	0	2	THERMAL	
+parameter	isNonlinear	-1	BOOLEAN		false	isNonlinear	If true, use nonlinear characteristic of circuit component
+parameter	capacitance	0	NUMBER	J/K	1.0E-7	Cth	Capacitor Cth [J/K]
+parameter	initVoltage	1	NUMBER	K	0.0	Temp(0)	initial temperature
+line	foreground	0.0625	M0 2L0 -2
+line	foreground	0.0625	M0 2L0 -2
+area	foreground	M-0.875 -0.375L0.875 -0.375L0.875 0.375L-0.875 0.375L-0.875 -0.375Z
+area	#ffffff	M-0.875 -0.1875L0.875 -0.1875L0.875 0.125L-0.875 0.125L-0.875 -0.1875Z
+
+component	CIRCUIT	48	TREF	THERMAL	Reference Temperature
+terminal	in	visible	0	-1	THERMAL	
+terminal	out	hidden	0	0	THERMAL	
+parameter	tRef	0	NUMBER	°C	0.0	t_ref	Reference Temperature
+line	foreground	0.0625	M0 0.6875L0 -1
+area	foreground	M-0.5 0.6875L0.5 0.6875L0.5 0.875L-0.5 0.875L-0.5 0.6875Z
+
+component	CIRCUIT	49	THERM_TERMINAL	THERMAL	Thermal Terminal
+terminal	in	visible	0	0	THERMAL	
+terminal	out	hidden	0	0	THERMAL	
+area	background	M0.5 -0.0312C0.5 0.2622 0.2622 0.5 -0.0312 0.5C-0.3247 0.5 -0.5625 0.2622 -0.5625 -0.0312C-0.5625 -0.3247 -0.3247 -0.5625 -0.0312 -0.5625C0.2622 -0.5625 0.5 -0.3247 0.5 -0.0312Z
+area	foreground	M0.25 -0.0312C0.25 0.1241 0.1241 0.25 -0.0312 0.25C-0.1866 0.25 -0.3125 0.1241 -0.3125 -0.0312C-0.3125 -0.1866 -0.1866 -0.3125 -0.0312 -0.3125C0.1241 -0.3125 0.25 -0.1866 0.25 -0.0312Z
+
+component	CIRCUIT	50	TH_GLOBAL	THERMAL	Global Thermal Terminal
+terminal	in	visible	0	0	THERMAL	
+terminal	out	hidden	0	0	THERMAL	
+area	background	M-0.5625 -0.5625L0.5 -0.5625L0.5 0.5L-0.5625 0.5L-0.5625 -0.5625Z
+area	foreground	M0.25 -0.0312C0.25 0.1241 0.1241 0.25 -0.0312 0.25C-0.1866 0.25 -0.3125 0.1241 -0.3125 -0.0312C-0.3125 -0.1866 -0.1866 -0.3125 -0.0312 -0.3125C0.1241 -0.3125 0.25 -0.1866 0.25 -0.0312Z
+
+component	CIRCUIT	51	PM-DC	LK	PM DC Machine
+terminal	in	visible	-2	0	LK	
+terminal	out	visible	2	0	LK	
+parameter	polePairs	-1	NUMBER	unitless	1.0	p	pole pairs
+parameter	inertia	16	NUMBER	Nms2	1.0	J	inertia
+parameter	initialRotationalSpeed	20	NUMBER	1/s	0.0	omega	initial rotational speed
+parameter	frictionCoefficient	15	NUMBER	Nms	0.1	fr	friction coefficient
+parameter	initialRotorPosition	-1	NUMBER	rad	0.0	theta	initial rotor position
+parameter	initialArmaturecurrent	18	NUMBER	A	0.0	I_La	initial armature current
+parameter	armatureInductance	9	NUMBER	H	3.0E-5	La	armature inductance
+parameter	armatureResistance	10	NUMBER	ohm	0.01	Ra	armature resistance
+parameter	flux_psi	-1	NUMBER	Wb	0.01	psi	permanent magnet flux linkage
+area	foreground	M-1.25 -0.25L1.3125 -0.25L1.3125 0.3125L-1.25 0.3125L-1.25 -0.25Z
+line	foreground	0.0625	M-2 0L2 0
+area	background	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+line	foreground	0.0625	M1 0C1 0.5523 0.5523 1 0 1C-0.5523 1 -1 0.5523 -1 0C-1 -0.5523 -0.5523 -1 0 -1C0.5523 -1 1 -0.5523 1 0Z
+
+component	CIRCUIT	52	NLRel	RELUCTANCE	Nonlinear Reluctance
+terminal	in	visible	0	-2	RELUCTANCE	
+terminal	out	hidden	0	0	RELUCTANCE	
+terminal	out	visible	0	2	RELUCTANCE	
+parameter	isNonlinear	-1	BOOLEAN		true	isNonlinear	If true, use nonlinear characteristic of circuit component
+line	foreground	0.0625	M0 2L0 -2
+area	background	M-0.3125 -1L0.375 -1L0.375 1L-0.3125 1L-0.3125 -1Z
+line	foreground	0.0625	M-0.3125 -1L0.375 -1L0.375 1L-0.3125 1L-0.3125 -1Z
+line	foreground	0.0625	M-0.5625 -0.5625L0.5625 0.5625
+
+component	CIRCUIT	53	VCVS	LK	Controlled Voltage Source (AC)
+terminal	in	visible	-2	-1	LK	
+terminal	in	visible	-2	1	LK	
+terminal	out	visible	0	-2	LK	
+terminal	out	visible	0	2	LK	
+line	foreground	0.0625	M0 -2L0 2
+line	foreground	0.0625	M-2 -1L-1 -1
+line	foreground	0.0625	M-1 -1L-0.5 -0.5
+line	foreground	0.0625	M-2 1L-1 1
+line	foreground	0.0625	M-1 1L-0.5 0.5
+area	background	M0 -1L0.75 0L0 1L-0.75 0Z
+line	foreground	0.0625	M0 -1L0.75 0L0 1L-0.75 0Z
+text	start	-1.5	-1.125	+
+text	start	-1.5	0.875	−
+text	start	-0.25	0	+
+text	start	-0.25	0.5	−
+text	start	1	0	E
+
+component	CIRCUIT	54	VCCS	LK	Controlled Current Source (AC)
+terminal	in	visible	-2	-1	LK	
+terminal	in	visible	-2	1	LK	
+terminal	out	visible	0	2	LK	
+terminal	out	visible	0	-2	LK	
+line	foreground	0.0625	M0 -2L0 2
+line	foreground	0.0625	M-2 -1L-1 -1
+line	foreground	0.0625	M-1 -1L-0.5 -0.5
+line	foreground	0.0625	M-2 1L-1 1
+line	foreground	0.0625	M-1 1L-0.5 0.5
+area	background	M0 -1L0.75 0L0 1L-0.75 0Z
+line	foreground	0.0625	M0 -1L0.75 0L0 1L-0.75 0Z
+line	foreground	0.0625	M0 0.5L0 -0.3125
+line	foreground	0.0625	M0 -0.3125L-0.125 0
+line	foreground	0.0625	M0 -0.3125L0.125 0
+text	start	-1.5	-1.125	+
+text	start	-1.5	0.875	−
+text	start	1	0	G
+
+component	CIRCUIT	55	TLINE	LK	Transmission Line (AC)
+terminal	in	visible	-2	-1	LK	
+terminal	in	visible	-2	1	LK	
+terminal	out	visible	2	-1	LK	
+terminal	out	visible	2	1	LK	
+line	foreground	0.0625	M-2 -1L-1 -1
+line	foreground	0.0625	M1 -1L2 -1
+line	foreground	0.0625	M-2 1L-1 1
+line	foreground	0.0625	M1 1L2 1
+area	background	M-1 -1L1 -1L1 1L-1 1L-1 -1Z
+line	foreground	0.0625	M-1 -1L1 -1L1 1L-1 1L-1 -1Z
+text	start	-0.25	0.25	T
+
+component	CONTROL	1	VOLT	CONTROL	Voltage Measurement [V]
+terminal	out	visible	2	0	CONTROL	
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	0	-0.1	VOLT
+
+component	CONTROL	2	AMP	CONTROL	Current Measurement [A]
+terminal	out	visible	2	0	CONTROL	
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	0	-0.1	AMP
+
+component	CONTROL	3	CONST	CONTROL	Constant value
+terminal	out	visible	2	0	CONTROL	
+parameter	constantValue	0	NUMBER		1.0	const	Constant value
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	0	-0.1	CONST
+
+component	CONTROL	4	SIGNAL	CONTROL	Signal Source
+terminal	out	visible	2	0	CONTROL	
+parameter	typQuelle	0	CHOICE		QUELLE_RECHTECK	type	Signal source tpye: Sinus: 0, Triangle: 1, Rectangle: 2, Random: 3, Import: 4
+parameter	amplitudeAC	1	NUMBER		10.0	amplMAX	Peak amplitude (sinus/triangle/rect)
+parameter	frequenz	2	NUMBER	Hz	50.0	f	frequency
+parameter	anteilDC	3	NUMBER		0.0	offset	offset of waveform from zero
+parameter	phase	4	NUMBER		0.0	phase	signal phase delay (degrees)
+parameter	tastverhaeltnis	5	NUMBER		0.5	d	duty ratio
+parameter	useExternal	6	BOOLEAN		false	useExternal	If true (=1), external terminals are used for parameter input
+parameter	displayDetails	7	BOOLEAN		false	display	If true (=1), more information is shown at the control block
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	0	-0.1	RECT
+
+component	CONTROL	5	SCOPE	CONTROL	Scope
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	in	visible	-2	2	CONTROL	
+parameter	tn	-1	INTEGER		3	numberInputTerminals	The number of input terminals of this component.
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M-2 2L0 2
+area	background	M-0.5 -0.5L0.5 -0.5L0.5 2.5L-0.5 2.5L-0.5 -0.5Z
+line	foreground	0.0625	M-0.5 -0.5L0.5 -0.5L0.5 2.5L-0.5 2.5L-0.5 -0.5Z
+line	foreground	0.0625	M-0.375 -0.25L0.375 -0.25L0.375 2.25L-0.375 2.25L-0.375 -0.25Z
+area	#ff0000	M0 -1.25L0.25 -0.6875L-0.25 -0.6875Z
+area	#ff0000	M0 3.25L0.25 2.6875L-0.25 2.6875Z
+
+component	CONTROL	6	GATE	CONTROL	Gate Control
+terminal	in	visible	-2	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	0	-0.1	GATE
+
+component	CONTROL	7	GAIN	CONTROL	GAIN
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	k	0	NUMBER		1.0	r0	GAIN
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	P
+
+component	CONTROL	8	PT1	CONTROL	PT1
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	T	0	NUMBER		1.0	T	time constant
+parameter	a1	1	NUMBER		1.0	a1	GAIN
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	PT1
+
+component	CONTROL	9	PT2	CONTROL	PT2
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	T	0	NUMBER		1.0	T	time constant
+parameter	a1	1	NUMBER		1.0	a1	GAIN
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	PT2
+
+component	CONTROL	10	PI	CONTROL	PI
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	r0	0	NUMBER		-1.0	r0	GAIN
+parameter	a1	1	NUMBER	1/sec	-1.0	a1	integrator coefficient
+parameter	T_Value	-1	NUMBER	sec	1.0	T	time constant
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	PI
+
+component	CONTROL	11	HYS	CONTROL	Hysteresis
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	h	0	NUMBER		-1.0	h	hysteresis threshold (1 if input>=h, -1 otherwise)
+parameter	useExternal	1	BOOLEAN		false	external	If true (=1), external terminals are used for parameter input
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	HYS
+
+component	CONTROL	12	ADD	CONTROL	Addition
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	anzXIN	-1	INTEGER		2	numberInputTerminals	The number of input terminals of this component.
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	ADD
+
+component	CONTROL	13	SUB	CONTROL	Subtraction
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	anzXIN	-1	INTEGER		2	numberInputTerminals	The number of input terminals of this component.
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	SUB
+
+component	CONTROL	14	MUL	CONTROL	Multiplication
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	anzXIN	-1	INTEGER		2	numberInputTerminals	The number of input terminals of this component.
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	MUL
+
+component	CONTROL	15	DIV	CONTROL	Division
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	DIV
+
+component	CONTROL	16	TEMP	CONTROL	Temperature Measurement
+terminal	out	visible	2	0	CONTROL	
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	0	-0.1	TEMP
+
+component	CONTROL	17	FLOW	CONTROL	Heatflow Measurement [W]
+terminal	out	visible	2	0	CONTROL	
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	0	-0.1	FLOW
+
+component	CONTROL	18	NOT	CONTROL	NOT
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	NOT
+
+component	CONTROL	19	AND	CONTROL	AND
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	anzXIN	-1	INTEGER		2	numberInputTerminals	The number of input terminals of this component.
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	AND
+
+component	CONTROL	20	OR	CONTROL	OR
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	anzXIN	-1	INTEGER		2	numberInputTerminals	The number of input terminals of this component.
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	OR
+
+component	CONTROL	21	XOR	CONTROL	XOR
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	XOR
+
+component	CONTROL	22	ToEXT	CONTROL	Export Data to Simulink
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	in	visible	-2	2	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M-2 2L0 2
+area	background	M-0.25 -0.25L0.3125 -0.25L0.3125 2.75L-0.25 2.75L-0.25 -0.25Z
+line	foreground	0.0625	M-0.25 -0.25L0.3125 -0.25L0.3125 2.75L-0.25 2.75L-0.25 -0.25Z
+line	foreground	0.0625	M1.5 1L1.5 1.375L2 1.1875Z
+line	foreground	0.0625	M0.25 1.1875L2 1.1875
+text	start	0.5	0.8125	To
+text	start	0.5	2.3125	EXTERN
+
+component	CONTROL	23	FromEXT	CONTROL	Import Data from Simulink
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-0.375 -0.375L0.375 -0.375L0.375 0.625L-0.375 0.625L-0.375 -0.375Z
+line	foreground	0.0625	M-0.375 -0.375L0.375 -0.375L0.375 0.625L-0.375 0.625L-0.375 -0.375Z
+line	foreground	0.0625	M-0.875 -0.125L-0.875 0.25L-0.375 0.0625Z
+line	foreground	0.0625	M-0.375 0.0625L-3.5 0.0625
+text	start	-3.5	-0.25	From
+text	start	-3.5	1.1875	EXTERN
+text	start	1.5	0.375	1
+text	start	-3.5	2.1875	name
+
+component	CONTROL	25	DELAY	CONTROL	Delay
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	tDelay	0	NUMBER	sec	1.0E-5	T	delay input by specified time in seconds
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	DEL
+
+component	CONTROL	26	SHLD	CONTROL	Sample-Hold
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	S-H
+
+component	CONTROL	27	LIMIT	CONTROL	Limiter
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	minLimit	0	NUMBER		-1.0	min	lower limit
+parameter	maxLimit	1	NUMBER		1.0	max	upper limit
+parameter	useExternal	2	BOOLEAN		false	useExternal	If true (=1), external terminals are used for parameter input
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	LIM
+
+component	CONTROL	29	PD	CONTROL	PD
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	a1	0	NUMBER		1.0	a1	differentiator coefficient
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	PD
+
+component	CONTROL	32	ABS	CONTROL	Absolute
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	ABS
+
+component	CONTROL	33	ROUND	CONTROL	Round
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	RND
+
+component	CONTROL	34	SIN	CONTROL	SIN
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	SIN
+
+component	CONTROL	35	ASIN	CONTROL	ASIN
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	ASIN
+
+component	CONTROL	36	COS	CONTROL	COS
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	COS
+
+component	CONTROL	37	ACOS	CONTROL	ACOS
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	ACOS
+
+component	CONTROL	38	TAN	CONTROL	TAN
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	TAN
+
+component	CONTROL	39	ATAN	CONTROL	ATAN
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	ATAN
+
+component	CONTROL	40	EXP	CONTROL	EXP
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	EXP
+
+component	CONTROL	41	LN	CONTROL	LN
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	LN
+
+component	CONTROL	42	SQR	CONTROL	Square
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	SQR
+
+component	CONTROL	43	SQRT	CONTROL	SQRT
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	SQRT
+
+component	CONTROL	44	POW	CONTROL	POW
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	POW
+
+component	CONTROL	45	GE	CONTROL	Greater-Equal (>=)
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	GE
+
+component	CONTROL	46	GT	CONTROL	Greater (>)
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	GT
+
+component	CONTROL	47	EQ	CONTROL	Equal (==)
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	EQ
+
+component	CONTROL	48	NE	CONTROL	Not Equal (!=)
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	NE
+
+component	CONTROL	49	MIN	CONTROL	Minimum
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	anzXIN	-1	INTEGER		2	numberInputTerminals	The number of input terminals of this component.
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	MIN
+
+component	CONTROL	50	MAX	CONTROL	Maximum
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	anzXIN	-1	INTEGER		2	numberInputTerminals	The number of input terminals of this component.
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	MAX
+
+component	CONTROL	51	SGN	CONTROL	Signum function
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	SGN
+
+component	CONTROL	53	COUNTER	CONTROL	Counter
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	CNT
+
+component	CONTROL	58	TIME	CONTROL	Simulation Time
+terminal	out	visible	2	0	CONTROL	
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	0	-0.1	TIME
+
+component	CONTROL	59	SPARSEMATRIX	CONTROL	Sparse control
+terminal	in	visible	-2	0	CONTROL	fp
+terminal	in	visible	-2	1	CONTROL	uN1
+terminal	in	visible	-2	2	CONTROL	uN2
+terminal	in	visible	-2	3	CONTROL	uN2
+terminal	in	visible	-2	4	CONTROL	uNmax
+terminal	in	visible	-2	5	CONTROL	uLmax
+terminal	in	visible	-2	6	CONTROL	ufL
+terminal	in	visible	-2	7	CONTROL	phi2
+terminal	out	visible	2	0	CONTROL	s1+
+terminal	out	visible	2	1	CONTROL	s2+
+terminal	out	visible	2	2	CONTROL	s3+
+terminal	out	visible	2	3	CONTROL	s1-
+terminal	out	visible	2	4	CONTROL	s2-
+terminal	out	visible	2	5	CONTROL	s3-
+terminal	out	visible	2	6	CONTROL	sA
+terminal	out	visible	2	7	CONTROL	sB
+terminal	out	visible	2	8	CONTROL	sC
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M-2 2L0 2
+line	foreground	0.0625	M-2 3L0 3
+line	foreground	0.0625	M-2 4L0 4
+line	foreground	0.0625	M-2 5L0 5
+line	foreground	0.0625	M-2 6L0 6
+line	foreground	0.0625	M-2 7L0 7
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+line	foreground	0.0625	M2 1L1.3125 0.75L1.3125 1.25Z
+line	foreground	0.0625	M2 2L1.3125 1.75L1.3125 2.25Z
+line	foreground	0.0625	M2 3L1.3125 2.75L1.3125 3.25Z
+line	foreground	0.0625	M2 4L1.3125 3.75L1.3125 4.25Z
+line	foreground	0.0625	M2 5L1.3125 4.75L1.3125 5.25Z
+line	foreground	0.0625	M2 6L1.3125 5.75L1.3125 6.25Z
+line	foreground	0.0625	M2 7L1.3125 6.75L1.3125 7.25Z
+line	foreground	0.0625	M2 8L1.3125 7.75L1.3125 8.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 8.5L-1.5 8.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 8.5L-1.5 8.5L-1.5 -0.5Z
+
+component	CONTROL	60	CISPR16	CONTROL	EMI Test Receiver
+terminal	in	visible	-2	0	CONTROL	
+parameter	showName	-1	BOOLEAN		true	showName	display component name in circuit sheet
+parameter	calcPeak	-1	BOOLEAN		true	calcPeak	consider the peak calculation
+parameter	calcQPeak	-1	BOOLEAN		true	quasiPeak	consider the quasi-peak calculation
+parameter	filterThreshold	-1	NUMBER		0.5	filterThreshold	Strength of frequency selection filter - 0: off, 1: strong filtering
+parameter	calcAverage	-1	BOOLEAN		false	average	consider the average calculation
+parameter	useBlackman	-1	BOOLEAN		true	useBlackman	use a blackman window for filtering
+parameter	showRMS	-1	BOOLEAN		true	showRMS	show outputs as RMS values
+parameter	maxFreq	-1	NUMBER	Hz	2000000.0	maximumFrequency	Maximum frequency to consider in calculation
+parameter	minFreq	-1	NUMBER	Hz	9000.0	minimumFrequency	Minimum frequency to consider in calculation
+parameter	automaticQPSelection	-1	BOOLEAN		true	autoQPSelection	Detect QP frequencies automatically.
+parameter	QPinterval	-1	NUMBER	Hz	9000.0	QPinterval	Selection of QP frequency calculation interval.
+line	foreground	0.0625	M-2 0L0 0
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.3125 -0.3125L0.3125 -0.3125L0.3125 1.3125L-1.3125 1.3125L-1.3125 -0.3125Z
+line	foreground	0.0625	M-1.1875 1.0625L0.1875 1.0625
+line	foreground	0.0625	M-1.0625 -0.1875L-1.0625 1.1875
+line	foreground	0.0625	M-0.9375 0.0625L-0.5 0.0625L-0.5 0.3125L0.0625 0.3125
+line	foreground	0.0625	M-0.9375 0.5625L-0.5 0.8125L-0.0625 0.8125L-0.0625 0.5625L0.0625 0.5625
+
+component	CONTROL	61	JAVA	CONTROL	Java-Function
+terminal	in	visible	-2	-1	CONTROL	
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	2	-1	CONTROL	
+terminal	out	visible	2	0	CONTROL	
+parameter	anzXIN	-1	INTEGER		3	numberInputTerminals	The number of input terminals of this component.
+parameter	anzYOUT	-1	INTEGER		2	numberOutputTerminals	The number of output terminals of this component.
+parameter	showName	-1	BOOLEAN		true	showName	display component name in circuit sheet
+parameter	outputBusWidth	-1	INTEGER		1	outputBusWidth	Width of the output signal bus, can be used in combination with DEMUX.
+parameter	fixedBusEnabled	-1	BOOLEAN		true	fixedBusEnabled	Enable or disable fixed output bus width
+parameter	useMatrix	-1	BOOLEAN		false	useMatrix	display component name in circuit sheet
+line	foreground	0.0625	M-2 -1L0 -1
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M2 -1L1.3125 -1.25L1.3125 -0.75Z
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+area	#ffffff	M-1.375 -1.375L1.375 -1.375L1.375 1.625L-1.375 1.625L-1.375 -1.375Z
+line	foreground	0.0625	M-1.375 -1.375L1.375 -1.375L1.375 1.625L-1.375 1.625L-1.375 -1.375Z
+area	#ff0000	M-1 -2.1875L-0.75 -1.5625L-1.25 -1.5625Z
+area	#ff0000	M-1 2.375L-0.75 1.75L-1.25 1.75Z
+area	#ff0000	M1 -2.1875L1.25 -1.5625L0.75 -1.5625Z
+area	#ff0000	M1 2.375L1.25 1.75L0.75 1.75Z
+text	center	0	-0.175	JAVA
+
+component	CONTROL	62	VIEWMOT	CONTROL	Machine-Internal
+terminal	out	visible	2	0	CONTROL	
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	0	-0.1	DRIVE
+
+component	CONTROL	63	SV	CONTROL	Space Vector Diagram
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	in	visible	-2	2	CONTROL	
+terminal	in	visible	-2	3	CONTROL	
+terminal	in	visible	-2	4	CONTROL	
+terminal	in	visible	-2	5	CONTROL	
+terminal	in	visible	-2	6	CONTROL	
+terminal	in	visible	-2	7	CONTROL	
+terminal	in	visible	-2	8	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M-2 2L0 2
+line	foreground	0.0625	M-2 3L0 3
+line	foreground	0.0625	M-2 4L0 4
+line	foreground	0.0625	M-2 5L0 5
+line	foreground	0.0625	M-2 6L0 6
+line	foreground	0.0625	M-2 7L0 7
+line	foreground	0.0625	M-2 8L0 8
+area	background	M-0.375 -0.375L0.625 -0.375L0.625 8.625L-0.375 8.625L-0.375 -0.375Z
+line	foreground	0.0625	M-0.375 -0.375L0.625 -0.375L0.625 8.625L-0.375 8.625L-0.375 -0.375Z
+line	foreground	0.0625	M-0.375 -0.1875L-0.1875 -0.1875L-0.1875 2.1875L-0.375 2.1875L-0.375 -0.1875Z
+line	foreground	0.0625	M-0.375 2.8125L-0.1875 2.8125L-0.1875 5.1875L-0.375 5.1875L-0.375 2.8125Z
+line	foreground	0.0625	M-0.375 5.8125L-0.1875 5.8125L-0.1875 8.1875L-0.375 8.1875L-0.375 5.8125Z
+
+component	CONTROL	64	INT	CONTROL	Integrator
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	a1	0	NUMBER		1.0	a1	integrator coefficient
+parameter	y0	1	NUMBER		0.0	y0	initial value
+parameter	min	2	NUMBER		-1.0	min	lower limit
+parameter	max	3	NUMBER		1.0	max	upper limit
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 1.5L-1.5 1.5L-1.5 -0.5Z
+text	center	-0.5	0.3	INT
+
+component	CONTROL	65	ABCDQ	CONTROL	abc>>dq transformation
+terminal	in	visible	-2	0	CONTROL	a
+terminal	in	visible	-2	1	CONTROL	b
+terminal	in	visible	-2	2	CONTROL	c
+terminal	in	visible	-2	3	CONTROL	th
+terminal	out	visible	1	0	CONTROL	d
+terminal	out	visible	1	1	CONTROL	q
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M-2 2L0 2
+line	foreground	0.0625	M-2 3L0 3
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+line	foreground	0.0625	M1 1L0.3125 0.75L0.3125 1.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 3.5L-1.5 3.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 3.5L-1.5 3.5L-1.5 -0.5Z
+
+component	CONTROL	66	DQABC	CONTROL	dq>>abc transformation
+terminal	in	visible	-2	0	CONTROL	d
+terminal	in	visible	-2	1	CONTROL	q
+terminal	in	visible	-2	2	CONTROL	th
+terminal	out	visible	1	0	CONTROL	a
+terminal	out	visible	1	1	CONTROL	b
+terminal	out	visible	1	2	CONTROL	c
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M-2 2L0 2
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+line	foreground	0.0625	M1 1L0.3125 0.75L0.3125 1.25Z
+line	foreground	0.0625	M1 2L0.3125 1.75L0.3125 2.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 2.5L-1.5 2.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 2.5L-1.5 2.5L-1.5 -0.5Z
+
+component	CONTROL	72	THYRISTOR_CONTROL	CONTROL	Thyristor Control
+terminal	in	visible	-2	0	CONTROL	alpha
+terminal	in	visible	-2	1	CONTROL	sync
+terminal	out	visible	2	0	CONTROL	
+terminal	out	visible	2	1	CONTROL	
+terminal	out	visible	2	2	CONTROL	
+terminal	out	visible	2	3	CONTROL	
+terminal	out	visible	2	4	CONTROL	
+terminal	out	visible	2	5	CONTROL	
+parameter	onTime	-1	NUMBER		0.004	ontime	Gate on-time (sec)
+parameter	initFreq	-1	NUMBER		50.0	initf	Initial Frequency (Hz)
+parameter	phaseShift	-1	NUMBER		30.0	phase	Phase-shift in degrees
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+line	foreground	0.0625	M2 1L1.3125 0.75L1.3125 1.25Z
+line	foreground	0.0625	M2 2L1.3125 1.75L1.3125 2.25Z
+line	foreground	0.0625	M2 3L1.3125 2.75L1.3125 3.25Z
+line	foreground	0.0625	M2 4L1.3125 3.75L1.3125 4.25Z
+line	foreground	0.0625	M2 5L1.3125 4.75L1.3125 5.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 5.5L-1.5 5.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 5.5L-1.5 5.5L-1.5 -0.5Z
+text	center	0	1.9	THYR\nCTRL
+
+component	CONTROL	73	UZI	CONTROL	U-Z*i Diagram
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	in	visible	-2	2	CONTROL	
+terminal	in	visible	-2	3	CONTROL	
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M-2 2L0 2
+line	foreground	0.0625	M-2 3L0 3
+area	background	M-0.375 -0.375L0.375 -0.375L0.375 3.625L-0.375 3.625L-0.375 -0.375Z
+line	foreground	0.0625	M-0.375 -0.375L0.375 -0.375L0.375 3.625L-0.375 3.625L-0.375 -0.375Z
+line	foreground	0.0625	M-0.375 -0.1875L-0.1875 -0.1875L-0.1875 1.1875L-0.375 1.1875L-0.375 -0.1875Z
+line	foreground	0.0625	M-0.375 1.8125L-0.1875 1.8125L-0.1875 3.1875L-0.375 3.1875L-0.375 1.8125Z
+
+component	CONTROL	74	TF	CONTROL	Transfer Function H(s)
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	polynomMode	-1	BOOLEAN		false	usePolynoms	If true use polynom representation of H(s), else use Poles/Zeros.
+parameter	useInitState	-1	BOOLEAN		false	useInitState	If true, the saved intial state is used at simulation start.
+parameter	constant	-1	NUMBER		1.0	gain	GAIN
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	H(s)
+
+component	CONTROL	75	DataExport	CONTROL	Data export to file
+parameter	printHeader	-1	BOOLEAN		true	printHeader	If true, print header information into data file
+parameter	transposeData	-1	BOOLEAN		false	transposeData	If true, exchange output rows/columns (transposition)
+parameter	skipDataPoints	-1	INTEGER		1	skipDataPoints	If number > 1, every n'th data point is used (and (n-1)th are skipped) when saving the data to a file.
+parameter	significantDigits	-1	INTEGER		4	significantDigits	Determines the number of digits written to the file for every data point. Reducing this value decreases the output file size, but also reduces data accuracy.
+parameter	filename	-1	TEXT		data.txt	fileName	Filename:
+area	background	M-3.5 -0.5L2.5 -0.5L2.5 2.5L-3.5 2.5L-3.5 -0.5Z
+line	foreground	0.0625	M-3.5 -0.5L2.5 -0.5L2.5 2.5L-3.5 2.5L-3.5 -0.5Z
+text	center	-0.5	0.7	data.txt\nwaiting
+
+component	CONTROL	76	PMSM_CTRL	CONTROL	PMSM controller
+terminal	in	visible	-3	0	CONTROL	i_r
+terminal	in	visible	-3	1	CONTROL	i_s
+terminal	in	visible	-3	2	CONTROL	omega
+terminal	in	visible	-3	3	CONTROL	phi
+terminal	in	visible	-3	4	CONTROL	n*
+terminal	in	visible	-3	5	CONTROL	pi_nk
+terminal	in	visible	-3	6	CONTROL	pi_nt
+terminal	in	visible	-3	7	CONTROL	pi_n_lim
+terminal	in	visible	-3	8	CONTROL	pi_ik
+terminal	in	visible	-3	9	CONTROL	pi_it
+terminal	in	visible	-3	10	CONTROL	pi_i_lim
+terminal	in	visible	-3	11	CONTROL	fP
+terminal	out	visible	3	0	CONTROL	v_alpha
+terminal	out	visible	3	1	CONTROL	v_beta
+terminal	out	visible	3	2	CONTROL	v_q*
+terminal	out	visible	3	3	CONTROL	v_d*
+terminal	out	visible	3	4	CONTROL	i_q*
+terminal	out	visible	3	5	CONTROL	i_d*
+terminal	out	visible	3	6	CONTROL	i_q
+terminal	out	visible	3	7	CONTROL	i_d
+line	foreground	0.0625	M-3 0L0 0
+line	foreground	0.0625	M-3 1L0 1
+line	foreground	0.0625	M-3 2L0 2
+line	foreground	0.0625	M-3 3L0 3
+line	foreground	0.0625	M-3 4L0 4
+line	foreground	0.0625	M-3 5L0 5
+line	foreground	0.0625	M-3 6L0 6
+line	foreground	0.0625	M-3 7L0 7
+line	foreground	0.0625	M-3 8L0 8
+line	foreground	0.0625	M-3 9L0 9
+line	foreground	0.0625	M-3 10L0 10
+line	foreground	0.0625	M-3 11L0 11
+line	foreground	0.0625	M3 0L2.3125 -0.25L2.3125 0.25Z
+line	foreground	0.0625	M3 1L2.3125 0.75L2.3125 1.25Z
+line	foreground	0.0625	M3 2L2.3125 1.75L2.3125 2.25Z
+line	foreground	0.0625	M3 3L2.3125 2.75L2.3125 3.25Z
+line	foreground	0.0625	M3 4L2.3125 3.75L2.3125 4.25Z
+line	foreground	0.0625	M3 5L2.3125 4.75L2.3125 5.25Z
+line	foreground	0.0625	M3 6L2.3125 5.75L2.3125 6.25Z
+line	foreground	0.0625	M3 7L2.3125 6.75L2.3125 7.25Z
+area	background	M-2.5 -0.5L2.5 -0.5L2.5 11.5L-2.5 11.5L-2.5 -0.5Z
+line	foreground	0.0625	M-2.5 -0.5L2.5 -0.5L2.5 11.5L-2.5 11.5L-2.5 -0.5Z
+text	center	0	4.3	PMSM\nCTRL
+
+component	CONTROL	77	PMSM_MOD	CONTROL	PMSM modulator
+terminal	in	visible	-2	0	CONTROL	Ua
+terminal	in	visible	-2	1	CONTROL	Ub
+terminal	in	visible	-2	2	CONTROL	Uc
+terminal	in	visible	-2	3	CONTROL	Uref
+terminal	out	visible	2	0	CONTROL	gRm
+terminal	out	visible	2	1	CONTROL	gSm
+terminal	out	visible	2	2	CONTROL	gTm
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M-2 2L0 2
+line	foreground	0.0625	M-2 3L0 3
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+line	foreground	0.0625	M2 1L1.3125 0.75L1.3125 1.25Z
+line	foreground	0.0625	M2 2L1.3125 1.75L1.3125 2.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 3.5L-1.5 3.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 3.5L-1.5 3.5L-1.5 -0.5Z
+text	center	0	1.1	PMSM\nMOD
+
+component	CONTROL	78	CONTROL_TERMINAL	CONTROL	Control Terminal
+terminal	in	visible	0	0	CONTROL	
+terminal	out	hidden	0	0	CONTROL	
+line	foreground	0.0625	M0 0L0 0
+area	background	M0.5 -0.0312C0.5 0.2622 0.2622 0.5 -0.0312 0.5C-0.3247 0.5 -0.5625 0.2622 -0.5625 -0.0312C-0.5625 -0.3247 -0.3247 -0.5625 -0.0312 -0.5625C0.2622 -0.5625 0.5 -0.3247 0.5 -0.0312Z
+area	foreground	M0.25 -0.0312C0.25 0.1241 0.1241 0.25 -0.0312 0.25C-0.1866 0.25 -0.3125 0.1241 -0.3125 -0.0312C-0.3125 -0.1866 -0.1866 -0.3125 -0.0312 -0.3125C0.1241 -0.3125 0.25 -0.1866 0.25 -0.0312Z
+
+component	CONTROL	79	MMF_MEAS	CONTROL	MMF Measurement [A]
+terminal	out	visible	2	0	CONTROL	
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	0	-0.1	MMF
+
+component	CONTROL	80	FLUX	CONTROL	Flux Measurement [Wb]
+terminal	out	visible	2	0	CONTROL	
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	0	-0.1	FLUX
+
+component	CONTROL	81	GLOBAL_CONTROL	CONTROL	Global Control Terminal
+terminal	in	visible	0	0	CONTROL	
+line	foreground	0.0625	M0 0L0 0
+area	background	M-0.5 -0.5L0.5625 -0.5L0.5625 0.5625L-0.5 0.5625L-0.5 -0.5Z
+area	foreground	M0.3125 0.0312C0.3125 0.1866 0.1866 0.3125 0.0312 0.3125C-0.1241 0.3125 -0.25 0.1866 -0.25 0.0312C-0.25 -0.1241 -0.1241 -0.25 0.0312 -0.25C0.1866 -0.25 0.3125 -0.1241 0.3125 0.0312Z
+
+component	CONTROL	82	SDFT	CONTROL	SDFT
+terminal	in	visible	-2	0	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+parameter	anzXIN	-1	INTEGER		1	numberInputTerminals	The number of input terminals of this component.
+parameter	windowSpan	-1	NUMBER	sec	1.0E-5	T	averaging time
+parameter	freq_1	-1	NUMBER	Hz	500.0	F1	Frequeny in Hz for a sliding discrete fourier calculation.
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+area	background	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L0.5 -0.5L0.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	-0.5	-0.1	SDFT
+
+component	CONTROL	84	MUX	CONTROL	Control MUX
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	in	visible	-2	2	CONTROL	
+terminal	out	visible	2	1	CONTROL	
+parameter	tn	-1	INTEGER		3	numberInputTerminals	The number of input terminals of this component.
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M-2 2L0 2
+line	foreground	0.0625	M2 1L1.3125 0.75L1.3125 1.25Z
+area	background	M-0.25 -0.25L0.3125 -0.25L0.3125 2.75L-0.25 2.75L-0.25 -0.25Z
+line	foreground	0.0625	M-0.25 -0.25L0.3125 -0.25L0.3125 2.75L-0.25 2.75L-0.25 -0.25Z
+line	foreground	0.0625	M0.25 1L1.375 1
+
+component	CONTROL	85	DEMUX	CONTROL	Control DEMUX
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	1	0	CONTROL	
+terminal	out	visible	1	1	CONTROL	
+terminal	out	visible	1	2	CONTROL	
+parameter	tn	-1	INTEGER		3	numberOutputTerminals	The number of output terminals of this component.
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M1 0L0.3125 -0.25L0.3125 0.25Z
+line	foreground	0.0625	M1 1L0.3125 0.75L0.3125 1.25Z
+line	foreground	0.0625	M1 2L0.3125 1.75L0.3125 2.25Z
+area	background	M-0.375 -0.375L0.375 -0.375L0.375 2.625L-0.375 2.625L-0.375 -0.375Z
+line	foreground	0.0625	M-0.375 -0.375L0.375 -0.375L0.375 2.625L-0.375 2.625L-0.375 -0.375Z
+
+component	CONTROL	86	CTRL_DEBUG	CONTROL	Control Debugger
+terminal	in	visible	-4	0	CONTROL	1
+terminal	in	visible	-4	1	CONTROL	2
+terminal	in	visible	-4	2	CONTROL	3
+terminal	in	visible	-4	3	CONTROL	Trig
+line	foreground	0.0625	M-4 0L0 0
+line	foreground	0.0625	M-4 1L0 1
+line	foreground	0.0625	M-4 2L0 2
+line	foreground	0.0625	M-4 3L0 3
+area	background	M-3.5 -0.5L2.5 -0.5L2.5 3.5L-3.5 3.5L-3.5 -0.5Z
+line	foreground	0.0625	M-3.5 -0.5L2.5 -0.5L2.5 3.5L-3.5 3.5L-3.5 -0.5Z
+text	center	-0.5	1.1	CTRL_DEBUG
+
+component	CONTROL	87	ANALYSIS	CONTROL	Small signal analysis
+terminal	in	visible	-4	0	CONTROL	measure
+terminal	in	visible	-4	1	CONTROL	signal
+terminal	out	visible	3	0	CONTROL	out
+parameter	Amplitude	-1	NUMBER		0.005	Ampl	Amplitude of excitation small signal
+parameter	StartFreq	-1	NUMBER	Hz	50.0	fBase	Fundamental frequency of analysis
+parameter	EndFreq	-1	NUMBER	Hz	10000.0	fMax	Maximum frequency of analysis
+parameter	signalTypeNew	-1	CHOICE		RECTANGLE	shape	signalType
+parameter	addOutput	-1	BOOLEAN		false	addOutput	If true, use nonlinear characteristic of circuit component
+line	foreground	0.0625	M-4 0L0 0
+line	foreground	0.0625	M-4 1L0 1
+line	foreground	0.0625	M3 0L2.3125 -0.25L2.3125 0.25Z
+area	background	M-3.5 -0.5L2.5 -0.5L2.5 1.5L-3.5 1.5L-3.5 -0.5Z
+line	foreground	0.0625	M-3.5 -0.5L2.5 -0.5L2.5 1.5L-3.5 1.5L-3.5 -0.5Z
+text	center	-0.5	0.3	SSA
+
+component	CONTROL	88	C DLL	CONTROL	C/C++ Function
+terminal	in	visible	-2	-1	CONTROL	
+terminal	in	visible	-2	0	CONTROL	
+terminal	in	visible	-2	1	CONTROL	
+terminal	out	visible	2	-1	CONTROL	
+terminal	out	visible	2	0	CONTROL	
+parameter	nativeCLibrary	-1	TEXT		null	nativeLib	Native Library
+parameter	nativeCLibraries	-1	TEXT		null	nativeLibs	Native Libraries
+line	foreground	0.0625	M-2 -1L0 -1
+line	foreground	0.0625	M-2 0L0 0
+line	foreground	0.0625	M-2 1L0 1
+line	foreground	0.0625	M2 -1L1.3125 -1.25L1.3125 -0.75Z
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+area	background	M-1.375 -1.375L1.375 -1.375L1.375 1.625L-1.375 1.625L-1.375 -1.375Z
+line	foreground	0.0625	M-1.375 -1.375L1.375 -1.375L1.375 1.625L-1.375 1.625L-1.375 -1.375Z
+area	#ff0000	M-1 -2.1875L-0.75 -1.5625L-1.25 -1.5625Z
+area	#ff0000	M-1 2.375L-0.75 1.75L-1.25 1.75Z
+area	#ff0000	M1 -2.1875L1.25 -1.5625L0.75 -1.5625Z
+area	#ff0000	M1 2.375L1.25 1.75L0.75 1.75Z
+text	center	0	-0.175	C DLL
+
+component	CONTROL	4	FILE	CONTROL	Data from File
+terminal	out	visible	2	0	CONTROL	
+parameter	typQuelle	0	CHOICE		QUELLE_IMPORT	type	Signal source tpye: Sinus: 0, Triangle: 1, Rectangle: 2, Random: 3, Import: 4
+parameter	amplitudeAC	1	NUMBER		10.0	amplMAX	Peak amplitude (sinus/triangle/rect)
+parameter	frequenz	2	NUMBER	Hz	50.0	f	frequency
+parameter	anteilDC	3	NUMBER		0.0	offset	offset of waveform from zero
+parameter	phase	4	NUMBER		0.0	phase	signal phase delay (degrees)
+parameter	tastverhaeltnis	5	NUMBER		0.5	d	duty ratio
+parameter	useExternal	6	BOOLEAN		false	useExternal	If true (=1), external terminals are used for parameter input
+parameter	displayDetails	7	BOOLEAN		false	display	If true (=1), more information is shown at the control block
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	0	-0.1	FILE
+
+component	CONTROL	4	RANDOM	CONTROL	Random Walk
+terminal	out	visible	2	0	CONTROL	
+parameter	typQuelle	0	CHOICE		QUELLE_RANDOM	type	Signal source tpye: Sinus: 0, Triangle: 1, Rectangle: 2, Random: 3, Import: 4
+parameter	amplitudeAC	1	NUMBER		10.0	amplMAX	Peak amplitude (sinus/triangle/rect)
+parameter	frequenz	2	NUMBER	Hz	50.0	f	frequency
+parameter	anteilDC	3	NUMBER		0.0	offset	offset of waveform from zero
+parameter	phase	4	NUMBER		0.0	phase	signal phase delay (degrees)
+parameter	tastverhaeltnis	5	NUMBER		0.5	d	duty ratio
+parameter	useExternal	6	BOOLEAN		false	useExternal	If true (=1), external terminals are used for parameter input
+parameter	displayDetails	7	BOOLEAN		false	display	If true (=1), more information is shown at the control block
+line	foreground	0.0625	M2 0L1.3125 -0.25L1.3125 0.25Z
+area	background	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+line	foreground	0.0625	M-1.5 -0.5L1.5 -0.5L1.5 0.5L-1.5 0.5L-1.5 -0.5Z
+text	center	0	-0.1	RAND
+
+component	CONTROL	91	PROBE	CONTROL	Probe
+area	background	M-1.4375 -0.5L0.5 -0.5L0.5 0.5L-1.4375 0.5L-1.4375 -0.5Z
+line	foreground	0.0625	M-1.4375 -0.5L0.5 -0.5L0.5 0.5L-1.4375 0.5L-1.4375 -0.5Z
+text	center	-0.4688	-0.1	PROBE
+
+component	SPECIAL	27	SUBCIRCUIT	NONE	Subcircuit
+parameter	blockSizeX	-1	INTEGER		8	BlockSizeX	Horizontal dimension of the component block
+parameter	blockSizeY	-1	INTEGER		5	BlockSizeY	Vertical dimension of the component block
+parameter	worksheetSizeX	-1	INTEGER		50	SheetSizeX	Horizontal size of the subcircuit sheet
+parameter	worksheetSizeY	-1	INTEGER		40	SheetSizeY	Vertical size of the subcircuit sheet
+area	#ffffff	M-0.5 -0.5L7.5 -0.5L7.5 4.5L-0.5 4.5L-0.5 -0.5Z
+line	#808080	0.0625	M-0.5 -0.5L7.5 -0.5L7.5 4.5L-0.5 4.5L-0.5 -0.5Z
+
+component	SPECIAL	70	TEXT	CONTROL	Text Field
+parameter	title_string	-1	TEXT		Title	title	title text
+parameter	contents_string	-1	TEXT			contents	contents text
+parameter	hoehe	-1	NUMBER		2.0	height	Horizontal dimension of the component block
+parameter	box_breite	-1	NUMBER		5.0	width	Vertical dimension of the component block
+parameter	back_color	-1	COLOR		#f5f5f5	backColor	background color
+parameter	font_color	-1	COLOR		#505050	foColor	foreground color
+area	background	M-5 -2L1.625 -2L1.625 5.1875L-5 5.1875L-5 -2Z
+line	foreground	0.0625	M-5 -2L1.625 -2L1.625 5.1875L-5 5.1875L-5 -2Z
+text	start	-4.9375	-2	Title

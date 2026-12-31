@@ -30,6 +30,7 @@ This page only points to where things are. The code shows how they work, [ADRs](
 | Path | What |
 |------|------|
 | `io/` | Circuit file parsing, topology and import issues |
+| `catalog/` | Component catalog ([ADR-0046](adr/0046-web-frontend-beside-desktop.md)). The data is in `src/main/resources/gecko/core/catalog/components.txt`. |
 | `preparation/` | Circuit preparation and Headless readiness ([ADR-0001](adr/0001-circuit-preparation-admission.md), [ADR-0002](adr/0002-circuit-preparation-interface.md)) |
 | `simulation/` | Engine, Simulation session, Electrical time step, CONTROL runtime, periodic steady-state monitor ([ADR-0017](adr/0017-periodic-steady-state.md)), adaptive electrical sub-steps ([ADR-0018](adr/0018-adaptive-electrical-step.md)) |
 | `simulation/solver/` | Matrix solver and initial conditions |
@@ -56,6 +57,7 @@ The OpenAPI snapshot is [`docs/api/openapi.json`](api/openapi.json) (`scripts/sn
 | `src/test/java/gecko/systemtests/RegressionTest.java` | The 21 education circuits checked against their Golden references |
 | `src/test/resources/ipes/education/`, `src/test/resources/golden/` | Regression circuits and Golden references |
 | `src/test/java/gecko/systemtests/SimulinkCoreParityTest.java` | Core vs Legacy backend parity |
+| `src/test/java/gecko/geckocircuits/control/ComponentCatalogParityTest.java` | Component catalog vs desktop, for each component type. It also writes the catalog. |
 | `src/modules/gecko-simulation-core/src/test/java/gecko/core/architecture/CoreBoundaryTest.java` | No GUI imports in the core |
 | `src/test/java/gecko/geckocircuits/core/CorePackageValidationTest.java` | No GUI imports in the GUI-free desktop packages |
 

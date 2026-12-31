@@ -395,6 +395,55 @@
           }
         }
       },
+      "Component": {
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "group": {
+            "enum": [
+              "CIRCUIT",
+              "CONTROL",
+              "SPECIAL"
+            ],
+            "type": "string"
+          },
+          "parameters": {
+            "items": {
+              "$ref": "#/components/schemas/Parameter"
+            },
+            "type": "array"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "shapes": {
+            "items": {
+              "$ref": "#/components/schemas/Shape"
+            },
+            "type": "array"
+          },
+          "terminals": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentTerminal"
+            },
+            "type": "array"
+          },
+          "texts": {
+            "items": {
+              "$ref": "#/components/schemas/Text"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "format": "int32",
+            "type": "integer"
+          }
+        }
+      },
       "ComponentCounts": {
         "description": "Component counts by domain",
         "properties": {
@@ -511,6 +560,30 @@
               "$ref": "#/components/schemas/ConnectionInfo"
             },
             "type": "array"
+          }
+        }
+      },
+      "ComponentTerminal": {
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "output": {
+            "type": "boolean"
+          },
+          "x": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "y": {
+            "format": "int32",
+            "type": "integer"
           }
         }
       },
@@ -1003,6 +1076,40 @@
           }
         }
       },
+      "Parameter": {
+        "properties": {
+          "defaultValue": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "NUMBER",
+              "INTEGER",
+              "BOOLEAN",
+              "CHOICE",
+              "COLOR",
+              "TEXT"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slot": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        }
+      },
       "Part": {
         "properties": {
           "kind": {
@@ -1147,6 +1254,23 @@
           "parts",
           "wires"
         ]
+      },
+      "Shape": {
+        "properties": {
+          "filled": {
+            "type": "boolean"
+          },
+          "paint": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "width": {
+            "format": "double",
+            "type": "number"
+          }
+        }
       },
       "SignalAnalysisRequest": {
         "description": "Signal analysis request",
@@ -1427,6 +1551,24 @@
           "port": {
             "format": "int32",
             "type": "integer"
+          }
+        }
+      },
+      "Text": {
+        "properties": {
+          "centered": {
+            "type": "boolean"
+          },
+          "content": {
+            "type": "string"
+          },
+          "x": {
+            "format": "double",
+            "type": "number"
+          },
+          "y": {
+            "format": "double",
+            "type": "number"
           }
         }
       },
@@ -1912,6 +2054,31 @@
         "summary": "Replay a research bundle and compare signals",
         "tags": [
           "Research Bundles"
+        ]
+      }
+    },
+    "/api/v1/catalog": {
+      "get": {
+        "description": "Returns every component type. The group and the prefix identify a type, because some types share a type number. Lengths are in grid units, with y down, for the default orientation and the default parameter values. The user cannot connect a hidden terminal, and its position has no meaning. A parameter with slot -1 is saved by name only.",
+        "operationId": "getComponentCatalog",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Component"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "All component types"
+          }
+        },
+        "summary": "Get the Component catalog",
+        "tags": [
+          "Component Catalog"
         ]
       }
     },
@@ -3273,6 +3440,10 @@
       "name": "Circuit Files"
     },
     {
+      "description": "Export and verify a reproducible simulation",
+      "name": "Research Bundles"
+    },
+    {
       "description": "FFT, characteristics, and harmonic analysis of simulation signals",
       "name": "Signal Analysis"
     },
@@ -3287,6 +3458,10 @@
     {
       "description": "Health check and API information endpoints",
       "name": "Health"
+    },
+    {
+      "description": "Symbols, terminals and parameters of each component type",
+      "name": "Component Catalog"
     },
     {
       "description": "Semiconductor power loss calculation endpoints",
