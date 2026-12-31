@@ -1,10 +1,10 @@
 package gecko.core.catalog;
 
 import gecko.core.catalog.ComponentCatalog.Component;
+import gecko.core.catalog.ComponentCatalog.ComponentTerminal;
 import gecko.core.catalog.ComponentCatalog.Group;
 import gecko.core.catalog.ComponentCatalog.Parameter;
 import gecko.core.catalog.ComponentCatalog.Shape;
-import gecko.core.catalog.ComponentCatalog.Terminal;
 import gecko.core.catalog.ComponentCatalog.Text;
 import gecko.core.catalog.ComponentCatalog.ValueKind;
 import java.util.List;
@@ -26,7 +26,8 @@ class ComponentCatalogTest {
                 "component\tSPECIAL\t70\tTEXT\tCONTROL\tText Field"));
         assertEquals(List.of(
                 new Component(Group.CIRCUIT, 1, "R", "LK", "Resistor",
-                        List.of(new Terminal(false, false, 0, -2, "LK", ""), new Terminal(true, true, 0, 0, "LK", "b")),
+                        List.of(new ComponentTerminal(false, false, 0, -2, "LK", ""),
+                                new ComponentTerminal(true, true, 0, 0, "LK", "b")),
                         List.of(new Parameter("resistance", 0, ValueKind.NUMBER, "ohm", "1000.0", "R", "Resistor R")),
                         List.of(new Shape(false, "foreground", 0.0625, "M0 2L0 -2"), new Shape(true, "#ff0000", 0, "M0 0L1 1Z")),
                         List.of(new Text(true, 0, -0.5, "THYR\nCTRL"))),
