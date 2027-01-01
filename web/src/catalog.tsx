@@ -33,12 +33,39 @@ export function useCatalog() {
 }
 
 /** Finds the catalog entry of a component in a loaded circuit. The user can change its name, so the name is no key. */
-export function findType(catalog: ComponentType[], { domain, type }: ComponentInfo): ComponentType | undefined {
+export function findType(catalog: ComponentType[], { domain, type, parameters, inputs }: ComponentInfo): ComponentType | undefined {
   const group = domain === 'control' ? 'CONTROL' : 'CIRCUIT';
   const [entry, ...others] = catalog.filter((candidate) => candidate.group === group && candidate.type === type);
-  // Some CONTROL sources share one number and one shape, and the circuit data does not name the source.
-  // Show the general prefix, because the text of one entry can be false for this component.
-  return others.length ? { ...entry, texts: entry.texts?.map((text) => ({ ...text, content: entry.prefix })) } : entry;
+  if (!others.length) return entry && withInputs(entry, inputs);
+  // The CONTROL sources share one number and one shape. Their subtype gives the source, and the text shows it.
+  const content = sourceTexts[Number(parameters?.subtype)] ?? entry.prefix;
+  return { ...entry, texts: entry.texts?.map((text) => ({ ...text, content })) };
+}
+
+/** The texts of the CONTROL sources. The core changes each saved number to one of these (`canonicalSignalSubtype`). */
+const sourceTexts: Record<number, string> = { 400: 'SINE', 401: 'TRI', 404: 'RECT', 405: 'RAND', 406: 'FILE' };
+
+/**
+ * Gives a block with a variable number of inputs the number that the circuit file saves. As on the desktop, the
+ * inputs start at row 0, one grid unit apart, and the part of the block below the last input moves.
+ */
+function withInputs(type: ComponentType, inputs?: number): ComponentType {
+  const [first, ...more] = (type.terminals ?? []).filter(({ output }) => !output);
+  const added = (inputs || 1) - 1 - more.length;
+  if (!inputs || !added || first?.y !== 0
+    || !type.parameters?.some(({ symbol }) => symbol === 'numberInputTerminals')) return type;
+  const rows = Array.from({ length: inputs }, (_, y) => y);
+  const lead = (y: number) => 'M' + first.x + ' ' + y + 'L0 ' + y;
+  const shapes = (type.shapes ?? []).flatMap((shape) => {
+    const { path = '' } = shape;
+    // The body covers the leads, so the new leads take the place of the first one in the paint order.
+    if (path === lead(0)) return rows.map((y) => ({ ...shape, path: lead(y) }));
+    if (more.some(({ y = 0 }) => path === lead(y))) return [];
+    return [{ ...shape, path: path.replace(/(-?[\d.]+) (-?[\d.]+)/g, (pair, x, y) =>
+      Number(y) > more.length ? x + ' ' + (Number(y) + added) : pair) }];
+  });
+  const outputs = (type.terminals ?? []).filter(({ output }) => output);
+  return { ...type, shapes, terminals: [...rows.map((y) => ({ ...first, y })), ...outputs] };
 }
 
 export function visibleTerminals(type?: ComponentType) {

@@ -512,7 +512,8 @@ public class CircuitFileService {
             comp.getPosition(),
             comp.getOrientation(),
             comp.getParameters(),
-            fields.stream().filter(field -> field.domain().equals(coreDomain) && field.component().equals(comp.getName())).toList()
+            fields.stream().filter(field -> field.domain().equals(coreDomain) && field.component().equals(comp.getName())).toList(),
+            comp.getTerminalXLabels().length
         );
     }
 

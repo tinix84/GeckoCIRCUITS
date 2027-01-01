@@ -27,10 +27,13 @@ public record ComponentInfo(
 
     @Schema(description = "Component parameters (e.g., resistance, capacitance)", example = "{\"resistance\": 10.0, \"temperature\": 25.0}")
     Map<String, Object> parameters,
-    List<ConfigurationField> configurationFields
+    List<ConfigurationField> configurationFields,
+
+    @Schema(description = "Number of input terminals that the circuit file saves, or 0 if it saves none", example = "7")
+    int inputs
 ) {
     /**
-     * Preserves construction without a writable configuration descriptor list.
+     * Preserves construction without a writable configuration descriptor list and without saved terminals.
      * Raw inspection parameters do not establish which fields accept numeric overrides.
      *
      * @param type the component type identifier.
@@ -41,6 +44,6 @@ public record ComponentInfo(
      * @param parameters the raw inspection parameters.
      */
     public ComponentInfo(int type, String name, String domain, int[] position, int orientation, Map<String, Object> parameters) {
-        this(type, name, domain, position, orientation, parameters, List.of());
+        this(type, name, domain, position, orientation, parameters, List.of(), 0);
     }
 }

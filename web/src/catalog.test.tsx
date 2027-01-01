@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from './api/client';
+import { findType } from './catalog';
 import type { ComponentType } from './catalog';
 import { CircuitSchematic } from './CircuitSchematic';
 
@@ -18,6 +19,13 @@ const catalog: ComponentType[] = [
     shapes: [{ filled: false, paint: 'foreground', width: 0.0625, path: 'M0 2L0 -2' }],
   },
   source('SIGNAL', 'RECT'), source('FILE', 'FILE'), source('RANDOM', 'RAND'),
+  {
+    group: 'CONTROL', type: 5, prefix: 'SCOPE', texts: [],
+    parameters: [{ name: 'tn', symbol: 'numberInputTerminals', defaultValue: '2' }],
+    terminals: [{ x: -2, y: 0 }, { x: -2, y: 1 }],
+    shapes: ['M-2 0L0 0', 'M-2 1L0 1', 'M-0.5 -0.5L0.5 -0.5L0.5 1.5L-0.5 1.5L-0.5 -0.5Z']
+      .map((path) => ({ filled: false, paint: 'foreground', width: 0.0625, path })),
+  },
 ];
 const parts = [
   { type: 4, domain: 'circuit' as const, name: 'Vs', position: [5, 5], orientation: 502 },
@@ -54,4 +62,22 @@ test('tries again, draws each component from its group and type, and keeps the c
   render(schematic);
   expect(await screen.findByRole('button', { name: 'Vs' })).toBeTruthy();
   expect(get).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  [400, 'SINE'], [401, 'TRI'], [404, 'RECT'], [405, 'RAND'], [406, 'FILE'], [undefined, 'SIGNAL'],
+])('shows the subtype %s of a CONTROL source as %s', (subtype, text) => {
+  const type = findType(catalog, { domain: 'control', type: 4, parameters: { subtype } as never });
+  expect(type?.texts?.[0].content).toBe(text);
+});
+
+test.each([
+  [1, ['M-2 0L0 0', 'M-0.5 -0.5L0.5 -0.5L0.5 0.5L-0.5 0.5L-0.5 -0.5Z']],
+  [3, ['M-2 0L0 0', 'M-2 1L0 1', 'M-2 2L0 2', 'M-0.5 -0.5L0.5 -0.5L0.5 2.5L-0.5 2.5L-0.5 -0.5Z']],
+  // A circuit file without saved terminals gives 0. Then the block has the default inputs.
+  [0, ['M-2 0L0 0', 'M-2 1L0 1', 'M-0.5 -0.5L0.5 -0.5L0.5 1.5L-0.5 1.5L-0.5 -0.5Z']],
+])('draws a scope with %i saved inputs', (inputs, paths) => {
+  const type = findType(catalog, { domain: 'control', type: 5, inputs });
+  expect(type?.shapes?.map(({ path }) => path)).toEqual(paths);
+  expect(type?.terminals?.map(({ x, y }) => [x, y])).toEqual(Array.from({ length: inputs || 2 }, (_, y) => [-2, y]));
 });

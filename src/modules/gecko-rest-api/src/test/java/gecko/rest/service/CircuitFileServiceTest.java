@@ -124,6 +124,11 @@ class CircuitFileServiceTest {
         assertTrue(response.connections().stream().anyMatch(wire -> wire.points().length > 1));
         assertTrue(response.components().stream().anyMatch(component -> "U.1".equals(component.name())));
         assertTrue(response.components().stream().anyMatch(component -> "R.1".equals(component.name())));
+        var inputs = response.components().stream()
+                .collect(java.util.stream.Collectors.toMap(component -> component.name(), component -> component.inputs()));
+        assertEquals(4, inputs.get("SCOPE.1"), "The scope has more inputs than the default of its type");
+        assertEquals(3, inputs.get("SCOPE.5"));
+        assertEquals(0, inputs.get("SIGNAL.1"));
     }
 
     @Test
