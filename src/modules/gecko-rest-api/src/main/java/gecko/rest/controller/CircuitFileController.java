@@ -50,7 +50,7 @@ public class CircuitFileController {
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Native circuit file",
                 content = @Content(mediaType = MediaType.APPLICATION_OCTET_STREAM_VALUE,
-                        schema = @Schema(type = "string", format = "binary"))),
+                        schema = @Schema(implementation = String.class, format = "binary"))),
         @ApiResponse(responseCode = "404", description = "Circuit not found")
     })
     public ResponseEntity<byte[]> exportCircuit(@PathVariable String circuitId) {

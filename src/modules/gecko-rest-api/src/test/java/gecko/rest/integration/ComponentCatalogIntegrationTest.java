@@ -54,6 +54,15 @@ class ComponentCatalogIntegrationTest {
                 schemas.at("/Component/properties/terminals/items/$ref").asText());
     }
 
+    /** The OpenAPI 3.1 writer ignores "type" of a schema annotation, so each binary schema needs an implementation class. */
+    @Test void contractGivesTheTypeOfEachBinarySchema() throws Exception {
+        var binary = mapper.readTree(mvc.perform(get("/api-docs")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray()).findParents("format").stream()
+                .filter(schema -> "binary".equals(schema.path("format").asText())).toList();
+        assertEquals(4, binary.size());
+        for (var schema : binary) assertEquals("string", schema.path("type").asText(), schema.toString());
+    }
+
     private Set<String> names(JsonNode node) {
         return mapper.convertValue(node, new TypeReference<Map<String, Object>>() { }).keySet();
     }
