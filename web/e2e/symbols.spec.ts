@@ -21,6 +21,14 @@ for (const [circuit, names] of [
   });
 }
 
+test('draws the saved number of scope inputs and names the kind of a source', async ({ page }) => {
+  await signIn(page, '/circuits');
+  await page.getByLabel('Upload circuit').setInputFiles('../src/test/resources/ipes/education/boostPFC.ipes');
+  const scope = page.getByRole('button', { name: 'SCOPE.1', exact: true });
+  await expect(scope.getByTestId('schematic-terminal')).toHaveCount(15);
+  await expect(page.getByRole('button', { name: 'SIGNAL.1', exact: true })).toContainText('TRI');
+});
+
 test('draws the MOSFET symbol', async ({ page }) => {
   // No circuit file of the repository has a MOSFET. Thus, change the type of the switch.
   await page.route('**/api/v1/circuits/*/components', async (route) => {

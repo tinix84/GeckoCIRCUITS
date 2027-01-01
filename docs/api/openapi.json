@@ -492,6 +492,12 @@
             "example": "circuit",
             "type": "string"
           },
+          "inputs": {
+            "description": "Number of input terminals that the circuit file saves, or 0 if it saves none",
+            "example": 7,
+            "format": "int32",
+            "type": "integer"
+          },
           "name": {
             "description": "Component name/label",
             "example": "R1",
