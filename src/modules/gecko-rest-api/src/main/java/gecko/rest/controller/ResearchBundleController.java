@@ -37,7 +37,7 @@ public class ResearchBundleController {
     @PreAuthorize("hasAnyRole('ADMIN', 'USER', 'READONLY')")
     @Operation(operationId = "exportResearchBundle", summary = "Export a completed simulation as a research bundle")
     @ApiResponse(responseCode = "200", content = @Content(mediaType = ZIP,
-            schema = @Schema(type = "string", format = "binary")))
+            schema = @Schema(implementation = String.class, format = "binary")))
     public ResponseEntity<byte[]> exportBundle(@PathVariable String simulationId,
                                                Authentication authentication) throws IOException {
         boolean admin = authentication.getAuthorities().stream().anyMatch(role -> role.getAuthority().equals("ROLE_ADMIN"));
@@ -52,7 +52,7 @@ public class ResearchBundleController {
     @PreAuthorize("hasAnyRole('ADMIN', 'USER')")
     @Operation(operationId = "verifyResearchBundle", summary = "Replay a research bundle and compare signals",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = ZIP,
-                    schema = @Schema(type = "string", format = "binary"))))
+                    schema = @Schema(implementation = String.class, format = "binary"))))
     public Verification verifyBundle(HttpServletRequest request) throws IOException {
         try (var input = request.getInputStream()) {
             return bundles.verify(input);
